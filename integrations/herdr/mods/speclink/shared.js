@@ -14,6 +14,7 @@ import {
   skillEntries,
   skillFolders,
   stampedPaths,
+  tabRunForSpace,
 } from "./model.js";
 
 const DEFAULT_AGENT_KEY = "speclink.defaultAgent";
@@ -118,6 +119,34 @@ export function spaceFor(folder) {
   return all.find((s) => s.active && holds(s)) ?? all.find(holds);
 }
 
+const trimTrailingSlash = (path) => (path ?? "").replace(/\/+$/, "") || (path ? "/" : "");
+
+// 按 worktree 路径和所属机器匹配已存在的 Herdr space，优先当前活跃 space。
+export function spaceForWorktree(folder, on = null) {
+  const target = trimTrailingSlash(folder);
+  if (!target) return null;
+  const machine = on ?? null;
+  const all = spaces();
+  const ps = panes();
+  const matches = (s) => {
+    if ((s.machine ?? null) !== machine) return false;
+    if (s.folder && inside(trimTrailingSlash(s.folder), target)) return true;
+    return ps.some((p) => s.tabs.some((t) => t.id === p.tab) && inside(trimTrailingSlash(p.cwd), target));
+  };
+  return all.find((s) => s.active && matches(s)) ?? all.find(matches) ?? null;
+}
+
+// 切到已有 worktree space，或在侧边栏主仓库下新建嵌套 space（不传 name 让 Herdr 自动归组）。
+export function openWorktreeSpace(folder, { on = null, focus = true } = {}) {
+  const existing = spaceForWorktree(folder, on);
+  if (existing) {
+    if (focus) run("space.select", { id: existing.id });
+    return existing;
+  }
+  run("space.new", { folder, machine: on ?? "", focus });
+  return null;
+}
+
 // 跑 speclink 动词并读取其 JSON。失败时抛出 CLI 的第一行信息。
 export async function speclinkJson(verb, cwd, on) {
   const r = await exec("speclink", [...verb, "--json"], { cwd, on });
@@ -189,6 +218,167 @@ export async function openTabs(plans, cx) {
     opened.push({ address: JSON.parse(r.stdout).address, name: plan.tabName, focus: plan.focus });
   }
   await nameTabs(opened, cx);
+  return failed;
+}
+
+const FIND_CHANGE_DIR_SCRIPT = `custom=$(sed -n 's/^spec_dir:[[:space:]]*//p' .speclink.yaml 2>/dev/null | head -n 1 | sed "s/^[\\"']//;s/[\\"']$//")
+for d in "$custom" speclink openspec; do
+  [ -n "$d" ] || continue
+  [ -d "$d/changes/$1" ] && { printf '%s' "$d/changes/$1"; exit 0; }
+done`;
+
+// 为变更准备独立的 git worktree：已存在则只补 submodule；否则隔离提交变更文档、校验无脏证据源码后创建并初始化 submodule。
+export async function ensureSpeclinkWorktree({ root, change, path: wtPath, branch, on = null }) {
+  const git = (cwd, args, timeout) =>
+    exec("git", args, { cwd, on, ...(timeout ? { timeout } : {}) }).catch((e) => ({
+      code: 1,
+      stdout: "",
+      stderr: String(e.message ?? e),
+    }));
+
+  // Step 1: 已存在该路径的 worktree 时跳过文档提交与创建，直接检查 submodule。
+  const targetWt = trimTrailingSlash(wtPath);
+  const listed = await git(root, ["worktree", "list", "--porcelain"]);
+  const wtExists =
+    listed.code === 0 &&
+    listed.stdout
+      .split(/\r?\n/)
+      .some((line) => line.startsWith("worktree ") && trimTrailingSlash(line.slice("worktree ".length).trim()) === targetWt);
+
+  if (!wtExists) {
+    // Step 2 (P3): 只暂存并提交当前变更文档目录（--only 避免误带其他已暂存文件）。
+    const dirRes = await exec("sh", ["-c", FIND_CHANGE_DIR_SCRIPT, "sh", change], { cwd: root, on }).catch(() => null);
+    const changeDir = dirRes?.code === 0 ? dirRes.stdout.trim() : "";
+    if (changeDir) {
+      const status = await git(root, ["status", "--porcelain", "--", changeDir]);
+      if (status.stdout.trim()) {
+        if (status.stdout.split(/\r?\n/).some((line) => /^(UU|AA|DD|UD|DU|AU|UA)/.test(line))) {
+          return { ok: false, error: tr("变更文档存在合并冲突，请先解决后再开 worktree") };
+        }
+        const added = await git(root, ["add", "--", changeDir]);
+        if (added.code !== 0) {
+          return { ok: false, error: firstLine(added.stderr || added.stdout) || tr("提交变更文档失败") };
+        }
+        const committed = await git(root, ["commit", "--only", "-m", `docs(speclink): add ${change} change artifacts`, "--", changeDir]);
+        if (committed.code !== 0) {
+          return { ok: false, error: firstLine(committed.stderr || committed.stdout) || tr("提交变更文档失败") };
+        }
+      }
+    }
+
+    // Step 3 (P3.5): 若变更已记录关联源码文件且主目录存在未提交改动，阻止开 worktree 以防遗漏。
+    const evRes = await exec("speclink", ["evidence", "show", change, "--json"], { cwd: root, on }).catch(() => null);
+    if (evRes?.code === 0) {
+      let ev = null;
+      try {
+        ev = JSON.parse(evRes.stdout);
+      } catch {
+        ev = null;
+      }
+      if (Array.isArray(ev?.files) && ev.files.length > 0) {
+        const dirty = await git(root, ["status", "--porcelain", "--", ...ev.files]);
+        if (dirty.stdout.trim()) {
+          return { ok: false, error: tr("主目录存在未提交的变更代码，请先提交后再开 worktree") };
+        }
+      }
+    }
+
+    // Step 4 (P4): 复用已有分支或新建分支创建 worktree。
+    const branchRef = await git(root, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
+    const exists = branchRef.code === 0;
+    const addedWt = await git(root, exists ? ["worktree", "add", wtPath, branch] : ["worktree", "add", "-b", branch, wtPath], 600_000);
+    if (addedWt.code !== 0) {
+      return { ok: false, error: firstLine(addedWt.stderr || addedWt.stdout) || tr("创建 worktree 失败") };
+    }
+  }
+
+  // Step 5: 若 worktree 内有未初始化的 submodule，递归拉齐。
+  const sub = await git(wtPath, ["submodule", "status"]);
+  if (sub.code === 0 && sub.stdout.split(/\r?\n/).some((line) => line.startsWith("-"))) {
+    const upd = await git(wtPath, ["submodule", "update", "--init", "--recursive"], 600_000);
+    if (upd.code !== 0) {
+      return { ok: false, error: firstLine(upd.stderr || upd.stdout) || tr("创建 worktree 失败") };
+    }
+  }
+
+  return { ok: true, path: wtPath };
+}
+
+// 等待 space.new 创建的终端出现后，补贴 Speclink 标签。
+const waitAndLabelNewSpaceTerminal = ({ beforeSpaces, beforeTerminals, folder, on, labels }, cx, tries = 30) =>
+  new Promise((done) => {
+    const target = trimTrailingSlash(folder);
+    const machine = on ?? null;
+    const allSpaces = spaces();
+    const pane = panes().find((p) => {
+      if (!p.terminal || beforeTerminals.has(p.terminal)) return false;
+      const s = allSpaces.find((sp) => sp.tabs.some((t) => t.id === p.tab));
+      if (!s || (s.machine ?? null) !== machine) return false;
+      const inTarget = (Boolean(s.folder) && inside(trimTrailingSlash(s.folder), target)) || inside(trimTrailingSlash(p.cwd), target);
+      return inTarget || (!beforeSpaces.has(s.id) && !s.folder);
+    });
+    if (pane) {
+      if (labels.length > 0) hc(["label", pane.terminal, ...labels]).catch(() => null).then(done);
+      else done();
+      return;
+    }
+    if (tries === 0) return done();
+    cx.timer.after(150, (nextCx) => waitAndLabelNewSpaceTerminal({ beforeSpaces, beforeTerminals, folder, on, labels }, nextCx, tries - 1).then(done));
+  });
+
+// 顺序处理启动计划：普通计划走 hc run；worktree 计划先按需建好 worktree，再复用已有 space 或新建嵌套侧边栏 space。
+export async function openWorktreeTabs(plans, cx, { on = null, agents = [] } = {}) {
+  const opened = [];
+  let failed = null;
+  for (const plan of plans) {
+    if (!plan.worktree) {
+      const r = await hc(plan.hc);
+      if (r.code !== 0) {
+        failed = r;
+        break;
+      }
+      opened.push({ address: JSON.parse(r.stdout).address, name: plan.tabName, focus: Boolean(plan.focus) });
+      continue;
+    }
+
+    const targetOn = plan.on ?? on ?? null;
+    if (plan.needsWorktreePrep) {
+      const prep = await ensureSpeclinkWorktree({ ...plan.worktree, on: targetOn });
+      if (!prep.ok) {
+        failed = { code: 1, stderr: prep.error };
+        break;
+      }
+    }
+
+    const existingSpace = spaceForWorktree(plan.worktree.path, targetOn);
+    if (existingSpace) {
+      const hcArgs = tabRunForSpace(plan, { space: existingSpace.id, on: targetOn, agents });
+      const r = await hc(hcArgs);
+      if (r.code !== 0) {
+        failed = r;
+        break;
+      }
+      if (plan.focus) run("space.select", { id: existingSpace.id });
+      opened.push({ address: JSON.parse(r.stdout).address, name: plan.tabName, focus: Boolean(plan.focus) });
+    } else {
+      const beforeSpaces = new Set(spaces().map((s) => s.id));
+      const beforeTerminals = new Set(panes().map((p) => p.terminal).filter(Boolean));
+      const cleanLabels = (plan.labels ?? []).filter((l) => !l.endsWith("="));
+      run("space.new", {
+        folder: plan.worktree.path,
+        machine: targetOn ?? "",
+        tab: plan.tabName,
+        argv: plan.argv,
+        task: plan.text,
+        focus: plan.focus ?? true,
+      });
+      await waitAndLabelNewSpaceTerminal(
+        { beforeSpaces, beforeTerminals, folder: plan.worktree.path, on: targetOn, labels: cleanLabels },
+        cx,
+      );
+    }
+  }
+  if (opened.length > 0) await nameTabs(opened, cx);
   return failed;
 }
 

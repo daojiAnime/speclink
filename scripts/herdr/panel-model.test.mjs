@@ -41,6 +41,7 @@ import {
   batchPlan,
   buildBoard,
   buildRoadmap,
+  buildWorktreeMeta,
   canOpenProject,
   changeActions,
   changeAgents,
@@ -78,10 +79,13 @@ import {
   statusCounts,
   statusSections,
   speclinkUrl,
+  speclinkWorktreeBranch,
+  speclinkWorktreePath,
   stampedPaths,
   startChoices,
   stationStates,
   stationViews,
+  tabRunForSpace,
   waveToStart,
 } from '../../integrations/herdr/mods/speclink/model.js';
 import { TO_EN, TO_ZH, autoTr, langFrom, setLang, tr, translateHerdr } from '../../integrations/herdr/mods/speclink/i18n.js';
@@ -549,12 +553,14 @@ test('討論：沒有 agent 時開新分頁，分頁名稱和標籤都寫出討�
   assert.ok(plan.hc.includes('speclink.skill=speclink-discuss'));
 });
 
-test('送達：送給現有 agent 時帶上標籤，apply 改走 worktree 時用實際的技能', () => {
+test('送達：送給現有 agent 時帶上標籤，apply 改走 worktree 時開到 worktree 工作區並帶對應標籤', () => {
   const here = agent({ address: 't1', tab: 'tab1', cwd: REPO, status: 'idle' });
   const d = planDelivery({ skill: 'quality', change: row(), args: 'add-a', ...ctx({ agents: [here], focus: { tab: 'tab1', terminal: 't1' } }) });
   assert.equal(d.kind, 'send');
   assert.deepEqual(d.labels, ['speclink.skill=speclink-quality', 'speclink.change=add-a', 'speclink.discussion=']);
   const moved = planDelivery({ skill: 'apply', change: row({ worktree: { path: TREE, branch: 'b' } }), args: 'add-a', ...ctx({ agents: [here], focus: { tab: 'tab1', terminal: 't1' } }) });
+  assert.equal(moved.kind, 'new');
+  assert.equal(moved.folder, TREE);
   assert.deepEqual(moved.labels, ['speclink.skill=speclink-apply-with-worktree', 'speclink.change=add-a', 'speclink.discussion=']);
 });
 
@@ -752,30 +758,89 @@ test('worktree-merge 要在主資料夾跑，不送進 worktree', () => {
 
 test('apply：worktree 裡有 agent 就送 apply', () => {
   const d = treeCase({ agents: [agent({ cwd: TREE })] }, 'apply');
+  assert.equal(d.kind, 'send');
+  assert.equal(d.skill, 'apply');
   assert.equal(d.text, '/speclink-apply add-a');
 });
 
-test('apply：worktree 裡沒有 agent，就從主資料夾用 apply-with-worktree 接續', () => {
+test('apply：worktree 裡沒有 agent 時，開 worktree 工作區用 apply-with-worktree 接續（主資料夾閒置 agent 不接）', () => {
   const current = treeCase({ agents: [agent()] }, 'apply');
-  assert.equal(current.where, 'tab');
+  assert.equal(current.kind, 'new');
+  assert.equal(current.folder, TREE);
+  assert.equal(current.spaceFolder, TREE);
+  assert.equal(current.needsWorktreePrep, false);
+  assert.equal(current.focus, true);
+  assert.equal(current.skill, 'apply-with-worktree');
   assert.equal(current.text, '/speclink-apply-with-worktree add-a');
   const fresh = treeCase({}, 'apply');
   assert.equal(fresh.kind, 'new');
-  assert.equal(fresh.folder, REPO);
+  assert.equal(fresh.folder, TREE);
+  assert.equal(fresh.spaceFolder, TREE);
+  assert.equal(fresh.needsWorktreePrep, false);
+  assert.equal(fresh.focus, true);
   assert.equal(fresh.text, '/speclink-apply-with-worktree add-a');
   assert.equal(fresh.skill, 'apply-with-worktree');
 });
 
-test('apply：標籤標明但資料夾在主資料夾的 agent，用 apply-with-worktree 接續', () => {
+test('apply：標籤標明但資料夾在主資料夾的 agent，閒置時改開 worktree 工作區，忙碌時擋下並寫 apply-with-worktree', () => {
   const labelled = agent({ labels: { 'speclink.change': 'add-a' } });
   const d = treeCase({ agents: [labelled] }, 'apply');
-  assert.equal(d.where, 'change');
+  assert.equal(d.kind, 'new');
+  assert.equal(d.folder, TREE);
+  assert.equal(d.spaceFolder, TREE);
+  assert.equal(d.needsWorktreePrep, false);
+  assert.equal(d.focus, true);
   assert.equal(d.text, '/speclink-apply-with-worktree add-a');
-  // 按鈕要寫實際送出的技能，不是原本的 apply
   assert.equal(d.skill, 'apply-with-worktree');
-  assert.equal(treeCase({ agents: [{ ...labelled, status: 'working' }] }, 'apply').skill, 'apply-with-worktree');
+  const busy = treeCase({ agents: [{ ...labelled, status: 'working' }] }, 'apply');
+  assert.equal(busy.kind, 'busy');
+  assert.equal(busy.skill, 'apply-with-worktree');
   // agent 已經在 worktree 裡，就照原本的 apply
-  assert.equal(treeCase({ agents: [{ ...labelled, cwd: TREE }] }, 'apply').skill, 'apply');
+  const inWt = treeCase({ agents: [{ ...labelled, cwd: TREE }] }, 'apply');
+  assert.equal(inWt.kind, 'send');
+  assert.equal(inWt.skill, 'apply');
+  assert.equal(inWt.text, '/speclink-apply add-a');
+});
+
+test('speclinkWorktreePath 與 speclinkWorktreeBranch：去除結尾斜線並拼出 worktree 路徑與分支', () => {
+  assert.equal(speclinkWorktreeBranch('add-a'), 'speclink/add-a');
+  assert.equal(speclinkWorktreePath('/work/repo', 'add-a'), TREE);
+  assert.equal(speclinkWorktreePath('/work/repo///', 'add-a'), TREE);
+  assert.equal(speclinkWorktreePath('/', 'add-a'), '/.worktrees/add-a');
+  assert.deepEqual(buildWorktreeMeta('/work/repo/', row({ stage: 'proposed' })), {
+    path: TREE,
+    branch: 'speclink/add-a',
+    root: '/work/repo/',
+    change: 'add-a',
+    exists: false,
+  });
+  assert.deepEqual(buildWorktreeMeta(REPO, inTree), {
+    path: TREE,
+    branch: 'speclink/add-a',
+    root: REPO,
+    change: 'add-a',
+    exists: true,
+  });
+});
+
+test('planDelivery：apply-with-worktree 一律指向 worktree 工作區，已有 tree 內 agent 才直接送達', () => {
+  const idleMain = agent({ address: 't1', cwd: REPO, status: 'idle' });
+  const fresh = planDelivery({ skill: 'apply-with-worktree', change: row({ stage: 'proposed' }), args: 'add-a', ...ctx({ agents: [idleMain] }) });
+  assert.equal(fresh.kind, 'new');
+  assert.equal(fresh.folder, TREE);
+  assert.equal(fresh.spaceFolder, TREE);
+  assert.equal(fresh.needsWorktreePrep, true);
+  assert.equal(fresh.focus, true);
+  assert.deepEqual(fresh.worktree, { path: TREE, branch: 'speclink/add-a', root: REPO, change: 'add-a', exists: false });
+
+  const busyMine = agent({ address: 't2', status: 'working', labels: { 'speclink.change': 'add-a' } });
+  assert.equal(planDelivery({ skill: 'apply-with-worktree', change: row({ stage: 'proposed' }), args: 'add-a', ...ctx({ agents: [busyMine] }) }).kind, 'busy');
+
+  const idleInTree = agent({ address: 't3', cwd: TREE, status: 'idle' });
+  const sent = planDelivery({ skill: 'apply-with-worktree', change: row({ stage: 'proposed' }), args: 'add-a', ...ctx({ agents: [idleInTree] }) });
+  assert.equal(sent.kind, 'send');
+  assert.equal(sent.agent.address, 't3');
+  assert.equal(sent.text, '/speclink-apply-with-worktree add-a');
 });
 
 test('不帶變更的技能：送給目前分頁，沒有就開新分頁', () => {
@@ -798,13 +863,17 @@ test('changeActions：被擋的 apply 不算送達，analyze 只在 Claude Code 
   assert.deepEqual(names(claude), ['apply', 'analyze', 'ingest', 'drift', 'commit']);
 });
 
-test('changeActions：提案時的 agent 停著時，apply-with-worktree 送給它', () => {
+test('changeActions：提案時主資料夾的 agent 停著，apply-with-worktree 仍在 worktree 工作區開新分頁', () => {
   const proposing = agent({ address: 't7', labels: { 'speclink.change': 'add-a' } });
   const actions = changeActions(row({ stage: 'proposed' }), ctx({ worktreePolicy: true, agents: [proposing] }));
   const { delivery } = actions.find((a) => a.skill === 'apply-with-worktree');
-  assert.equal(delivery.kind, 'send');
-  assert.equal(delivery.agent.address, 't7');
+  assert.equal(delivery.kind, 'new');
+  assert.equal(delivery.folder, TREE);
+  assert.equal(delivery.spaceFolder, TREE);
+  assert.equal(delivery.needsWorktreePrep, true);
+  assert.equal(delivery.focus, true);
   assert.equal(delivery.text, '/speclink-apply-with-worktree add-a');
+  assert.equal(deliveryHint(delivery), '在侧边栏打开 worktree 工作区');
   // agent 還在忙時，和 apply 一樣不能按
   const busy = changeActions(row({ stage: 'proposed' }), ctx({ worktreePolicy: true, agents: [{ ...proposing, status: 'working' }] }));
   assert.equal(busy.find((a) => a.skill === 'apply-with-worktree').delivery.kind, 'busy');
@@ -850,6 +919,10 @@ test('deliveryHint：說明會送去哪裡，或為什麼不能送', () => {
   assert.equal(deliveryHint(deliver({ agents: [agent({ labels: { 'speclink.change': 'add-a' } })] })), '发送给此变更的 agent');
   assert.equal(deliveryHint(deliver({ agents: [agent()] })), '发送给当前标签页的 agent');
   assert.equal(deliveryHint(deliver({})), '新建标签页');
+  assert.equal(
+    deliveryHint(planDelivery({ skill: 'apply-with-worktree', change: row({ stage: 'proposed' }), args: 'add-a', ...ctx() })),
+    '在侧边栏打开 worktree 工作区',
+  );
   assert.equal(deliveryHint(deliver({ agents: [agent({ status: 'blocked' })] })), '当前标签页的 agent 等待你回答');
   assert.equal(
     deliveryHint(deliver({ agents: [agent({ status: 'working', labels: { 'speclink.change': 'add-a' } })] })),
@@ -1015,13 +1088,43 @@ test('newTabPlan：不帶變更時不取名也不貼變更標籤，補充說明�
   assert.equal(tab({ skill: 'discuss', target: { kind: 'discussion', args: 's' }, note: '接著談' }).hc.at(-1), '/speclink-discuss s 接著談');
 });
 
-test('newTabPlan：有 worktree 的變更開在 worktree；apply 從主資料夾接續；另一台機器帶 --on', () => {
+test('newTabPlan：有 worktree 的變更與 apply-with-worktree 開在 worktree 工作區；另一台機器帶 --on', () => {
   const worktree = { worktree: { path: TREE } };
   assert.equal(tab({ skill: 'review', target: changeTarget(worktree) }).folder, TREE);
   const apply = tab({ skill: 'apply', target: changeTarget(worktree) });
-  assert.equal(apply.folder, REPO);
+  assert.equal(apply.folder, TREE);
+  assert.equal(apply.spaceFolder, TREE);
+  assert.equal(apply.needsWorktreePrep, false);
+  assert.equal(apply.focus, true);
+  assert.deepEqual(apply.worktree, { path: TREE, branch: 'speclink/add-a', root: REPO, change: 'add-a', exists: true });
   assert.equal(apply.hc.at(-1), '/speclink-apply-with-worktree add-a');
+  const prep = tab({ skill: 'apply-with-worktree', target: changeTarget(), on: 'vps' });
+  assert.equal(prep.folder, TREE);
+  assert.equal(prep.spaceFolder, TREE);
+  assert.equal(prep.needsWorktreePrep, true);
+  assert.equal(prep.focus, true);
+  assert.equal(prep.on, 'vps');
+  assert.deepEqual(prep.labels, ['speclink.change=add-a', 'speclink.skill=speclink-apply-with-worktree']);
   assert.deepEqual(tab({ on: 'vps' }).hc.slice(4, 6), ['--on', 'vps']);
+});
+
+test('tabRunForSpace：針對指定 worktree space 與工作樹路徑組裝 hc run 參數', () => {
+  const plan = tab({ skill: 'apply-with-worktree', target: changeTarget(), on: 'vps' });
+  assert.deepEqual(tabRunForSpace(plan, { space: 'wt-sp', on: null, agents: [] }), [
+    'run', '--bg', '--json', '--no-parent',
+    '--on', 'vps',
+    '--cwd', TREE,
+    '--label', 'herdr.space=wt-sp',
+    '--name', 'add-a',
+    '--label', 'speclink.change=add-a',
+    '--label', 'speclink.skill=speclink-apply-with-worktree',
+    'claude', '/speclink-apply-with-worktree add-a',
+  ]);
+  const delivery = planDelivery({ skill: 'apply-with-worktree', change: row({ stage: 'proposed' }), args: 'add-a', ...ctx() });
+  const cmd = tabRunForSpace(delivery, { space: 'wt-sp', on: 'box', agents: [agent({ name: 'add-a' })] });
+  assert.ok(!cmd.includes('--name'));
+  assert.ok(!cmd.some((x) => x.endsWith('=')));
+  assert.deepEqual(cmd.slice(4, 8), ['--on', 'box', '--cwd', TREE]);
 });
 
 test('newTabPlan：變更的 agent 在忙才擋，做完停著的不算', () => {
@@ -1112,8 +1215,13 @@ test('batchPlan：兩個 apply 都在主資料夾就擋下；有 worktree 的接
   const two = [named('add-a'), named('add-b')];
   assert.match(batch({ skill: 'apply', targets: two }).reason, /一次只能运行一个 apply/);
   const one = [named('add-a'), named('add-b', { worktree: { path: TREE } })];
-  assert.deepEqual(batch({ skill: 'apply', targets: one }).plans.map((p) => p.skill), ['apply', 'apply-with-worktree']);
-  assert.equal(batch({ skill: 'apply-with-worktree', targets: two }).plans.length, 2);
+  const mixed = batch({ skill: 'apply', targets: one });
+  assert.deepEqual(mixed.plans.map((p) => p.skill), ['apply', 'apply-with-worktree']);
+  assert.deepEqual(mixed.plans.map((p) => p.focus), [false, false]);
+  const multi = batch({ skill: 'apply-with-worktree', targets: two });
+  assert.equal(multi.plans.length, 2);
+  assert.ok(multi.plans.every((p) => p.focus === false));
+  assert.equal(batch({ skill: 'apply-with-worktree', targets: [named('add-a')] }).plans[0].focus, true);
 });
 
 // ---- 叫 Speclink 開頁面 ----
@@ -1364,19 +1472,23 @@ test('buildRoadmap：按波次分組、計算下游解鎖並收集尚未轉出�
 const start = (over = {}, ctxOver = {}) => startChoices(row(over), ctx({ worktreePolicy: true, space: 'sp1', ...ctxOver }));
 const planOf = (choices, label) => choices.find((c) => c.label === label).plan;
 
-test('開工：開 worktree 政策、還沒有 worktree 時要問，兩種都開在目前的工作區和主資料夾', () => {
+test('開工：開 worktree 政策、還沒有 worktree 時要問，worktree 開在側欄工作區、直接 apply 開在主資料夾', () => {
   const choices = start({ stage: 'proposed', completed: 0 });
   assert.deepEqual(choices.map((c) => c.label), ['使用 worktree', '直接 apply']);
   const tree = planOf(choices, '使用 worktree');
   assert.equal(tree.kind, 'tab');
-  assert.equal(tree.folder, REPO);
+  assert.equal(tree.folder, TREE);
+  assert.equal(tree.spaceFolder, TREE);
+  assert.equal(tree.needsWorktreePrep, true);
+  assert.equal(tree.focus, true);
+  assert.deepEqual(tree.worktree, { path: TREE, branch: 'speclink/add-a', root: REPO, change: 'add-a', exists: false });
   assert.equal(tree.text, '/speclink-apply-with-worktree add-a');
   assert.equal(tree.tabName, 'apply-with-worktree · add-a');
   assert.equal(tree.change, 'add-a');
-  assert.ok(tree.hc.includes('herdr.space=sp1'), '開在目前的工作區，不開新工作區');
   assert.ok(tree.hc.includes('speclink.change=add-a'));
   assert.equal(planOf(choices, '直接 apply').text, '/speclink-apply add-a');
   assert.equal(planOf(choices, '直接 apply').folder, REPO);
+  assert.equal(planOf(choices, '直接 apply').worktree, undefined);
 });
 
 const applyAgent = (change, over = {}) =>
@@ -1413,10 +1525,13 @@ test('開工：未開 worktree 政策時不問，直接 apply', () => {
   assert.equal(choices[0].plan.folder, REPO);
 });
 
-test('開工：已有 worktree 時不問，從主資料夾接續', () => {
+test('開工：已有 worktree 時不問，直接打開 worktree 工作區接續', () => {
   const choices = start({ worktree: { path: TREE, branch: 'speclink/add-a' } });
   assert.deepEqual(choices.map((c) => c.label), ['开工']);
-  assert.equal(choices[0].plan.folder, REPO);
+  assert.equal(choices[0].plan.folder, TREE);
+  assert.equal(choices[0].plan.spaceFolder, TREE);
+  assert.equal(choices[0].plan.needsWorktreePrep, false);
+  assert.equal(choices[0].plan.focus, true);
   assert.equal(choices[0].plan.text, '/speclink-apply-with-worktree add-a');
 });
 
@@ -1460,7 +1575,7 @@ test('整波開工：開工最前面那一波能開工的變更，波次取自 p
     wave.plans.map((p) => p.text),
     ['/speclink-apply-with-worktree add-a', '/speclink-apply-with-worktree add-b'],
   );
-  assert.ok(wave.plans.every((p) => p.kind === 'tab'));
+  assert.ok(wave.plans.every((p) => p.kind === 'tab' && p.focus === false));
 });
 
 test('整波開工：已有 agent、已就緒、被擋的變更不算在內', () => {

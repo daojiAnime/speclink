@@ -59,6 +59,8 @@ import {
   loadPreferredAgent,
   location,
   openTabs,
+  openWorktreeSpace,
+  openWorktreeTabs,
   placeInInput,
   projectRoot,
   readChangeArtifact,
@@ -324,14 +326,27 @@ export default class SpeclinkPanel extends View {
       });
     } else if (delivery.kind === "new") {
       // 和開工一樣用 hc run 開分頁，標籤在建立時就貼好。技能鈕是「交給某個 agent」，所以畫面切到新分頁。
-      const space = spaceFor(delivery.folder)?.id ?? focused()?.space;
-      const live = joinAgents(agents(), terminals(), panes());
-      const plan = { hc: newTabRun(delivery, { space, on: this.place.on, agents: live }), tabName: delivery.tabName, focus: true };
-      if (delivery.change) this.markStarting(delivery.change, cx);
-      cx.spawn(async (cx) => {
-        const failed = await openTabs([plan], cx);
-        if (failed) notify({ title: tr("开工失败"), body: sendError(failed), level: "warning" });
-      });
+      if (delivery.worktree) {
+        const live = joinAgents(agents(), terminals(), panes());
+        if (delivery.change) this.markStarting(delivery.change, cx);
+        cx.spawn(async (cx) => {
+          const failed = await openWorktreeTabs([{ ...delivery, on: this.place.on, focus: delivery.focus ?? true }], cx, {
+            on: this.place.on,
+            agents: live,
+          });
+          if (failed) notify({ title: tr("开工失败"), body: sendError(failed), level: "warning" });
+          else this.reload(cx);
+        });
+      } else {
+        const space = spaceFor(delivery.folder)?.id ?? focused()?.space;
+        const live = joinAgents(agents(), terminals(), panes());
+        const plan = { hc: newTabRun(delivery, { space, on: this.place.on, agents: live }), tabName: delivery.tabName, focus: true };
+        if (delivery.change) this.markStarting(delivery.change, cx);
+        cx.spawn(async (cx) => {
+          const failed = await openTabs([plan], cx);
+          if (failed) notify({ title: tr("开工失败"), body: sendError(failed), level: "warning" });
+        });
+      }
     }
   }
 
@@ -340,8 +355,15 @@ export default class SpeclinkPanel extends View {
     this.choosing = null;
     for (const plan of plans) this.markStarting(plan.change, cx);
     cx.spawn(async (cx) => {
-      const failed = await openTabs(plans, cx);
-      if (failed) notify({ title: tr("开工失败"), body: sendError(failed), level: "warning" });
+      if (plans.some((p) => p.worktree)) {
+        const live = joinAgents(agents(), terminals(), panes());
+        const failed = await openWorktreeTabs(plans, cx, { on: this.place.on, agents: live });
+        if (failed) notify({ title: tr("开工失败"), body: sendError(failed), level: "warning" });
+        else this.reload(cx);
+      } else {
+        const failed = await openTabs(plans, cx);
+        if (failed) notify({ title: tr("开工失败"), body: sendError(failed), level: "warning" });
+      }
     });
   }
 
@@ -461,7 +483,9 @@ export default class SpeclinkPanel extends View {
         id: `start-${id}-${label}`,
         label: tr(label),
         ready,
-        tip: ready ? tr("在当前工作区新建标签页并运行：{0}", plan.text) : plan.reason,
+        tip: ready
+          ? tr(plan.worktree ? "在侧边栏打开 worktree 工作区并运行：{0}" : "在当前工作区新建标签页并运行：{0}", plan.text)
+          : plan.reason,
         click: (cx) => this.startTabs([plan], cx),
       },
       t,
@@ -719,7 +743,15 @@ export default class SpeclinkPanel extends View {
               div()
                 .id(`branch-${row.name}`)
                 .flex_none()
-                .tooltip(`worktree：${row.worktree?.branch}`)
+                .p(2)
+                .rounded(4)
+                .cursor_pointer()
+                .hover((s) => s.bg(t.hover))
+                .tooltip(tr("在侧边栏打开 worktree：{0}", row.worktree?.branch))
+                .on_click((_e, cx) => {
+                  cx.stop_propagation();
+                  openWorktreeSpace(row.worktree.path, { on: this.place.on, focus: true });
+                })
                 .child(icon("branch", 12, t.ansi4)),
             ),
           )

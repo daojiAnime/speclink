@@ -363,6 +363,13 @@ export const TO_EN = {
   "{0} 的 apply 尚未完成": "The apply of {0} is not finished",
   请勾选要开工的变更: "Check the changes to start",
   "主文件夹一次只能运行一个 apply，可改选 apply-with-worktree": "The main folder runs one apply at a time. You can use apply-with-worktree",
+  "在侧边栏打开 worktree 工作区": "Open worktree workspace in sidebar",
+  "在侧边栏打开 worktree 工作区并运行：{0}": "Open worktree workspace in sidebar and run: {0}",
+  "在侧边栏打开 worktree：{0}": "Open worktree in sidebar: {0}",
+  "变更文档存在合并冲突，请先解决后再开 worktree": "Change artifacts have merge conflicts; resolve them before opening a worktree",
+  "提交变更文档失败": "Failed to commit change artifacts",
+  "主目录存在未提交的变更代码，请先提交后再开 worktree": "Main folder has uncommitted code for this change; commit it before opening a worktree",
+  "创建 worktree 失败": "Failed to create worktree",
   // 路线图视图
   "第 {0} 波": "Wave {0}",
   "共 {0} 个波次 · {1} 个变更 · {2} 项待转出切片": "{0} waves · {1} changes · {2} unpromoted cuts",

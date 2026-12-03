@@ -31,6 +31,7 @@ import {
   loadPreferredAgent,
   location,
   openTabs,
+  openWorktreeTabs,
   placeInInput,
   projectRoot,
   readProjectTools,
@@ -288,6 +289,15 @@ export default class SkillPicker {
   }
 
   async open(plans, cx) {
+    if (plans.some((p) => p.worktree)) {
+      const failed = await openWorktreeTabs(plans, cx, {
+        on: this.on,
+        agents: joinAgents(agents(), terminals(), panes()),
+      });
+      if (failed) return this.fail(failed, cx);
+      closeOverlay(props().overlay);
+      return;
+    }
     const failed = await openTabs(plans, cx);
     if (failed) return this.fail(failed, cx);
     closeOverlay(props().overlay);

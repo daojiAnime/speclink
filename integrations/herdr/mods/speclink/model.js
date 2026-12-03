@@ -19,7 +19,7 @@ export const waitingText = (agent) => WAITING_FOR[agent.waiting] ?? "等待你�
 const busyText = (agent) => (agent.status === "blocked" ? waitingText(agent) : (BUSY[agent.status] ?? agent.status));
 
 // 这些技能要在主文件夹运行；其余技能跟着变更走，有 worktree 就在 worktree 中运行。
-const MAIN_FOLDER = new Set(["archive", "archive+commit", "worktree-merge", "apply-with-worktree"]);
+const MAIN_FOLDER = new Set(["archive", "archive+commit", "worktree-merge"]);
 const ANALYZE_TOOLS = new Set(["claude", "antigravity", "omp"]);
 const ANALYZE_UNSUPPORTED_MSG = "{0} 仅支持 Claude Code、Antigravity 和 oh-my-pi";
 export const skillUnsupported = (skill, key) => skill === "analyze" && !ANALYZE_TOOLS.has(key);
@@ -554,6 +554,28 @@ export function sendArgs(agent, text) {
 
 export const inside = (path, folder) => Boolean(path) && (path === folder || path.startsWith(`${folder}/`));
 
+// worktree 預設分支與鄰近目錄路徑（與 speclink CLI 的 `<parent>/<repo>.worktrees/<change>` 一致）。
+export const speclinkWorktreeBranch = (changeName) => `speclink/${changeName}`;
+
+export function speclinkWorktreePath(root, changeName) {
+  const clean = String(root ?? "").replace(/\/+$/, "") || "/";
+  const i = clean.lastIndexOf("/");
+  if (i < 0) return `${clean}.worktrees/${changeName}`;
+  const parent = clean.slice(0, i);
+  const folder = clean.slice(i + 1);
+  return `${parent}/${folder}.worktrees/${changeName}`;
+}
+
+export function buildWorktreeMeta(root, change) {
+  return {
+    path: change.worktree?.path ?? speclinkWorktreePath(root, change.name),
+    branch: change.worktree?.branch ?? speclinkWorktreeBranch(change.name),
+    root,
+    change: change.name,
+    exists: Boolean(change.worktree),
+  };
+}
+
 // 把 git --git-common-dir 解析成主 checkout 目录：普通仓库与普通 worktree 以 /.git 结尾；
 // submodule 的 common dir 为 <super>/.git/modules/<name>，需搭配 core.worktree 才能回到主目录。
 export function resolveGitRoot(commonDir, coreWorktree = null) {
@@ -693,23 +715,38 @@ function pickAgent({ change, discussion, folder, root, agents, focus }) {
 }
 
 export function planDelivery({ skill, change = null, discussion = null, args, root, agents, focus, known, preferred, projectTools = [] }) {
-  let name = skill;
-  let folder = change?.worktree && !MAIN_FOLDER.has(skill) ? change.worktree.path : root;
-  let target = pickAgent({ change, discussion, folder, root, agents, focus });
-  // 有 worktree 但 agent 不在裡面：apply 改走 apply-with-worktree，它會接續原本的 worktree。
-  if (skill === "apply" && change?.worktree && !inside(target?.agent.cwd, folder)) {
-    name = "apply-with-worktree";
-    folder = root;
-    target ??= pickAgent({ change, folder, root, agents, focus });
+  // apply-with-worktree（或已有 worktree 的 apply）一律在對應的 worktree space 開工或續做，不送回主資料夾的閒置 agent。
+  if ((skill === "apply-with-worktree" || (skill === "apply" && change?.worktree)) && change) {
+    const wt = buildWorktreeMeta(root, change);
+    const busy = changeAgents(change, agents).find((a) => !sendable(a));
+    if (busy) {
+      return {
+        kind: "busy",
+        where: "change",
+        agent: busy,
+        skill: skill === "apply" && !inside(busy.cwd, wt.path) ? "apply-with-worktree" : skill,
+        reason: busyText(busy),
+      };
+    }
+    const inTree = pickAgent({ change, discussion, folder: wt.path, root: wt.path, agents, focus });
+    if (inTree && inside(inTree.agent.cwd, wt.path)) {
+      if (!sendable(inTree.agent)) return { kind: "busy", where: inTree.where, agent: inTree.agent, skill, reason: busyText(inTree.agent) };
+      const text = commandText(inTree.agent.key, skill, args);
+      return { kind: "send", where: inTree.where, agent: inTree.agent, skill, text, hc: sendArgs(inTree.agent, text), labels: skillLabels(skill, change.name) };
+    }
+    const d = newAgent({ name: "apply-with-worktree", args, folder: wt.path, change, discussion, known, preferred, projectTools });
+    if (d.kind === "none") return d;
+    return { ...d, worktree: wt, spaceFolder: wt.path, needsWorktreePrep: !wt.exists, focus: true };
   }
+  const folder = change?.worktree && !MAIN_FOLDER.has(skill) ? change.worktree.path : root;
+  const target = pickAgent({ change, discussion, folder, root, agents, focus });
   if (target) {
     const { agent, where } = target;
-    // skill 是實際送出的技能，按鈕寫它：有 worktree 時 apply 可能換成 apply-with-worktree。
-    if (!sendable(agent)) return { kind: "busy", where, agent, skill: name, reason: busyText(agent) };
-    const text = commandText(agent.key, name, args);
-    return { kind: "send", where, agent, skill: name, text, hc: sendArgs(agent, text), labels: skillLabels(name, change?.name ?? discussion?.slug) };
+    if (!sendable(agent)) return { kind: "busy", where, agent, skill, reason: busyText(agent) };
+    const text = commandText(agent.key, skill, args);
+    return { kind: "send", where, agent, skill, text, hc: sendArgs(agent, text), labels: skillLabels(skill, change?.name ?? discussion?.slug) };
   }
-  return newAgent({ name, args, folder, change, discussion, known, preferred, projectTools });
+  return newAgent({ name: skill, args, folder, change, discussion, known, preferred, projectTools });
 }
 
 // .speclink.yaml 中内置工具名映射到 Herdr 的 agent key。
@@ -953,7 +990,7 @@ export function waveToStart(stages, ctx) {
     .map((row) => ({ wave: row.wave, plan: startChoices(row, ctx)?.[0].plan }))
     .filter((s) => s.plan?.kind === "tab");
   const wave = Math.min(...startable.map((s) => s.wave));
-  const plans = startable.filter((s) => s.wave === wave).map((s) => s.plan);
+  const plans = startable.filter((s) => s.wave === wave).map((s) => ({ ...s.plan, focus: false }));
   return plans.length >= 2 ? { wave, plans } : null;
 }
 
@@ -982,7 +1019,7 @@ export function deliveryHint(delivery) {
     return where ? tr("{0}的 agent {1}", tr(where), tr(delivery.reason)) : tr("当前标签页的 agent {0}", tr(delivery.reason));
   }
   if (delivery.kind === "none") return delivery.reason;
-  if (delivery.kind === "new") return tr("新建标签页");
+  if (delivery.kind === "new") return delivery.worktree ? tr("在侧边栏打开 worktree 工作区") : tr("新建标签页");
   return tr(SEND_TO[delivery.where] ?? "发送给当前标签页的 agent");
 }
 
@@ -1072,7 +1109,8 @@ export function newTabPlan({ skill, target, note, root, agents, known, preferred
   // 主文件夹一次只能跑一个 apply，两个一起跑会互相踩到文件。
   const unfinished = name === "apply" ? unfinishedApply(agents, board) : null;
   if (unfinished) return none("{0} 的 apply 尚未完成", unfinished);
-  const folder = change?.worktree && !MAIN_FOLDER.has(name) ? change.worktree.path : root;
+  const wt = name === "apply-with-worktree" && change ? buildWorktreeMeta(root, change) : null;
+  const folder = wt ? wt.path : change?.worktree && !MAIN_FOLDER.has(name) ? change.worktree.path : root;
   const discussion = target?.kind === "discussion" ? { slug: target.name } : null;
   const d = newAgent({ name, args: joinArgs(target, note), folder, change, discussion, known, preferred, projectTools });
   if (d.kind === "none") return d;
@@ -1082,7 +1120,21 @@ export function newTabPlan({ skill, target, note, root, agents, known, preferred
     : discussion
       ? [`speclink.discussion=${discussion.slug}`, `speclink.skill=speclink-${name}`]
       : [];
-  return { ...d, kind: "tab", hc: tabRun({ on, folder, space, name: terminalName(change?.name, agents), labels, argv: d.argv, text: d.text }) };
+  const hc = tabRun({ on, folder, space, name: terminalName(change?.name, agents), labels, argv: d.argv, text: d.text });
+  if (wt) {
+    return {
+      ...d,
+      kind: "tab",
+      worktree: wt,
+      spaceFolder: wt.path,
+      needsWorktreePrep: !wt.exists,
+      focus: true,
+      on: on ?? null,
+      labels,
+      hc,
+    };
+  }
+  return { ...d, kind: "tab", hc };
 }
 
 // 只有变更才取名。hc 的名称不能重复（name_taken），已经被占用时就不取名。
@@ -1117,6 +1169,18 @@ export const newTabRun = (delivery, { space, on, agents }) =>
     text: delivery.text,
   });
 
+// 在已建好的 worktree space 中启动 agent 分页，沿用既有 worktree 路径与精简标签。
+export const tabRunForSpace = (plan, { space, on, agents = [] }) =>
+  tabRun({
+    on: on ?? plan.on ?? null,
+    folder: plan.worktree?.path ?? plan.folder,
+    space,
+    name: terminalName(plan.change, agents),
+    labels: (plan.labels ?? []).filter((l) => !l.endsWith("=")),
+    argv: plan.argv,
+    text: plan.text,
+  });
+
 // 一次开多个标签页，一个变更一个标签页。不能开的变更略过，两个都要在主文件夹跑的 apply 整批挡下。
 export function batchPlan({ skill, targets, ...context }) {
   const plans = targets.map((target) => newTabPlan({ ...context, skill, target, note: "" })).filter((p) => p.kind === "tab");
@@ -1127,7 +1191,8 @@ export function batchPlan({ skill, targets, ...context }) {
   if (plans.filter((p) => p.skill === "archive+commit").length > 1) {
     return none("一次只能运行一个 archive+commit，同时提交会互相影响");
   }
-  return { kind: "tabs", plans, text: plans.map((p) => p.text).join("　") };
+  const finalPlans = plans.length > 1 ? plans.map((p) => ({ ...p, focus: false })) : plans;
+  return { kind: "tabs", plans: finalPlans, text: finalPlans.map((p) => p.text).join("　") };
 }
 
 // 这个项目没有这个 agent 用的 Speclink 技能时，技能按钮发出去也没有用。
