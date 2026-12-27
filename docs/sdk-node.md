@@ -16,14 +16,14 @@ SDK is the name of this toolbox. It contains four things:
 
 | Part | What it does | Names you use |
 | --- | --- | --- |
-| Engine | Runs verbs: reads specs, runs the workflow, and returns the content to write | `createEngine`, `skills` |
+| Engine | Runs verbs in a folder that has code: the specs are in the folder, or on a Server. It also gives an Agent there its skills and its tool definition | `createEngine` (`dispatch`, `skills`, `agentTool`, and `exportScope` of the engine), `skills` |
 | Host kit | The layer for the host: each call brings an identity and a scope, two hooks, two entry points | `createHost`, `agentTool`, `agentToolDescription`, `commandNames`, `eventNames`, `eventResource` |
 | Store port contract | The three functions that you implement, and their rules | `StorePort` (type), `StoreConflictError`, `StoreUnavailableError` |
 | Conformance tests | Check that your three functions obey the contract | `runStoreConformance` |
 
 In this document, the host is your system. A scope is one independent set of specs, usually one repo of one project. A scope is a string that you choose. The engine does not interpret it.
 
-`commandNames` is a frozen array of every command name that `beforeCommand` and the `commit` of your store can get: the commands of the engine, and the seven of the host kit: `scope-export`, `scope-import`, `put-board-order` (the board order write of `handleRequest`), and the four reads of `handleRequest` that no engine command answers, `get-board-order` (`GET /board-order`), `workspace-search` (`GET /search`), `context-snapshot` (`POST /context`), and `spec-drift` (`GET /changes/{name}/drift`). There are 61 names. Its order is not part of the contract, and it tells nothing about a command but its name. It does not tell whether a command writes: a command that writes nothing can still give whole documents. Use it in a test that checks that your permission table covers each name, so that a command a new version adds is not refused by mistake:
+`commandNames` is a frozen array of every command name that `beforeCommand` and the `commit` of your store can get: the commands of the engine, and the seven of the host kit: `scope-export`, `scope-import`, `put-board-order` (the board order write of `handleRequest`), and the four reads of `handleRequest` that no engine command answers, `get-board-order` (`GET /board-order`), `workspace-search` (`GET /search`), `context-snapshot` (`POST /context`), and `spec-drift` (`GET /changes/{name}/drift`). There are 63 names. Its order is not part of the contract, and it tells nothing about a command but its name. It does not tell whether a command writes: a command that writes nothing can still give whole documents. Use it in a test that checks that your permission table covers each name, so that a command a new version adds is not refused by mistake:
 
 ```js
 // permissions.test.js, with Node's own test runner. permissionOf is your table: command name → action.
@@ -39,6 +39,8 @@ test('the permission table covers every command name', () => {
 ```
 
 When you upgrade from a version with 57 names, add the four read names to your table. A hook that allows only the names that it knows refuses them. Then the search and the board order of Speclink Desktop, and the context snapshot and `drift` of the CLI, get 409 with your reason.
+
+`stamp-carry` is a newer name: the write of `POST /changes/{name}/stamps/carry`, which `speclink review carry` uses in a remote project. Its params are `change`, `headCommit`, and `stations`. A hook that allows only the names that it knows must add it. Without it, the stamps of a change do not carry over a merge, and the quality stations must run again.
 
 ## <a id="install"></a>Install
 
@@ -73,7 +75,7 @@ const { createHost } = require('/path/to/speclink/crates/adapters/speclink-node'
 
 ## <a id="local-project"></a>Run verbs on a local project
 
-`createEngine` accepts only a local folder: the project root that contains `speclink/`. Use it for scripts, internal tools, and tests. To put the specs in your own database, use `createHost` in the next section.
+`createEngine` runs verbs in a folder that has code. When the specs are in that folder, give the project root that contains `speclink/`. Use this form for scripts, internal tools, and tests. When the specs are on a Server, see [Specs on a Server, code on this machine](#remote-specs). To put the specs in your own database, use `createHost` in the next section.
 
 ```js
 const engine = createEngine({ store: { type: 'fs', root: '/path/to/project' } })
@@ -94,24 +96,129 @@ The rules of `dispatch` (they also apply to `host.dispatch`):
 - **Input**: an array of strings. It is the CLI command line without the program name. For verbs that read stdin in the CLI, pass the content as `stdin` and keep `--stdin` in the array.
 - **Output**: a Promise. The result is the same as the CLI `--json` output. Most fields are camelCase; a few older fields are snake_case, and the [verb and flag contract lists them](verb-contract.md#snake-case-fields). Verbs without a `--json` form (for example `new change`) return `{ output }`, where `output` is the text that the CLI prints to stdout, without color codes. When the CLI also prints a note to stderr, the object has `stderr` too. For the field shapes, see the [verb and flag contract](verb-contract.md).
 - **Unknown flags are refused**: an unknown flag or an extra positional argument is refused with `invalid_argv`. It is not ignored.
+- **The verbs that set up a machine or a project are not here**: `init`, `update`, `link`, `unlink`, `auth`, `config`, `completion`, `feedback`, `schemas`, `templates`, `schema`, and `demo` are refused with `invalid_argv`. Run them with the CLI.
+- **`validate` with errors is not refused**: the CLI prints the report and stops with a non-zero exit code. `dispatch` gives the same report, so read `valid` of each item.
+- **A help request gives a result**: `--help`, `-h`, and `help <verb>` (for example `['show', '--help']`) resolve to `{ output }`, with no other key. For a verb or a verb family, `output` is the text that the CLI prints to stdout for the same argv, without color codes and without the final newline. `['--help']` gives the verbs that `dispatch` knows, not the help of the CLI. The call runs no command: it calls no hook and no store function, and it ignores `stdin` and `fields`. A usage error is still refused with `invalid_argv`: an unknown flag, a missing argument, or a verb family without a verb (`['discuss']`).
 - **`discuss conclude`**: when the conclusion is written but the closing archive step fails, this is not an error. The object has `closingError` with the reason. Do not run `discuss conclude` again. Run `discuss archive`.
 - **The event loop is not blocked**: each call runs on a background thread, and you can start many calls at the same time.
 
-All verbs that have an engine command work, and this includes the workflow configuration verbs (`workflow-config`). In `workflow-config set`, an empty value (`['workflow-config', 'set', 'locale', '']`) sets `locale` or `spec_locale` back to unset; an empty value of `tdd`, `audit`, or `worktree` is refused with `invalid_argv`. The verbs that need a checkout are refused with `invalid_argv`: `drift`, `review prepare`, `review scope`, `verify scope`, and `instructions --skill`. One `archive` call archives one change.
+**Behavior change:** before, a help request was refused with `invalid_argv`, and the `message` was the help text. If your code takes the help text from the error in a `catch`, read `output` of the result now.
+
+All verbs that have an engine command work, and this includes the workflow configuration verbs (`workflow-config`). In `workflow-config set`, an empty value (`['workflow-config', 'set', 'locale', '']`) sets `locale`, `spec_locale`, or `conversation` back to unset; an empty value of `tdd`, `audit`, or `worktree` is refused with `invalid_argv`. `['workflow-config', 'conversation']` gives the effective conversation wording, for example `{ conversation: 'plain' }`. `createEngine` applies `SPECLINK_CONVERSATION` of the Node process. The host kit reads no environment variables, so `host.dispatch` gives the value of the scope. `['instructions', '--skill', 'tdd']` on an engine from `createEngine` gives `{ output }`: the raw text of the skill from the package, the same text that the CLI prints. It reads no specs and connects to nothing. `host.dispatch` refuses it with `invalid_argv`. `host.dispatch` has no checkout, so it also refuses `drift`, `review prepare`, `review scope`, `verify scope`, and `review carry`, and one `archive` call through it archives one change. `createEngine` runs all of these. See [What `createEngine` does in the project folder](#checkout-verbs). With the specs on a Server, it also archives one change at a time.
 
 On failure, the Promise rejects with an `Error`. The `message` is the same message that the CLI prints, so you can give it to the user or the agent. The `code` is the class:
 
 | `code` | Meaning |
 | --- | --- |
-| `invalid_argv` | An argument is wrong, the verb needs a checkout, or the written content has a wrong format |
+| `invalid_argv` | An argument is wrong, the entry point cannot run the verb, or the written content has a wrong format |
 | `not_found` | The change or the discussion does not exist |
 | `invalid_config` | The configuration file exists but cannot be parsed (the engine does not use defaults) |
-| `refused` | A precondition is not satisfied, or the before-command hook refuses (`createHost` only) |
-| `revision_conflict` | A version does not match at commit: another caller changed the same document first (`createHost` only) |
-| `unavailable` | The store is temporarily not available, and you can try again (`createHost` only) |
+| `refused` | A precondition is not satisfied, the before-command hook refuses, or the Server does not support it |
+| `revision_conflict` | A version does not match at commit: another caller changed the same document first (never with the specs in a local folder) |
+| `permission_denied` | The Server does not accept the login, or the person does not have the permission (only `createEngine` connected to a Server) |
+| `unavailable` | The store is temporarily not available, or the Server cannot be reached, and you can try again (never with the specs in a local folder) |
 | `internal` | A store function or a hook fails in another way (`createHost` only) |
-| `error` | Other engine errors |
+| `error` | Other engine errors. With `createEngine` connected to a Server, also an internal failure of the Server that gives its reason |
 | `panic` | An internal engine error |
+
+### <a id="checkout-verbs"></a>What `createEngine` does in the project folder
+
+`createEngine` runs the verbs with the same program as the CLI. It reads git and the files in the project folder, and it writes the files that the CLI writes. Thus you can use the CLI and `createEngine` on the same folder, one after the other. Your `store` decides where the specs are: when `.speclink.yaml` has a `remote`, `createEngine` does not connect to that Server.
+
+Some verbs need a git checkout, and `archive` can take many changes:
+
+| Verb | Result |
+| --- | --- |
+| `drift` | The object of the CLI `--json` output |
+| `review prepare` | `{ output: '' }`. When the CLI prints a warning, the object has `stderr` too |
+| `review scope`, `verify scope` | The object of the CLI `--json` output. `state` is `resolved` or `needsInput` |
+| `review carry` | The object of the CLI `--json` output. `state` is `unchanged`, `carried`, or `needsRecheck` |
+| `archive` with many names, or with `--all` | `{ output }`: the text that the CLI prints, with each archived change, and each change that was left out and the reason |
+
+- **`failure`**: for `needsInput` and `needsRecheck`, the CLI prints the object and stops with a non-zero exit code. `createEngine` does not refuse these calls, because your next step needs the files and the fingerprints in the object. The object then has `failure`: a string with the reason that the CLI prints to stderr. Other results have no `failure`.
+- **An archive that leaves changes out**: a change that does not pass the checks before the archive is left out, and the archive goes on. These are the checks: the tasks are done, the deltas fit the current specs, and the change is valid. The Promise resolves, so read `output` for the changes that were left out.
+- **An archive that stops**: when a change passes the checks but its archive fails, for example because it has an open ticket, the changes after it are not touched, and the Promise rejects. The `Error` has `output`: the text up to that point, with the changes that were archived and the changes that were not reached. When the CLI printed notes to stderr by then, for example that an archived change has no task evidence, the `Error` has them as `stderr`. The archived changes stay archived. No other verb puts `output` or `stderr` on its `Error`.
+- **Stamps**: without `--stdin`, `review stamp` and `verify stamp` compute the fingerprints from the files in the folder, and they record the HEAD commit when it has the same content. With `--stdin`, they take the fingerprints from your JSON. A stamp and a discard remove the snapshots of that station from `.speclink/review-scopes/`. `host.dispatch` has no folder to compute from: without `--stdin`, it refuses the stamp with `refused` when the scope of the ticket has files.
+- **A write during `review carry`**: in one engine, `review carry`, the stamps, and the writes of the workflow configuration wait for each other. No other write waits, for example `change field set` or `review add-round`, and also no write of another engine or another process. When such a write changes the metadata or a ticket of the change while `review carry` compares the files, `review carry` is refused with `refused`, and it writes nothing. Run it again.
+- **A relative `--from`** (`review prepare`) starts from `root`, not from the current directory of the Node process.
+- **Worktrees**: when the `worktree` policy is on and a change has a worktree, `list`, `show`, and `plan` read the copy in the worktree, and `change depends`, `change schema`, and `change field` write to it. The item in `list` has `worktree` with the path and the branch. The variable `SPECLINK_WORKTREE` of the Node process has priority over the policy.
+- **A project with no change**: `status`, `analyze`, `instructions`, and `drift` without a change name give `{ output }` with one line that says so. This is not an error.
+
+**Behavior change:** before, `createEngine` had its own, smaller program. Check your code for these differences:
+
+- `drift`, `review prepare`, `review scope`, `verify scope`, `review carry`, and an `archive` of many changes were refused with `invalid_argv`. They run now, with the new keys `failure`, and `output` and `stderr` on the `Error`.
+- `instructions --skill` was refused with `invalid_argv`. It gives `{ output }` now.
+- `review prepare`, `review scope`, `verify scope`, `task done`, `task undone`, `discuss link`, and `discuss seal` refuse a change name that is a path, for example `../../../x`, with `invalid change name: <name>`. When the path points to nothing, some of these verbs say that the change was not found instead. The `review` and `verify` verbs also refuse an empty name, `.`, and `archive`, with `change not found: <name>`. This one changes the CLI too: before, the CLI ran them when the name pointed to an existing folder. See [Mode assignment of verbs](verb-contract.md#mode-assignment).
+- `review add-round` and `verify add-round` now refuse a finding whose file is outside the scope of the ticket. The code is `invalid_argv`, the message names each such path, and nothing is written. Before, the round was written.
+- `review stamp` and `verify stamp` without `--stdin` now stamp. Before, they were refused when the ticket had files in its scope.
+- `workflow-config set worktree` now writes the skill files of the tools in `.speclink.yaml`, and it refuses `false` while a worktree is open. Before, it wrote only `config.yaml`.
+- `list`, `show`, `plan`, and the three `change` verbs above now use the copy in the worktree. Before, they used only the project folder.
+- `in-progress add` now records the branch, and `change landed` without `--commit` uses the HEAD commit. Before, no branch was recorded, and `--commit` was necessary.
+- `analyze` and `instructions` without a change name, in a project with no change, now give `{ output }`. Before, they were refused with `not_found`.
+- `claim`, on a change whose metadata cannot be parsed, now gives the message of the CLI, which says that it needs a remote project (code `error`). Before, it gave the parse error of the metadata.
+
+### <a id="remote-specs"></a>Specs on a Server, code on this machine
+
+When your Server has the specs and another machine has the code, use one entry point on each side:
+
+- **`createHost` on the Server**: it has the store, the identities, the scopes, and the hooks. It has no code, so it refuses the verbs that need a checkout.
+- **`createEngine` next to the code**: give `'remote'` as the `type` of `store`. It reads git and the files in the folder, and it reads and writes all specs on the Server. `drift`, `review prepare`, `review scope`, `verify scope`, and `review carry` work, and `task done` collects the changed files. The results are the same as with the CLI in a checkout that is connected to the same Server.
+
+There are two ways to connect. In the first, you give a function `send`, and your program takes each request to the Server. Your function decides the login, the time limit, and the network:
+
+```js
+const { createEngine, createHost } = require('@speclink/engine')
+
+const host = createHost({ store, scopes })          // your Server; here it is in the same process
+const user = { id: 'u_42', displayName: 'Alice' }   // the person that your login verified
+
+const engine = createEngine({
+  store: {
+    type: 'remote',
+    root: '/work/acme-web',   // the checkout with the code
+    project: 'acme',          // the key of the project, as scopes gives it
+    repo: 'web',              // optional; necessary when the project has more than one repo
+    send: (request) => host.handleRequest(request, user),
+  },
+})
+
+await engine.dispatch(['drift', 'add-auth', '--json'])
+```
+
+The request has the same shape as the first argument of `host.handleRequest`. Thus you can pass it on directly when the Server is in the same process. When the Server is on another machine, `send` sends `method`, `path`, `query`, `headers`, and `body` as they are, and returns `{ status, headers, body }`. `body` is a `Uint8Array`. Set a time limit in the function: the engine has none. A request that never gets an answer holds its call, and it can hold later stamps, workflow configuration writes, and `instructions apply` calls of the same engine.
+
+In the second, you give a URL and a token, and the engine connects:
+
+```js
+const engine = createEngine({
+  store: {
+    type: 'remote',
+    root: '/work/acme-web',
+    url: 'https://specs.acme.example.com/api/speclink/v1/projects/acme',
+    repo: 'web',
+    token: async ({ refresh }) => (refresh ? newToken() : cachedToken()), // newToken and cachedToken are your functions
+  },
+})
+```
+
+`url` is the same URL as `remote.url` in `.speclink.yaml`. Use `https://` in production: with `http://`, the token goes over the network in clear text. `token` is a text or a function:
+
+- At the start of each `dispatch` or `engine.skills()`, the engine calls it once with `refresh: false`.
+- When the Server answers a request with 401, the engine calls it again with `refresh: true`, and sends that request once more with the new token. Give a new token then, not the one from your cache.
+- When `token` is a text, a 401 is an error at once.
+
+- When several `dispatch` calls run at the same time, each one calls the function. If a new token makes the one before it invalid, combine the renewals that run at the same time into one in your function.
+- The engine has no time limit for this function either. Set one, as for `send`. Each request that the engine sends itself has a limit of 30 seconds.
+
+These rules apply to both:
+
+- **You are responsible for the login**: the SDK has no login and keeps no token. It does not use the login of the CLI on this machine, `SPECLINK_TOKEN`, or `SPECLINK_STORE_URL`. No error message contains a token. You cannot give `actor`: the Server records the person that it verified.
+- **Each call starts with a handshake**: `dispatch` first sends one request that checks the version, the project, and the repo, and then runs the verb. `engine.skills()` does the same before it asks for the skills. Nothing connects when you build the engine, so a wrong URL shows at the first call. A missing or misspelled field throws when you build the engine.
+- **A name stands only for itself**: an agent can give any text as a name, for example `demo#x` or `../../other/changes/x`. When a name is not correct, or nothing has that name, most verbs fail, and no verb reads, changes, or deletes anything else. No call leaves `project`, also when a proxy before the Server decodes the path. But such a proxy can change a name into another name in the same project, and the call then reads, changes, or deletes the wrong item. Use a proxy that sends the path as it came.
+- **Files in the folder**: the engine writes only the work folder `.speclink/`, and adds it to `.gitignore` when necessary. The `contextFiles` of `instructions apply` are there: a read-only copy of the specs on the Server. `.speclink.yaml` is not necessary. If there is one, the engine does not look at its connection. It uses two settings only: `spec_dir`, and the list of tools when a `workflow-config` write must update the skill files. If the folder still has a spec folder, the engine does not read it, and a review leaves the files under it out. The engine finds the name of that folder as the CLI does: first `spec_dir`, then `speclink/`, then the older `openspec/`.
+- **What does not work**: an `archive` of many changes, and `--schema` of `status` and `instructions`, are refused with `refused`, and no request is sent. The same applies to `exportScope()`: to export, use `host.exportScope` on the Server.
+- **Errors**: the `message` is the same as in the CLI. Only five messages name the fields of `createEngine` instead: a failed login, a Server that cannot be reached, a failure for which the Server gives no reason, a version that does not match, and a project with several repos when you gave no `repo`. Two more messages are different from the CLI: an internal failure for which the Server gives its reason (`the Server failed — <reason>`), and a text that cannot be a name (`'<name>' cannot be a name in the project`). There are three more values of `code`: `permission_denied`, `revision_conflict`, and `unavailable`. See the table above.
+- **When to try again**: `unavailable` means that the same call can work later. When the Server answers with an internal failure and gives its reason, the `code` is `error` and the `message` has the reason. Read it first: the Server answers some wrong inputs in this way too, for example `new change` with a name that exists already, and then the call fails each time. After `workflow-config set worktree`, the update of the skill files can fail with `error` although the setting is written. The `message` says how to finish it.
 
 ## <a id="create-host"></a>Embed the engine in your backend
 
@@ -149,6 +256,39 @@ const identity = { id: 'u_42', displayName: 'Alice' }
 ```
 
 `skills` selects which skills are supplied. The text of each skill always comes from the engine. The host cannot change it and cannot add its own skills.
+
+### <a id="creator-attribution"></a>Attribute changes and discussions to a person
+
+A filter such as "created by me" must know which of your users each change and each discussion belongs to. The list outputs have two keys for this: `createdById` (the identifier) and `createdBy` (the name). `list --json --detail`, `list --archived --json`, and `discuss list --json` all have these two keys.
+
+- **`createdById` is written only when the change or the discussion is created.** The value is the `id` of the identity of that call. The engine does not fill it in later, and no verb sets or changes it.
+- **Three kinds of items have no `createdById`**: items created before your host passed an identifier, items that the local CLI created, and items imported from a repo (also the imported archived changes and archived discussions).
+- **The order of attribution.** When the item has `createdById`, use it. When it does not, and `createdBy` has the form `Name <email>`, take the email and compare it with your own user list. When `createdBy` is a name only, do not compare the name. Show it as written, because names repeat and names change.
+- **Compare when you read, and do not rewrite the documents for this.** Your user list changes, so a person who gets an account later is also found. Imported content also stays the same as its source.
+- **Use this mapping only to show and to filter. Do not use it for a permission decision.** The email comes from the content of the document, and each person who can write the document can write the email. For permissions, use the identity of the call.
+- **To assign a user by hand to an active item that has only a name**, use a free field that is not reserved: `change field set` and `discuss field set`. Two limits apply: a key with a [reserved prefix](#reserved-fields) cannot be written after creation (only the [allow of an archive](#archive-basis) writes one), and an archived change or discussion does not accept free fields. A field that is not reserved is only a label, and each person with write access can change it.
+
+| List item | Your user list | Attribution |
+| --- | --- | --- |
+| `"createdById": "u_1"`, `"createdBy": "Ann"` | `u_1` is Ann | `u_1` |
+| `"createdBy": "Ann <ann@example.com>"`, no `createdById` | `ann@example.com` is `u_1` | `u_1` |
+| `"createdBy": "Ann <ann@example.com>"`, no `createdById` | No user has this email | No user. Show `Ann <ann@example.com>`. |
+| `"createdBy": "Ann"`, no `createdById` | Two users have the name Ann | No user. Show `Ann`. |
+
+```js
+// roster: your own user list, from the email (lower case) to the user's identifier.
+const roster = new Map([['ann@example.com', 'u_1']])
+
+function creatorIdOf(item) {
+  if (item.createdById) return item.createdById
+  const email = /<([^<>\s]+@[^<>\s]+)>\s*$/.exec(item.createdBy ?? '')?.[1]
+  return email ? roster.get(email.toLowerCase()) : undefined // a name only: no comparison
+}
+
+const { archived } = await host.dispatch({ identity: session.user, scope: session.scope, argv: ['list', '--archived', '--json'] })
+const mine = archived.filter((item) => creatorIdOf(item) === session.user.id)
+// An item for which creatorIdOf returns undefined has no user: show item.createdBy as written.
+```
 
 ## <a id="store-port"></a>Implement the three store functions
 
@@ -283,6 +423,7 @@ An admin page can show a summary of each scope: how many documents it holds, who
 
 - **Count by key prefix in your own store.** The key table above is the contract for the prefixes. One query of your database can count many scopes.
 - **Record the last write in your `commit` function.** Write the `actor` and the `at` of the commit to your own table, in the same transaction as the writes.
+- **Keep each version in your `commit` function to know who changed what.** To answer "who changed which document, when, and what changed", store the content of each version with the `actor`, the `command`, and the `at` of the commit, in the same `commit` function and the same transaction as the writes. The engine keeps no history of a document, and it does not report who changed a delta spec.
 - **`list --json` goes through `beforeCommand`**, as each verb does. It returns each active change with its `status`. With `--detail`, it also returns the records of each change: see [For an Agent tool](#agent-tool).
 
 ## <a id="conformance"></a>Check your implementation with the conformance tests
@@ -349,12 +490,15 @@ const hooks = {
 }
 ```
 
-- **`beforeCommand` receives** the identity, the scope, the stable name of the command (for example `archive`, `new-change`, `workflow-config-edit`), and the params. You can only read the params. A change to them has no effect: a hook can refuse or watch, but it cannot change content. A workflow configuration write also has `changedKeys` (the keys that the write changes, for example `['tdd']`).
+**One `show` gives the data for an archive decision.** `read(['show', change, '--json', '--detail'])` gives the task counts (`completedTasks` and `totalTasks`), the stamps of the two stations (each with its `scope`), and the free fields (`fields`) in one result. The example above does not check the task counts. When your rule needs them, read them from the same `show`: you do not need `list --json --detail`. After the archive, `show` with the archived name reads back the free fields, the stamps, and the landing record of the archived change, for example `['show', '2026-11-30-add-login', '--json']`. The archived name is `datedName` in `list --archived --json`, and the change's own name gives its newest archive. See [`show` of an archived change](verb-contract.md#show-archived).
+
+- **`beforeCommand` receives** the identity, the scope, the stable name of the command (for example `archive`, `new-change`, `workflow-config-edit`), and the params. You can only read the params. A change to them has no effect: a hook can refuse or watch, but it cannot change the command or its result. The one exception is the free fields of an archive allow (below). A workflow configuration write also has `changedKeys` (the keys that the write changes, for example `['tdd']`).
 - **A refusal** ends the call with `refused`, and the message is your reason. A request through the HTTP entry point gets the same sentence. Except for workflow configuration writes, the refusal comes before the store gets a call.
 - **A hook that fails** (a throw, or an answer of another shape, `null` included) does not allow the call: the call ends with `internal`.
-- **The events** in `commit` and `afterCommit` name what the commit changed, with a small payload. A stamp has `commit` when it recorded one (`review-stamped`, `verify-stamped`). A workflow configuration write that writes the document has `workflow-config-changed` with the changed `keys` and no values. For all event names, see [Event stream](verb-contract.md#events). To push them to your clients, see [Push the events to your clients](#push-events).
+- **An allow of `archive` can record why it passed.** Return `{ allow: true, fields: { … } }`: the engine writes these free fields into the change, in the commit that archives it. A key that the change already has gets your value, and the other keys stay. Every other command ignores the `fields` of an allow. For the rules and an example, see [Record why an archive passed](#archive-basis).
+- **The events** in `commit` and `afterCommit` name what the commit changed, with a small payload. A stamp has `commit` when it recorded one (`review-stamped`, `verify-stamped`). `stamps-carried` says that a merge carried stamps over, with the `commit` and the `stations`; it is not a new check. A workflow configuration write that writes the document has `workflow-config-changed` with the changed `keys` and no values. For all event names, see [Event stream](verb-contract.md#events). To push them to your clients, see [Push the events to your clients](#push-events).
 - **`afterCommit` does not guarantee delivery.** If the process stops after the commit and before the notification, that event does not come again. When you need at-least-once delivery, write `events` to your own event table in the same transaction as `commit`, and send them from that table with your own program.
-- **`read` gets the data for the decision.** It is the second argument of `beforeCommand`. It takes argv as `dispatch` does, and it gives the same result and the same errors, for the identity and the scope of this call. It accepts only the verbs that write nothing: `list`, `show`, `status`, `plan`, `trace`, `evidence show`, `review show`, `verify show`, `discuss list`, `discuss show`, `discuss search`, `artifact cat`, `language show`, `workflow-config show`, `validate`, `analyze`, `instructions`. All other verbs are refused with `invalid_argv`, and the store gets no call. A `read` does not ask `beforeCommand` again. It works only while the hook runs: after the hook answers, `read` is refused with `invalid_argv`. If you do not catch an error from `read`, the hook fails.
+- **`read` gets the data for the decision.** It is the second argument of `beforeCommand`. It takes argv as `dispatch` does, and it gives the same result and the same errors, for the identity and the scope of this call. It accepts only the verbs that write nothing: `list`, `show`, `status`, `plan`, `trace`, `evidence show`, `review show`, `verify show`, `discuss list`, `discuss show`, `discuss search`, `artifact cat`, `language show`, `workflow-config show`, `workflow-config conversation`, `validate`, `analyze`, `instructions`. All other verbs are refused with `invalid_argv`, and the store gets no call. A `read` does not ask `beforeCommand` again. It works only while the hook runs: after the hook answers, `read` is refused with `invalid_argv`. If you do not catch an error from `read`, the hook fails.
 - **A `read` and the command do not read the same data.** Each `read` is a different call to your store. If another commit comes between the `read` and the command, the two see different content. The engine's own checks (for an archive: the completed tasks and an open ticket) always use what the command reads. If your rules need the two to agree, do that in your own `read` and `commit` store functions.
 - **Do not wait for a `dispatch` of the same host kit in a hook; use `read`.** That `dispatch` asks `beforeCommand` again, and it hangs when your store holds a lock of its own.
 
@@ -386,7 +530,7 @@ const host = createHost({
 - **A name that the table does not have is `unknown`**, with an empty `resourceId`: read all data of the scope again. `scope-imported`, `board-order-updated`, `language-replaced`, and `workflow-config-changed` are in this group. When the payload does not have the key, `resourceId` is an empty string and `scope` stays the category of the event.
 - **`eventResource` reads no store.** It throws a `TypeError` when `name` is not a string. It takes any JSON value as `payload`, and you can leave `payload` out: a payload that is not an object, or that has no string under the key, gives an empty `resourceId`.
 
-`eventNames` is a frozen array of every event name that `afterCommit` and the `commit` of your store can get: the events of the engine, and the two of the host kit, `scope-imported` (`importScope` and the import of `handleRequest`) and `board-order-updated` (the board order write of `handleRequest`). There are 39 names. Its order is not part of the contract. Use it in a test that checks that your push table knows each name, so that an event a new version adds does not go by unnoticed:
+`eventNames` is a frozen array of every event name that `afterCommit` and the `commit` of your store can get: the events of the engine, and the two of the host kit, `scope-imported` (`importScope` and the import of `handleRequest`) and `board-order-updated` (the board order write of `handleRequest`). There are 41 names. Its order is not part of the contract. Use it in a test that checks that your push table knows each name, so that an event a new version adds does not go by unnoticed:
 
 ```js
 // events.test.js. kindOf is your push table: event name → what your clients reload.
@@ -401,7 +545,7 @@ test('the push table knows every event name', () => {
 })
 ```
 
-When you upgrade from a version without `eventNames`, some commits carry more events than before: the cases in [One commit, several events](verb-contract.md#multi-event-commits). There are also two new event names, `discussion-unlinked` and `change-provenance-changed`. A host that treats an unknown name as "the whole scope changed" stays correct, and only reads more until it adds the names. Change the tests that compare the exact names or the number of the events of a commit.
+When you upgrade from a version without `eventNames`, some commits carry more events than before: the cases in [One commit, several events](verb-contract.md#multi-event-commits). There are also new event names: `discussion-unlinked`, `change-provenance-changed`, and `stamps-carried`. A host that treats an unknown name as "the whole scope changed" stays correct, and only reads more until it adds the names. Change the tests that compare the exact names or the number of the events of a commit.
 
 ### <a id="release-hook"></a>Let only the holder and an admin release a claim
 
@@ -471,12 +615,59 @@ async function beforeCommand({ command, params }, { read }) {
       const bytes = await readOnMainBranch(path)
       if (bytes === null || fingerprint(bytes) !== hash) return { allow: false, reason: `${path} changed after the stamp` }
     }
+    // The files that were gone at the stamp must be gone on the main branch too.
+    for (const path of station?.missing ?? []) {
+      if ((await readOnMainBranch(path)) !== null) return { allow: false, reason: `${path} came back after the stamp` }
+    }
   }
 }
 ```
 
-- **A file that was deleted before the stamp is not in `scope`.** To make sure that it is also deleted on the main branch, check it yourself.
+- **A file that was gone at the stamp is in `missing`, not in `scope`.** `review.missing` and `verify.missing` list those paths. They appear only with `--detail`, and only when there is at least one path. The hook above checks that each one is also gone on the main branch.
 - **`scope` is what the stamp recorded.** The output does not tell whether a file changed after the stamp. The comparison is yours.
+- **`commit` appears only when it has the stamped content.** When a stamp has `commit`, the files of its Scope union on that commit have the content that was stamped. When a stamp has no `commit`, the stamped content had no commit at the stamp. For example, the station ran before the files were committed, so their content was not the content on HEAD. Then compare the fingerprints of `scope`, as above, to find out whether the main branch has the files.
+- **A stamp from before this rule can have a `commit` without that content.** Its `commit` is the HEAD of the checkout at the stamp, whatever the working tree held. A stamp that has `outstanding` was made under the rule above. When you must be sure, compare the fingerprints of `scope`.
+- **Decide with `outstanding` whether a stamp with reservations passes.** `review.outstanding` and `verify.outstanding` are the must-fix findings (CRITICAL or WARNING) that the last round still had at the stamp. Above 0 means that the stamp was made with `--accept`. To refuse such a stamp, return `{ allow: false, reason }` when the value is above 0. To tell which of the two stamps is newer, compare `stampedAtTime` (RFC 3339, to the second): `stampedAt` has the date only. A stamp that a merge carried over also has `carriedAt` (RFC 3339). That is the time of the carry-over, and `stampedAtTime` keeps the time of the stamp.
+- **When your host stamps, give `headCommit` only when that commit has the stamped content.** That is: each file of `scope` has the same content on that commit, and no file of `missing` is on it. Otherwise leave `headCommit` out. The stamp then has no `commit`, and that is the truth.
+- **The commit of `change landed` is the value that the reporter gave.** The engine does not check what that commit holds. When you must be sure, compare the files, as above.
+
+### <a id="archive-basis"></a>Record why an archive passed
+
+A hook can allow an archive for more than one reason: the stamped files are on the main branch, the reported commit is on the main branch, or a person wrote why the change can go. Return the reason in the `fields` of the allow, and the engine writes it into the change with the archive:
+
+```js
+async function beforeCommand({ command, params }, { read }) {
+  if (command !== 'archive') return
+  // Without a name, the engine selects the change, and this rule cannot read its state.
+  if (typeof params.change !== 'string') return { allow: false, reason: 'Give the name of the change to archive' }
+  const shown = await read(['show', params.change, '--json', '--detail']).catch((err) => {
+    // An unknown change: allow the call, and the engine gives its own `not_found`.
+    if (err.code === 'not_found') return null
+    throw err
+  })
+  if (shown === null) return
+  // Each rule that passes allows the archive and names itself in the fields.
+  // stampedFilesOnMainBranch and isOnMainBranch are your own functions: the first can
+  // compare the fingerprints as in the section above.
+  if (await stampedFilesOnMainBranch(shown)) return { allow: true, fields: { 'host.archive-basis': 'fingerprint' } }
+  if (shown.landed && (await isOnMainBranch(shown.landed.commit))) {
+    return { allow: true, fields: { 'host.archive-basis': 'commit' } }
+  }
+  // A person wrote why the change can go: `change field set <change> archive-reason=<text>`.
+  if (shown.fields?.['archive-reason']) return { allow: true, fields: { 'host.archive-basis': 'reason' } }
+  return { allow: false, reason: 'The stamped files and the landed commit are not on the main branch, and no archive-reason is written' }
+}
+```
+
+- **It is a function declaration**, so you can paste it as it is. Connect it with `createHost({ store, hooks: { beforeCommand } })`.
+- **Read the reason back after the archive.** After an archive that the second rule allowed, the item of the change in `list --archived --json` has `fields: { 'host.archive-basis': 'commit' }`, and `show` with the archived name gives the same `fields`.
+- **Only `archive` writes these fields.** Every other command ignores the `fields` of an allow, so one hook can return the same fields for each command. They are not in `params`.
+- **They are written in the commit that archives the change.** A key that the change already has gets your value, for example `archive-reason`. The other keys of the change stay as they are.
+- **A key with a reserved prefix can be written.** The fields come from your program, so the check of [reserved keys](#reserved-fields) does not apply to them. With `reservedFieldPrefixes: ['host.']`, no request can write `host.archive-basis`: only your hook can, at the archive.
+- **The fields follow the rules of free fields** (see [For an Agent tool](#agent-tool)). A value that is not a string, a key that breaks the rules, a value with a line break or of more than 1024 bytes, or more than 32 keys in your fields, ends the call with `internal`: the defect is in your hook. Then the change is not archived, nothing is written, and `afterCommit` is not called. The message starts with `beforeCommand: fields`. The shape is checked for each command, not only for `archive`: a `fields` that is not a plain object of strings, `null` included, ends that call with `internal`. Leave the key out when you have nothing to give. Through `handleRequest`, a value that is not a string rejects the Promise with `internal`, as a hook that throws does, and fields that break the rules give a 500 response with the reason `internal`.
+- **A change that cannot take the fields is refused.** When your fields follow the rules but the change cannot take them, the call ends with `refused`, and the change is not archived. There are two causes: the change has more than 32 keys after the merge, or someone wrote its `fields` block by hand in a form that the engine cannot write back (for example a nested entry). This is the state of the change, not a defect in your hook. The message names the change and tells what to correct. The user removes keys with `change field unset`, or changes the block to one `key: value` line for each key, and then archives again. Through `handleRequest`, the response is 409 with the reason `refused`. A refusal from your hook has the same code, so read the message to tell the two apart.
+- **These fields are not the `fields` of `host.dispatch` and `host.handleRequest`.** Those are written only when a change or a discussion is created, and an archive ignores them. They are also fixed before the hook runs, so they cannot carry what the hook found. To write a field with an archive, use the `fields` of the allow.
+- **Do not put a secret in these fields.** Each reader of the change can see them, also after the archive.
 
 ### <a id="replace-hook"></a>Let only an admin replace a scope
 
@@ -495,6 +686,18 @@ async function beforeCommand({ identity, command, params }) {
 
 ## <a id="agent-tool"></a>For an Agent tool
 
+An Agent works next to the code, or on the side of the Server without code. The two can run different verbs, so each has its own skills and its own tool definition:
+
+| | An Agent next to the code | An Agent on the side of the Server, without code |
+| --- | --- | --- |
+| You have | An engine from `createEngine` | A host kit from `createHost` |
+| Tool definition | `engine.agentTool()`: with the verbs that need a checkout, for example `drift` and `review scope` | `agentTool` and `agentToolDescription`: without the verbs that need a checkout |
+| Skills | `engine.skills()`: all skills for this checkout in one call | `skills.render` with `checkout: false`: one skill for each call, and you describe the Agent |
+| Give the verb to | `engine.dispatch(argv, { stdin })` | `host.dispatch({ identity, scope, argv, stdin })` |
+| Default of `invocation` | `tool-call` | `cli`: pass `invocation: 'tool-call'` |
+
+For the first column, see [An Agent next to the code](#engine-agent). The text from here to that part is about the second column.
+
 `host.dispatch` is the entry point for the Agent of the host. You call it in your process, without HTTP.
 
 ```js
@@ -508,7 +711,7 @@ const result = await host.dispatch({
 
 - **Your program gives the identity and the scope.** They are not in `argv`, so the model cannot change them. An empty identity or scope is refused with `invalid_argv` before any store call.
 - **The verbs, the `stdin` rules, the result, and the errors** are the same as for `dispatch` in [Run verbs on a local project](#local-project).
-- **`agentTool`** is a tool definition that is ready to use, so you do not write the description for the model. Its `name` is `speclink`. Its `description` lists all available verbs (from the same definition that the parser uses; the verbs that need a checkout are not in it). Its `inputSchema` has only `argv` and an optional `stdin`.
+- **`agentTool`** is a tool definition that is ready to use, so you do not write the description for the model. Its `name` is `speclink`. Its `description` lists all available verbs (from the same definition that the parser uses; the verbs that need a checkout are not in it). Its `inputSchema` has only `argv` and an optional `stdin`. Each line of the verb list names the optional flags of the verb and the place of a value, so the model does not guess a flag: `- show [--json] [--item-type <type>] [--deltas-only] [--requirements] [--detail] [ITEM]: Show change or spec content`. The lines do not name `--no-color`, `--help`, and `instructions --skill`. The description also tells the model that `--help` gives the help text of a verb in `output`. The description is text for the model, not a format to parse: to leave verbs out, use `agentToolDescription`, and to get the names of the commands, use `commandNames`.
 - **`agentToolDescription(options)`** gives the same description with only the verbs that you open. `options.exclude` lists the verbs to leave out. Write each verb as its words with one space between them: `['archive', 'review', 'discuss archive']`. An item leaves out each verb whose words start with the words of the item: `review` leaves out `review show`, `review add-round`, `review stamp`, and `review discard`, but `archive` does not leave out `discuss archive`. The usage text and the other lines do not change. Without options, or with an empty `exclude`, the result is `agentTool.description`. These cases throw: the options are not a plain object; `exclude` is not an array of strings (an `exclude` key that holds `undefined` throws too); an item leaves out no verb of the list (the message names the item; a verb that needs a checkout, such as `drift`, is not in the list, so it throws too); an option other than `exclude`. The description tells the model which verbs it can use. Your `beforeCommand` hook still decides which verbs run.
 - **A result names no local path.** The documents are in your store, not in a folder. Thus the `{ output }` text of `new change` through `host.dispatch` has no `Path:` line. `createEngine` on a local project prints the line as before.
 - **A `path` in a structured result is a key in your store, not a file.** `discuss new` and `discuss promote` return a structured value, with no text; `new artifact --json` does the same. The `path` key stays in these results. To read a document, call `artifact cat`, `show`, or `discuss show`. The `description` of `agentTool` tells the model the same, so the model does not try to open the path.
@@ -541,7 +744,7 @@ const reviewed = changes.filter((change) => change.review?.state === 'stamped')
 const mine = changes.filter((change) => change.claimed?.byId === session.user.id)
 ```
 
-A key appears only when the change has that record. For the keys and their rules, see [`speclink list --json --detail`](verb-contract.md#list-detail).
+A key appears only when the change has that record. For the keys and their rules, see [`speclink list --json --detail`](verb-contract.md#list-detail). To filter by the creator when some items have no `createdById`, see [Attribute changes and discussions to a person](#creator-attribution).
 
 **Other screens read through verbs too.** You do not call the HTTP entry point for any of these reads:
 
@@ -553,7 +756,7 @@ A key appears only when the change has that record. For the keys and their rules
 | The text of a review or verify ticket | `['review', 'show', '<change>', '--json', '--detail']` or `['verify', 'show', '<change>', '--json', '--detail']` | [The ticket text](verb-contract.md#ticket-detail) |
 | The changes a discussion was promoted to | `['discuss', 'list', '--json']` or `['discuss', 'show', '<slug>', '--json']` | [`promotedTo`](verb-contract.md#discussion-promoted-to) |
 
-**Free fields** are key-value pairs that the host defines. The engine stores them and does not interpret them. An example is the ticket that a change came from. `fields` is written only when the verb creates a change or a discussion (`new change`, `discuss new`, `discuss promote`), in the commit that creates it. All other verbs ignore it, so you can pass the same fields with each call. It has priority over a `--field` with the same key. `beforeCommand` sees the fields that will be written in `params.fields` and can check them. The rules: a key uses `a-z`, `0-9`, `_`, `.`, `-`, starts with a letter, and has 64 characters maximum; a value is one line of 1024 bytes maximum; the maximum is 32 keys. Fields that break the rules are refused with `invalid_argv`, and nothing is written. Do not put a secret in a field: each reader of the change can see it.
+**Free fields** are key-value pairs that the host defines. The engine stores them and does not interpret them. An example is the ticket that a change came from. `fields` is written only when the verb creates a change or a discussion (`new change`, `discuss new`, `discuss promote`), in the commit that creates it. All other verbs ignore it, so you can pass the same fields with each call. An archive ignores it too: to write a field with an archive, return it in the allow of `beforeCommand` (see [Record why an archive passed](#archive-basis)). It has priority over a `--field` with the same key. `beforeCommand` sees the fields that will be written in `params.fields` and can check them. The rules: a key uses `a-z`, `0-9`, `_`, `.`, `-`, starts with a letter, and has 64 characters maximum; a value is one line of 1024 bytes maximum; the maximum is 32 keys. Fields that break the rules are refused with `invalid_argv`, and nothing is written. Do not put a secret in a field: each reader of the change can see it.
 
 <a id="reserved-fields"></a>**Reserved keys.** Use them when a field must come only from your program. An example is the project that a call came from, which your program checks before it attaches it. Give the prefix to `createHost`:
 
@@ -571,13 +774,62 @@ The error has the code `refused` and the message `field '<key>' is reserved by t
 
 The comparison is a plain "starts with": the prefix `host` keeps `host.project`, and also `hostname` and `host`. End a prefix with `.`, `-`, or `_`, so that it keeps only the keys that you mean. A prefix follows the rules of a key. Anything else (not an array of strings, an empty string, a capital letter, a space) makes `createHost` throw immediately. Leave the option out, or give `[]`, to reserve no key. Reads give the reserved keys as usual.
 
-Two limits apply. A reserved key cannot change after the change or discussion is created, not even by your program, because `fields` is written only at creation. An import (`host.importScope`, `POST /import`) writes whole documents and does not check reserved keys.
+Two limits apply. A reserved key cannot change after the change or discussion is created, not even by your program through `fields`, because `fields` is written only at creation. The one exception is the archive: the `fields` of a `beforeCommand` allow are written with it, reserved keys included. An import (`host.importScope`, `POST /import`) writes whole documents and does not check reserved keys.
 
 **The host kit does not read git or your files.** For verbs that need local facts, your program collects the facts and passes them as input:
 
-- Stamps (`review stamp`, `verify stamp`): put the file fingerprints and the commit in the `stdin` JSON, for example `{ "scope": [{ "path": "src/auth.ts", "hash": "<sha256>" }], "missing": [], "headCommit": "<commit>" }`. For how to compute a fingerprint, see [Compare the files at the stamp before an archive](#stamp-scope).
+- Stamps (`review stamp`, `verify stamp`): put the file fingerprints and the commit in the `stdin` JSON, for example `{ "scope": [{ "path": "src/auth.ts", "hash": "<sha256>" }], "missing": [], "headCommit": "<commit>" }`. Give `headCommit` only when that commit has the content that you stamp: each file of `scope` has the same content on it, and no file of `missing` is on it. For how to compute a fingerprint, see [Compare the files at the stamp before an archive](#stamp-scope).
 - `task done`: the task is checked as usual, but no changed files are recorded.
 - Landing: report it with `change landed <name> --commit <commit>`.
+
+### <a id="engine-agent"></a>An Agent next to the code
+
+This Agent works in a folder that has the code. The specs are in that folder or on a Server. The engine knows both, so you do not describe the Agent. This example gets the skills and the tool, and runs one verb. Put in your folder, URL, and token:
+
+```js
+const { createEngine } = require('@speclink/engine')
+
+async function main() {
+  const engine = createEngine({
+    store: {
+      type: 'remote',
+      root: '/work/acme-web', // the checkout with the code
+      url: 'https://specs.acme.example.com/api/speclink/v1/projects/acme',
+      token: 'demo-token', // from your login; a function can give a new one
+    },
+  })
+
+  // The skills: give the model each name and description, and the content of the one that it chooses.
+  const { skills, version, source } = await engine.skills()
+  console.log(`${skills.length} skills, version ${version}, from ${source}`)
+
+  // The tool: the model fills argv and stdin.
+  const speclinkTool = {
+    ...engine.agentTool(),
+    async handler({ argv, stdin }) {
+      try {
+        return await engine.dispatch(argv, { stdin })
+      } catch (err) {
+        return { error: err.message, code: err.code } // give the error to the model, so that it can correct itself
+      }
+    },
+  }
+  console.log(await speclinkTool.handler({ argv: ['list', '--json'] }))
+}
+
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})
+```
+
+To try it, start the program of the [complete example](#example), and use the URL `http://127.0.0.1:8080/api/speclink/v1/projects/acme` and any folder that is a git repo.
+
+- **`engine.agentTool(options)`** returns `{ name, description, inputSchema }` at once. `name` and `inputSchema` are the same as in `agentTool`. `description` lists all verbs and flags that this engine runs. What the engine always refuses is not in it: `claim` when the specs are in the folder, and the flags that a remote project does not have, such as `archive --all`, when they are on a Server. `options.exclude` has the same rules as in `agentToolDescription`, for the list of this engine.
+- **`exclude` does not forbid a verb.** It only leaves the verb out of the description. An engine has no hook, so `engine.dispatch` still runs the verb when the model gives it. To forbid verbs, let your handler pass only an `argv` whose first word you allow, and refuse all others. With the specs on a Server, `beforeCommand` of that Server also decides.
+- **The description does not change with the Server.** `agentTool` connects to nothing, so it cannot know how old the Server is. When the Server is too old for a verb or a flag, for example `review carry`, `dispatch` refuses it with `refused`, and the message says that the Server does not support it.
+- **The `path` of a document in a result** is a file that the model can read when the specs are in the folder. With the specs on a Server, it is a key in the store. The description tells the model which of the two is true.
+- **`engine.skills(options)`**: see [Skills for an Agent next to the code](#engine-skills).
 
 ## <a id="http-entry"></a>Serve the CLI and Speclink Desktop
 
@@ -601,7 +853,8 @@ app.use('/api/speclink/v1', express.raw({ type: '*/*', limit: '4mb' }), async (r
 - **You verify the token. The entry point does not read `Authorization`.** When you find an identity, give it to the entry point. When you do not, pass `null`. Do not return 401 yourself. The entry point decides which paths need no login: the login methods path answers a `null` identity, and the other paths return 401.
 - **Pass `path` and `query` as you received them** (do not decode them first). `body` is bytes.
 - **A `null` result** means that the path does not belong to the entry point. A method other than GET, HEAD, POST, PUT, and DELETE gets 405.
-- **The paths are always below `/api/speclink/v1/`.** The clients expect the API there, so you cannot mount it below another prefix.
+- **The path that the entry point gets must be `/api/speclink/v1/…`.** You can put your host behind a reverse proxy that removes a path prefix: the public address is `https://host.example.com/team`, and the proxy removes `/team` before it sends the request to you. If the proxy does not remove the prefix, remove it yourself before you call the entry point.
+- **The URLs that you give to the CLI and Speclink Desktop must have that prefix.** The CLI uses `speclink link https://host.example.com/team/api/speclink/v1/projects/acme`. In Speclink Desktop, the server address is `https://host.example.com/team`. The clients use the part before `/api/speclink/v1` as the address of the server, and they keep one login for each address: two hosts on one hostname with different prefixes each have their own login.
 - **The hooks are the same as for `host.dispatch`.** Each route that reads or writes the documents of the scope asks `beforeCommand` one time, before your store gets a call. A refusal is 409 with the reason `refused` and your text. The table below names the reads that run no engine command.
 - The third parameter can carry free fields: `host.handleRequest(request, identity, { fields })`. The rules are the same as for `fields` of `host.dispatch`.
 
@@ -611,6 +864,8 @@ The reads of the entry point that run no engine command ask `beforeCommand` with
 | --- | --- | --- |
 | `GET /config` | `workflow-config-show` | none |
 | `GET /specs/{capability}/document` | `show` | `item` (the capability), `itemType` (`'spec'`) |
+| `GET /archived/{name}` | `show` | `item` (the name in the path), `itemType` (`'change'`) |
+| `GET /changes/{name}/stamps` | `show` | `item` (the change), `itemType` (`'change'`) |
 | `GET /archived/{datedName}/artifacts/{path}` | `artifact-cat` | `artifact` (the document path, for example `proposal.md`), `change` (the dated name) |
 | `GET /archived` | `list` | `archived` (`true`) |
 | `GET /archived/{datedName}/capabilities` | `list` | `archived` (`true`) |
@@ -619,7 +874,7 @@ The reads of the entry point that run no engine command ask `beforeCommand` with
 | `GET /board-order` | `get-board-order` | none |
 | `GET /changes/{name}/drift` | `spec-drift` | `change` |
 
-- **The first five use the names of engine commands.** Your rule for `workflow-config-show`, `show`, `artifact-cat`, or `list` covers the read too, with the same param keys. Here `artifact` is a document path (`proposal.md`), not the artifact id of the verb (`proposal`).
+- **The first seven use the names of engine commands.** Your rule for `workflow-config-show`, `show`, `artifact-cat`, or `list` covers the read too, with the same param keys. Here `artifact` is a document path (`proposal.md`), not the artifact id of the verb (`proposal`).
 - **The other four have names of their own**, which are in `commandNames`. `read` of the hook does not take them: they are no verb.
 - **These routes do not ask:** the handshake, `GET /sync-state`, the two identity queries, the scope list, the login methods, and `POST /skills`. They give no document of the scope.
 - **Two routes read your store one time before they ask:** the workflow configuration write (it reads the configuration to find the keys that change) and the plain `GET /plan` (it reads the board order to make its command). A refusal is still 409 with no content.
@@ -641,7 +896,7 @@ async function scopes(identity) {
 }
 ```
 
-When `canWritePolicy` is `false`, a workflow configuration write that changes a policy key (`schema`, `locale`, `spec_locale`, `tdd`, `audit`, `worktree`) gets 403. When `scopes` throws, the request gets 503.
+When `canWritePolicy` is `false`, a workflow configuration write that changes a policy key (`schema`, `locale`, `spec_locale`, `tdd`, `audit`, `worktree`, `conversation`) gets 403. When `scopes` throws, the request gets 503.
 
 When a project has more than one repo, a request names one in the `X-Speclink-Repo` header. With no name, the entry point returns 409 with the candidates and does not select one. The `/whoami` of a project is the exception: it lists all repos of the project, needs no name, and its response has no ETag. The CLI uses it in `link`, `init --store remote`, and `auth status` to check the repo.
 
@@ -658,7 +913,11 @@ The `scopes` of `browser` is optional. The response of the entry point always ha
 
 The client uses the first method that the host declares, in the order `browser`, `device`, `token`. The entry point does not supply login endpoints, accounts, or memberships: those are yours. For browser login (`browser`), your login service must do three things:
 
-1. Publish an RFC 8414 metadata document below `issuer` (`/.well-known/oauth-authorization-server`; when the client does not find it, it reads `/.well-known/openid-configuration`). The document lists the authorization URL and the token URL.
+1. Publish the metadata document of your login service. The document lists the authorization URL and the token URL. The client reads one of two locations first. The path of `issuer` decides which one:
+   - `issuer` has no path (for example `https://id.example.com`): the client reads the RFC 8414 location `https://id.example.com/.well-known/oauth-authorization-server` first. It reads `https://id.example.com/.well-known/openid-configuration` only after a 404.
+   - `issuer` has a path (for example `https://id.example.com/realms/acme`): the client reads `https://id.example.com/realms/acme/.well-known/openid-configuration` first. It reads the RFC 8414 location `https://id.example.com/.well-known/oauth-authorization-server/realms/acme` only after a 404.
+
+   Only a 404 makes the client read the other location. If the first location gives a different error, the login fails, and the message shows that location.
 2. Accept a callback to `http://127.0.0.1:<any port>/callback`. The client uses a random port from the operating system each time.
 3. Register `clientId` as a public client with no secret, and support PKCE (S256).
 
@@ -813,15 +1072,18 @@ for (const key of ['tdd', 'audit']) {
 ```
 
 - **Show `removed` to a person.** It lists each key that the replace deletes: `changes/<name>/…` is a change, and `discussions/<name>.md` is a discussion. An admin cannot see the repo, and decides from this list. The scope can change between the dry run and the replace, so the report of the real run is the list of what was deleted.
-- **You decide the policy keys.** The example writes back `tdd` and `audit`. Write back the keys that your host manages. When `locale` or `spec_locale` reads as `null`, give an empty string to set it back to not set. The replace and the write-back are two commits: for a moment between them, the workflow configuration is the version of the repo.
+- **You decide the policy keys.** The example writes back `tdd` and `audit`. Write back the keys that your host manages. When `locale`, `spec_locale`, or `conversation` reads as `null`, give an empty string to set it back to not set. The replace and the write-back are two commits: for a moment between them, the workflow configuration is the version of the repo.
 - **To set the policy first and then import for the first time**, use the same example. The workflow configuration is a document of the scope. After an admin sets the policy, the scope is not empty, and the create mode refuses with `scope_not_empty`.
 
 ## <a id="skills"></a>Generate skill files
 
-A skill file is a set of instructions that an AI agent reads. There are two cases:
+A skill file is a set of instructions that an AI agent reads. There are three cases:
 
 - **Engineers who connect**: when their CLI runs `speclink update`, it gets the skills from your Server (`skills` of `createHost` selects which ones). You do nothing more.
-- **The Agent of the host**: use `skills.render` to generate the skill text, and give it to your Agent.
+- **An Agent next to the code**, with an engine from `createEngine`: use `engine.skills()`. See [Skills for an Agent next to the code](#engine-skills).
+- **The Agent of the host**, on the side of the Server: use `skills.render` to generate the skill text, and give it to your Agent.
+
+The table in [For an Agent tool](#agent-tool) compares the last two.
 
 ```js
 skills.list() // [{ name: 'analyze', description: '…' }, …]
@@ -854,6 +1116,8 @@ The options `skills`, `checkout`, and `gitHistory` add the `## Harness limits` s
 
 There is no option for a tool that asks the user a question. Each step that asks with `AskUserQuestion` also tells the model to ask the same question in plain text when the tool is not there.
 
+The skill text from `skills.render` has two shared paragraphs before the steps: the conversation language and the conversation wording. The wording paragraph tells the model to run `workflow-config conversation` before its first message, and to use `plain` when that fails. Through your host, that verb gives the value of the scope. The raw text from `speclink instructions --skill <name>` has neither paragraph: a host that gives its Agent the raw text applies its own rule for the wording.
+
 ```js
 // An Agent with five skills and no checkout of the code
 const discussMd = skills.render('discuss', {
@@ -864,7 +1128,7 @@ const discussMd = skills.render('discuss', {
 })
 ```
 
-An Agent without a code checkout can use these skills: `discuss`, `propose`, `ingest`, `archive`, `improve`, `analyze`, and `trace`. The skills `apply`, `review`, `verify`, `quality`, `commit`, and the worktree skills need a code checkout. Leave them to the tools on the side of the engineers. Give the skills that your Agent has as `skills`, and pass `checkout: false`.
+An Agent without a code checkout can use these skills: `discuss`, `propose`, `ingest`, `archive`, `improve`, `analyze`, `trace`, and `lookup`. `lookup` reads no code and runs no git, so with `checkout: false` the model skips none of its steps. The skills `apply`, `review`, `verify`, `quality`, `commit`, and the worktree skills need a code checkout. Leave them to the tools on the side of the engineers. Give the skills that your Agent has as `skills`, and pass `checkout: false`.
 
 Some Agents get a copy of the code that they can read and search, but no tool that runs git (for example, a read-only copy of one commit). For such an Agent, leave `checkout` out and pass `gitHistory: false`:
 
@@ -880,6 +1144,32 @@ const traceMd = skills.render('trace', {
 ```
 
 Of these six skills, only `trace` has steps that run git. With `gitHistory: false`, the model answers from the discussions and the proposals when a change has no evidence, finds code with a keyword search and without `git log -S` and `git blame`, and says which git steps it skipped.
+
+### <a id="engine-skills"></a>Skills for an Agent next to the code
+
+`engine.skills(options)` gives all skills for the checkout of the engine. They are the skills, with the same text, that `speclink update` installs there for the same tool:
+
+```js
+const { version, source, skills } = await engine.skills()
+// skills: [{ name: 'apply', description: '…', content: '---\nname: …' }, …], in the order of the names
+```
+
+The options only name the tool. The engine knows where the specs are, and it gives the worktree skills only when the `worktree` policy is on. It gives `analyze` only for the target `claude`; for another target, use `skills.render`:
+
+| Option | Values | Description |
+| --- | --- | --- |
+| `target` | `neutral` (default), `claude`, `codex`, `copilot`, `pi`, `cursor` | `neutral` is for custom tools: no `/speclink-` slash commands and no plan mode |
+| `invocation` | `tool-call` (default), `cli` | For `neutral` only. `tool-call` writes each verb as a call of the tool, for use with `engine.agentTool()`. `cli` writes shell commands. In `skills.render`, the default is `cli` |
+| `toolName` | string | For `neutral` only: the tool name in the skill text. The default is `speclink`. Use 2 to 50 lower-case letters, digits, and single hyphens. The name of a built-in tool and `agents` (another name for `codex`) are refused |
+
+An option that is not in the table, a value that is not a string (a key that holds `undefined` too), and `invocation` or `toolName` with another `target` are refused with `invalid_argv`. The engine then connects to nothing.
+
+- **`source` and `version`**: `source` is `'server'` when the skills come from the Server that has the specs, and `'builtin'` when they come from this package. `version` is the version of the skills, not of the package. When the specs are on a Server, the Server decides which skills there are (`skills` of `createHost`). A Server from before this function has none to give, and then `source` is `'builtin'`.
+- **A failure gives no skills.** When the Server cannot be reached or refuses, or when its answer has a skill without text or with a name that is not a skill name, the call is refused. It does not use the skills of the package in their place, because the version would change without a sign. The codes are those of `dispatch`.
+- **The SDK does not install the skills and does not keep them.** It writes no file, and each call gets the skills again. Decide in your program how long you keep them.
+- **The text comes from the Server that you give, and your Agent follows it.** Connect only to a Server that you trust.
+- **When the Server is newer than the package**, a skill can name a verb that the package does not have, and `dispatch` refuses that verb with `invalid_argv`. Update `@speclink/engine` to the version of the Server.
+- **`instructions --skill`**: the `apply` skill tells the model to run it for the test and security rules. `engine.dispatch` runs it.
 
 ## <a id="example"></a>Complete example
 
@@ -994,6 +1284,7 @@ After the start, run `curl http://127.0.0.1:8080/api/speclink/v1/auth-methods` i
 ## <a id="limits"></a>Current limits
 
 - There is no prebuilt package for musl Linux.
+- When the specs are on a Server, you cannot read or change an item whose name, after it is decoded, is `.`, starts with `..`, or has a `/`, a `\`, or a control character (for example `a%2Fb`), or whose name is encoded more than five times. This is also so when the Server has that item.
 - The result of `dispatch` has no specific TypeScript type. The [verb and flag contract](verb-contract.md) gives the shapes.
 
 This section does not repeat the other limits of an embedded host: the verbs that need a checkout, no git access in the host kit, push events, a JavaScript store port example, custom artifact workflows, and more. The [known gaps](product-status.md#known-gaps) in the product status list them, with what to do today.

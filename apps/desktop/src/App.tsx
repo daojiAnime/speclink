@@ -18,15 +18,19 @@ import {
   DetailActionsSlot,
   DetailActionsSlotProvider,
   DetailNav,
+  DocumentActionsMenu,
   RevertBlockedDialog,
   ReviewArchiveDialog,
   Button,
   Checkbox,
+  BUILTIN_TOOLS,
   ConfirmDialog,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
   I18nProvider,
+  ProjectSettingsColumn,
+  ProjectSettingsView,
   SEMANTIC_SURFACE,
   applyThemePreference,
   readThemePreference,
@@ -35,9 +39,11 @@ import {
   SEMANTIC_TONE,
   Toaster,
   cn,
+  latestArchived,
+  projectSettingsTrail,
   useI18n,
   siblingChangesOf,
-  discussionChipStage,
+  promotedLinks,
   type Crumb,
   type DocumentTarget,
   type Verb,
@@ -58,14 +64,12 @@ import { installAppMenu, type AppMenuAction } from "./appMenu";
 import { ProjectRail, tabPathHint } from "./components/ProjectRail";
 import { ProjectColumn } from "./components/ProjectColumn";
 import { SettingsColumn } from "./components/SettingsColumn";
-import { ProjectSettingsColumn } from "./components/ProjectSettingsColumn";
-import { APP_SETTINGS_CATEGORIES, projectSettingsTrail } from "./settingsCatalog";
+import { APP_SETTINGS_CATEGORIES } from "./settingsCatalog";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { ProjectActionItems, type ProjectActions } from "./components/ProjectActionsMenu";
 import { LeftTitleBar, MainTitleBar } from "./components/TitleBar";
 import { DetailBack, isBackShortcut } from "./components/DetailBack";
 import { SwipeBack } from "./components/SwipeBack";
-import { DocumentActionsMenu } from "./components/DocumentActionsMenu";
 import { detectPlatform } from "./platform";
 import { WorkspaceChooser } from "./components/WorkspaceChooser";
 import { visibleRecents } from "./recents";
@@ -84,7 +88,6 @@ import { RELEASE_NOTES, type ReleaseNotesEntry } from "./release-notes/release-n
 import type { CliInstallAdapter } from "./adapter/cliInstall";
 import { projectDirOf, type FsActionsAdapter } from "./adapter/fsActions";
 import type { AppInfo } from "./adapter/appInfo";
-import { ProjectSettingsView } from "./views/ProjectSettingsView";
 import type { ConnectionsAdapter } from "./adapter/connections";
 import type { WorkspaceAdapter } from "./adapter/workspace";
 import {
@@ -99,7 +102,6 @@ import {
   type LocalePreference,
 } from "./i18n/locale";
 import { setAppT } from "./i18n/runtime";
-import { BUILTIN_TOOLS } from "./builtinTools";
 
 export interface AppProps {
   /** local session 工廠（root 綁定 dataSource／settings／events；workspace-session 決策 3/6）。 */
@@ -826,19 +828,8 @@ function AppInner({
     slug,
     topic: allDiscussions.find((d) => d.slug === slug)?.topic ?? slug,
   }));
-  // 封存討論抽屜的衍生列（drawer-provenance-links design D4）：自封存討論清單項的 promotedTo
-  // 派生三態——封存清單命中→副標封存日期；活躍清單命中→副標看板階段詞；皆無→不可點「無封存記錄」。
-  // 順序沿 promotedTo 原序（轉出順序、出身在前）。
-  const archivedPromotedChanges = (archivedDiscussion?.promotedTo ?? []).map(
-        (name) => {
-          const archivedHit = s.archived.find((a) => a.name === name);
-          if (archivedHit) return { slug: name, topic: archivedHit.date };
-          if (s.changes.some((c) => c.name === name)) {
-            return { slug: name, topic: t(discussionChipStage(name, s.changes, s.archived)) };
-          }
-          return { slug: name, topic: t("rdrawer.noArchiveRecord"), disabled: true };
-        },
-      );
+  // 封存討論抽屜的衍生列（drawer-provenance-links design D4）：自封存討論清單項的 promotedTo 派生三態。
+  const archivedPromotedChanges = promotedLinks(archivedDiscussion?.promotedTo ?? [], s.changes, s.archived, t);
   // 討論文件的名稱籤（desktop-discussion-doc-views design D8）：正式規格名與全部討論 slug。
   const specNames = s.specs.map((x) => x.id);
   const discussionSlugs = allDiscussions.map((d) => d.slug);
@@ -849,7 +840,7 @@ function AppInner({
       : s.openArchived({ kind: "discussion", slug });
   // 點衍生籤：已封存→封存抽屜（底層不切頁）；活躍→詳情抽屜（openDetail 依正典落回看板）。
   const openPromotedChange = (name: string) => {
-    const archivedHit = s.archived.find((a) => a.name === name);
+    const archivedHit = latestArchived(s.archived, name);
     if (archivedHit) s.openArchived({ kind: "change", datedName: archivedHit.datedName });
     else if (s.changes.some((c) => c.name === name)) s.openDetail(name);
   };

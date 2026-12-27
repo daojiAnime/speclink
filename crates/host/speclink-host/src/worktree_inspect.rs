@@ -1145,6 +1145,7 @@ fn station_summary(
     let state = match status.progress {
         StationProgress::None => "none",
         StationProgress::InProgress => "open",
+        StationProgress::NotPassed => "notPassed",
         StationProgress::Stamped => {
             let reader = |p: &str| util::read_scope_bytes(wt_root, p);
             if station::stale_reason(meta.anchors(st), &counts, Some(&reader)).is_some() {

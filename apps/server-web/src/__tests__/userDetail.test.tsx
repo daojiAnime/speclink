@@ -22,7 +22,7 @@ import {
 
 beforeEach(() => setViewport(false));
 
-const crumbs = () => screen.getByRole("navigation", { name: "頁面路徑" });
+const crumbs = () => screen.getByRole("navigation", { name: "页面路径" });
 const tab = (name: RegExp) => screen.getByRole("tab", { name });
 const tabCount = (name: RegExp) => tab(name).querySelector("[data-tab-count]")?.textContent;
 const hasRevealClasses = (el: Element) =>
@@ -45,10 +45,10 @@ describe("進入詳情頁", () => {
     const header = heading.closest("[data-page-header]") as HTMLElement;
     expect(within(header).getByText("有效").className).toContain("status-success");
     expect(tab(/^概要/)).toBeTruthy();
-    expect(tabCount(/^成員資格/)).toBe("1");
+    expect(tabCount(/^成员资格/)).toBe("1");
     // m1 有一把存取金鑰與一個裝置登入（憑證在詳情頁另外讀取）。
-    await waitFor(() => expect(tabCount(/^憑證/)).toBe("2"));
-    expect(tab(/^稽核/)).toBeTruthy();
+    await waitFor(() => expect(tabCount(/^凭据/)).toBe("2"));
+    expect(tab(/^审计/)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -64,19 +64,19 @@ describe("進入詳情頁", () => {
   it("直接開 /admin/users/m1 呈現同一個詳情頁", async () => {
     renderWithLocation(["/admin/users/m1"], makeAdminClient());
     expect(await screen.findByRole("heading", { level: 1, name: "Member" })).toBeTruthy();
-    expect(tabCount(/^成員資格/)).toBe("1");
+    expect(tabCount(/^成员资格/)).toBe("1");
     expect(currentLocation()).toBe("/admin/users/m1");
   });
 
   it("對不到資料時說明找不到並提供回到列表，頂列沒有 ‹ n / m ›", async () => {
     renderWithLocation(["/admin/users/no-such-id"], makeAdminClient());
-    expect(await screen.findByText("找不到這位使用者")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "上一個" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "下一個" })).toBeNull();
-    expect(crumbs().textContent).toBe("後台/使用者");
+    expect(await screen.findByText("找不到该用户")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "上一个" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "下一个" })).toBeNull();
+    expect(crumbs().textContent).toBe("后台/用户");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "回到使用者列表" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "使用者" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "返回用户列表" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "用户" })).toBeTruthy();
     expect(currentLocation()).toBe("/admin/users");
   });
 });
@@ -84,31 +84,31 @@ describe("進入詳情頁", () => {
 describe("頂列：麵包屑與 ‹ n / m ›", () => {
   it("麵包屑為「後台 / 使用者 / Member」、側欄高亮使用者；點「使用者」回到列表", async () => {
     const user = await openMember();
-    expect(crumbs().textContent).toBe("後台/使用者/Member");
-    const nav = screen.getByRole("navigation", { name: "管理導覽" });
-    expect(within(nav).getByRole("link", { name: "使用者" }).getAttribute("aria-current")).toBe("page");
+    expect(crumbs().textContent).toBe("后台/用户/Member");
+    const nav = screen.getByRole("navigation", { name: "管理导航" });
+    expect(within(nav).getByRole("link", { name: "用户" }).getAttribute("aria-current")).toBe("page");
     // 名稱不可點。
     expect(within(crumbs()).queryByRole("button", { name: "Member" })).toBeNull();
-    await user.click(within(crumbs()).getByRole("button", { name: "使用者" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "使用者" })).toBeTruthy();
+    await user.click(within(crumbs()).getByRole("button", { name: "用户" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "用户" })).toBeTruthy();
     expect(currentLocation()).toBe("/admin/users");
-    expect(crumbs().textContent).toBe("後台/使用者");
+    expect(crumbs().textContent).toBe("后台/用户");
   });
 
   it("回到列表保留狀態篩選與頁碼", async () => {
     const client = makeAdminClient({ getAdminUsers: vi.fn(async () => ({ users: makeUsers(45), pending: [] })) });
     renderWithLocation(["/admin/users"], client);
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await screen.findByText("第 1–20 筆，共 45 筆");
-    await user.click(screen.getByRole("combobox", { name: /狀態/ }));
+    await screen.findByText("第 1–20 条，共 45 条");
+    await user.click(screen.getByRole("combobox", { name: /状态/ }));
     await user.click(await screen.findByRole("option", { name: "有效" }));
-    await user.click(screen.getByRole("button", { name: "第 3 頁" }));
-    await screen.findByText("第 41–45 筆，共 45 筆");
+    await user.click(screen.getByRole("button", { name: "第 3 页" }));
+    await screen.findByText("第 41–45 条，共 45 条");
     await user.click(screen.getByRole("button", { name: "User 41" }));
     await screen.findByRole("heading", { level: 1, name: "User 41" });
-    await user.click(within(crumbs()).getByRole("button", { name: "使用者" }));
-    expect(await screen.findByText("第 41–45 筆，共 45 筆")).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: /狀態/ }).textContent).toContain("有效");
+    await user.click(within(crumbs()).getByRole("button", { name: "用户" }));
+    expect(await screen.findByText("第 41–45 条，共 45 条")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: /状态/ }).textContent).toContain("有效");
   });
 
   it("‹ n / m › 依搜尋後的順序切換、到頭停用；切換不新增瀏覽紀錄，上一頁回到列表且搜尋保留", async () => {
@@ -119,23 +119,23 @@ describe("頂列：麵包屑與 ‹ n / m ›", () => {
     const client = makeAdminClient({ getAdminUsers: vi.fn(async () => ({ users, pending: [] })) });
     renderWithLocation(["/admin/users"], client);
     const user = userEvent.setup();
-    await screen.findByText("第 1–12 筆，共 12 筆");
-    await user.type(screen.getByRole("textbox", { name: "搜尋" }), "ops.");
-    await screen.findByText("第 1–3 筆，共 3 筆");
+    await screen.findByText("第 1–12 条，共 12 条");
+    await user.type(screen.getByRole("textbox", { name: "搜索" }), "ops.");
+    await screen.findByText("第 1–3 条，共 3 条");
     await user.click(screen.getByRole("button", { name: "User 7" }));
     await screen.findByRole("heading", { level: 1, name: "User 7" });
     expect(screen.getByText("2 / 3")).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: "下一個" }));
+    await user.click(screen.getByRole("button", { name: "下一个" }));
     expect(await screen.findByRole("heading", { level: 1, name: "User 10" })).toBeTruthy();
     expect(screen.getByText("3 / 3")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "下一個" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "下一个" }) as HTMLButtonElement).disabled).toBe(true);
     expect(currentLocation()).toBe("/admin/users/u10");
 
     await user.click(browserBack());
-    expect(await screen.findByRole("heading", { level: 1, name: "使用者" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "用户" })).toBeTruthy();
     expect(currentLocation()).toBe("/admin/users");
-    expect((screen.getByRole("textbox", { name: "搜尋" }) as HTMLInputElement).value).toBe("ops.");
+    expect((screen.getByRole("textbox", { name: "搜索" }) as HTMLInputElement).value).toBe("ops.");
   });
 
   it("以鍵盤連按 ‹ ›：焦點留在按鈕上，不跳回頁標題", async () => {
@@ -143,11 +143,11 @@ describe("頂列：麵包屑與 ‹ n / m ›", () => {
     renderWithLocation(["/admin/users/u1"], client);
     const user = userEvent.setup();
     await screen.findByRole("heading", { level: 1, name: "User 1" });
-    const next = screen.getByRole("button", { name: "下一個" });
+    const next = screen.getByRole("button", { name: "下一个" });
     next.focus();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { level: 1, name: "User 2" })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "下一個" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "下一个" }));
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { level: 1, name: "User 3" })).toBeTruthy();
   });
@@ -162,30 +162,30 @@ describe("頁級動作與概要", () => {
   it("唯一有效管理員的管理員開關為開且停用，停權停用", async () => {
     renderAt("/admin/users/a1", makeAdminClient());
     await screen.findByRole("heading", { level: 1, name: "Admin" });
-    const flag = screen.getByRole("switch", { name: "管理員" });
+    const flag = screen.getByRole("switch", { name: "管理员" });
     expect(flag.getAttribute("aria-checked")).toBe("true");
     expect((flag as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "停權" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "停用" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("概要列出電子郵件（可複製）、狀態與建立日期；切換管理員開關即送出", async () => {
     const client = makeAdminClient();
     const user = await openMember(client);
     expect(screen.getByText("member@example.com")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /複製/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /复制/ })).toBeTruthy();
     expect(screen.getByText("2026-01-02")).toBeTruthy();
-    await user.click(screen.getByRole("switch", { name: "管理員" }));
+    await user.click(screen.getByRole("switch", { name: "管理员" }));
     await waitFor(() => expect(client.adminSetAdminFlag).toHaveBeenCalledWith("m1", true));
   });
 
   it("「停權」開出指名使用者的確認框，確認後才送出", async () => {
     const client = makeAdminClient();
     const user = await openMember(client);
-    await user.click(screen.getByRole("button", { name: "停權" }));
+    await user.click(screen.getByRole("button", { name: "停用" }));
     const confirm = await screen.findByRole("alertdialog");
     expect(confirm.textContent).toContain("Member");
     expect(client.adminSuspend).not.toHaveBeenCalled();
-    await user.click(within(confirm).getByRole("button", { name: "停權" }));
+    await user.click(within(confirm).getByRole("button", { name: "停用" }));
     await waitFor(() => expect(client.adminSuspend).toHaveBeenCalledWith("m1"));
   });
 });
@@ -200,7 +200,7 @@ describe("成員資格分頁", () => {
       getAdminUsers: vi.fn().mockResolvedValueOnce(USERS).mockResolvedValue(asReader),
     });
     const user = await openMember(client);
-    await user.click(tab(/^成員資格/));
+    await user.click(tab(/^成员资格/));
     await user.click(screen.getByRole("combobox", { name: "demo 的角色" }));
     await user.click(await screen.findByRole("option", { name: "reader" }));
     await waitFor(() =>
@@ -211,9 +211,9 @@ describe("成員資格分頁", () => {
       }),
     );
     await waitFor(() => expect(client.getAdminUsers).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(tab(/^成員資格/).getAttribute("aria-selected")).toBe("true"));
+    await waitFor(() => expect(tab(/^成员资格/).getAttribute("aria-selected")).toBe("true"));
     expect(screen.getByRole("combobox", { name: "demo 的角色" }).textContent).toContain("reader");
-    expect(screen.queryByRole("button", { name: /儲存/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /保存/ })).toBeNull();
   });
 
   it("移除鈕滑過才出現；按下先確認並指名使用者與專案，取消不送出、確認才送出；重載後該列消失、計數減一", async () => {
@@ -222,8 +222,8 @@ describe("成員資格分頁", () => {
       getAdminUsers: vi.fn().mockResolvedValueOnce(USERS).mockResolvedValue(removed),
     });
     const user = await openMember(client);
-    await user.click(tab(/^成員資格/));
-    const remove = screen.getByRole("button", { name: "移除 Member 在 demo 的成員資格" });
+    await user.click(tab(/^成员资格/));
+    const remove = screen.getByRole("button", { name: "移除 Member 在 demo 的成员资格" });
     expect(hasRevealClasses(remove)).toBe(true);
 
     await user.click(remove);
@@ -234,7 +234,7 @@ describe("成員資格分頁", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(client.adminSetMembership).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "移除 Member 在 demo 的成員資格" }));
+    await user.click(screen.getByRole("button", { name: "移除 Member 在 demo 的成员资格" }));
     confirm = await screen.findByRole("alertdialog");
     await user.click(within(confirm).getByRole("button", { name: "移除" }));
     await waitFor(() =>
@@ -245,8 +245,8 @@ describe("成員資格分頁", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("combobox", { name: "demo 的角色" })).toBeNull());
-    expect(tabCount(/^成員資格/)).toBe("0");
-    expect(screen.getByText("尚未加入任何專案。")).toBeTruthy();
+    expect(tabCount(/^成员资格/)).toBe("0");
+    expect(screen.getByText("尚未加入任何项目。")).toBeTruthy();
   });
 
   it("「加入專案」列的專案下拉只列尚未加入的專案，選好後按加入送出", async () => {
@@ -255,14 +255,14 @@ describe("成員資格分頁", () => {
     };
     const client = makeAdminClient({ getAdminRegistry: vi.fn(async () => registry) });
     const user = await openMember(client);
-    await user.click(tab(/^成員資格/));
-    const add = screen.getByRole("button", { name: "加入" }) as HTMLButtonElement;
+    await user.click(tab(/^成员资格/));
+    const add = screen.getByRole("button", { name: "添加" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
-    await user.click(screen.getByRole("combobox", { name: "要加入的專案" }));
+    await user.click(screen.getByRole("combobox", { name: "要加入的项目" }));
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toEqual(["Ops（ops）"]);
     await user.click(screen.getByRole("option", { name: "Ops（ops）" }));
-    await user.click(screen.getByRole("button", { name: "加入" }));
+    await user.click(screen.getByRole("button", { name: "添加" }));
     await waitFor(() =>
       expect(client.adminSetMembership).toHaveBeenCalledWith("m1", {
         projectKey: "ops",
@@ -285,22 +285,22 @@ describe("成員資格分頁", () => {
       getAdminUsers: vi.fn(async () => users),
     });
     const user = await openMember(client);
-    await user.click(tab(/^成員資格/));
-    await user.click(screen.getByRole("combobox", { name: "要加入的專案" }));
+    await user.click(tab(/^成员资格/));
+    await user.click(screen.getByRole("combobox", { name: "要加入的项目" }));
     await user.click(await screen.findByRole("option", { name: "Ops（ops）" }));
-    expect((screen.getByRole("button", { name: "加入" }) as HTMLButtonElement).disabled).toBe(false);
-    await user.click(screen.getByRole("button", { name: "上一個" }));
+    expect((screen.getByRole("button", { name: "添加" }) as HTMLButtonElement).disabled).toBe(false);
+    await user.click(screen.getByRole("button", { name: "上一个" }));
     await screen.findByRole("heading", { level: 1, name: "Admin" });
-    expect((screen.getByRole("button", { name: "加入" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "添加" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("專案清單還沒載入時，加入列不說「已加入全部專案」", async () => {
     const client = makeAdminClient({ getAdminRegistry: vi.fn(() => new Promise(() => {})) });
     const user = await openMember(client);
-    await user.click(tab(/^成員資格/));
-    const picker = screen.getByRole("combobox", { name: "要加入的專案" });
-    expect(picker.textContent).not.toContain("已加入全部專案");
-    expect(picker.textContent).toContain("專案清單還沒載入");
+    await user.click(tab(/^成员资格/));
+    const picker = screen.getByRole("combobox", { name: "要加入的项目" });
+    expect(picker.textContent).not.toContain("已加入全部项目");
+    expect(picker.textContent).toContain("项目列表尚未加载");
   });
 });
 
@@ -308,19 +308,19 @@ describe("憑證與稽核分頁", () => {
   it("憑證分頁列出存取金鑰與裝置登入；有效項目的撤銷鈕滑過才出現，確認後才撤銷", async () => {
     const client = makeAdminClient();
     const user = await openMember(client);
-    await user.click(tab(/^憑證/));
+    await user.click(tab(/^凭据/));
     const panel = screen.getByRole("tabpanel");
     expect(await within(panel).findByText("cli")).toBeTruthy();
-    expect(within(panel).getByText("slk_abc · 存取金鑰 · 到期 永久 · 最近使用 從未")).toBeTruthy();
+    expect(within(panel).getByText("slk_abc · 访问密钥 · 过期 永久 · 最近使用 从未")).toBeTruthy();
     expect(within(panel).getByText("desktop")).toBeTruthy();
-    expect(within(panel).getByText("裝置登入 · 最近更新 2026-01-03")).toBeTruthy();
+    expect(within(panel).getByText("设备登录 · 最近更新 2026-01-03")).toBeTruthy();
 
-    const revoke = screen.getByRole("button", { name: "撤銷存取金鑰 cli" });
+    const revoke = screen.getByRole("button", { name: "撤销访问密钥 cli" });
     expect(hasRevealClasses(revoke)).toBe(true);
     await user.click(revoke);
     const confirm = await screen.findByRole("alertdialog");
     expect(client.adminRevokeToken).not.toHaveBeenCalled();
-    await user.click(within(confirm).getByRole("button", { name: "撤銷" }));
+    await user.click(within(confirm).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(client.adminRevokeToken).toHaveBeenCalledWith("p1"));
   });
 
@@ -333,13 +333,13 @@ describe("憑證與稽核分頁", () => {
       ],
     };
     const user = await openMember(makeAdminClient({ getAdminAudit: vi.fn(async () => audit) }));
-    await user.click(tab(/^稽核/));
+    await user.click(tab(/^审计/));
     const panel = screen.getByRole("tabpanel");
-    expect(await within(panel).findByText("停權使用者")).toBeTruthy();
+    expect(await within(panel).findByText("停用用户")).toBeTruthy();
     // 操作者以名稱呈現。
     expect(within(panel).getByText("Admin")).toBeTruthy();
     expect(within(panel).getByText("2026-01-01")).toBeTruthy();
-    expect(within(panel).queryByText("建立專案")).toBeNull();
+    expect(within(panel).queryByText("创建项目")).toBeNull();
   });
 });
 
@@ -350,8 +350,8 @@ it("停權中的使用者頁級動作為「重新啟用」，按下即送出", a
   renderAt("/admin/users/m1", client);
   const heading = await screen.findByRole("heading", { level: 1, name: "Member" });
   const header = heading.closest("[data-page-header]") as HTMLElement;
-  expect(within(header).getByText("已停權").className).toContain("status-warning");
+  expect(within(header).getByText("已停用").className).toContain("status-warning");
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "重新啟用" }));
+  await user.click(screen.getByRole("button", { name: "重新启用" }));
   await waitFor(() => expect(client.adminReactivate).toHaveBeenCalledWith("m1"));
 });

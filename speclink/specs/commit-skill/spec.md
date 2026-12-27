@@ -8,7 +8,7 @@
 
 ### Requirement: commit 確認閘門所見即所簽
 
-內嵌 speclink-commit 技能（事實來源 crates/engine/speclink-core/assets/skills/commit.md，經 init 與 update 渲染至各工具技能目錄）SHALL 規定以下確認流程：commit 訊息 SHALL 於使用者確認之前生成；commit 計畫（分組檔案清單）與 commit 訊息 SHALL 在呼叫確認工具之前以可見文字一次輸出；確認問題的文字 SHALL NOT 指涉對話中未曾輸出的內容。本能力屬 Speclink 自身延伸；渲染產物內容由 speclink-core 的 render_golden 測試（cargo test）保護，golden 快照更新屬刻意變更。
+內嵌 speclink-commit 技能（事實來源 crates/engine/speclink-core/assets/skills/commit.md，經 init 與 update 渲染至各工具技能目錄）SHALL 規定以下確認流程：commit 訊息 SHALL 於使用者確認之前生成；commit 計畫（分組檔案清單）與 commit 訊息 SHALL 在呼叫確認工具之前以可見文字一次輸出；確認問題的文字 SHALL NOT 指涉對話中未曾輸出的內容。確認 SHALL 可由 speclink-quality 的收尾選項轉交：該處已輸出完整的計畫與訊息、且使用者選了含提交的選項時，技能 SHALL NOT 再次詢問；且 SHALL 沿用該處輸出的訊息；實際的檔案與輸出的不同時，SHALL 輸出更新後的計畫與訊息並重新確認，只有檔案不同使訊息不正確時才改寫訊息。提交 SHALL 只含使用者確認過的檔案，先前已暫存的其他檔案 SHALL NOT 被一起提交。使用者直接執行提交技能時，確認流程 SHALL 維持不變。本能力屬 Speclink 自身延伸；渲染產物內容由 speclink-core 的 render_golden 測試（cargo test）保護，golden 快照更新屬刻意變更。
 
 #### Scenario: 渲染產物將訊息生成排在確認之前
 
@@ -30,55 +30,25 @@
 - **WHEN** 執行環境沒有 AskUserQuestion 工具
 - **THEN** 技能檔 SHALL 規定以純文字提出相同的確認問題並等待使用者回覆，且同樣 SHALL 先輸出計畫與訊息後才提問
 
+#### Scenario: 品質關卡轉交的確認
+
+- **WHEN** 使用者在 speclink-quality 的收尾選項看過完整的計畫與訊息並選擇「蓋章＋封存＋提交」，封存後的檔案和輸出的相同
+- **THEN** 技能檔 SHALL 規定不再經確認工具詢問，直接逐檔加入暫存區並提交
+
+#### Scenario: 轉交後內容不同
+
+- **WHEN** 確認由 speclink-quality 轉交，而封存後的檔案清單和輸出的不同
+- **THEN** 技能檔 SHALL 規定重新輸出計畫與訊息，並經確認工具確認後才提交
+
+#### Scenario: 先前已暫存的檔案不被帶進提交
+
+- **WHEN** 開始提交之前，暫存區已有計畫標為不納入的 src/other.rs，使用者確認提交計畫
+- **THEN** 提交不含 src/other.rs，它留在暫存區
+
 
 <!-- @trace
-source: spectra-legacy-cleanup
-updated: 2026-07-27
-code:
-  - README.en.md
-  - README.md
-  - apps/desktop/src/App.tsx
-  - apps/desktop/src/components/ProjectTabs.tsx
-  - apps/desktop/src/index.css
-  - crates/speclink-cli/src/color.rs
-  - crates/speclink-cli/src/commands.rs
-  - crates/speclink-cli/src/main.rs
-  - crates/speclink-cli/tests/discuss_promote_snapshot.rs
-  - crates/speclink-cli/tests/task_done_stamps.rs
-  - crates/speclink-core/assets/skills/archive.md
-  - crates/speclink-core/src/analyzer.rs
-  - crates/speclink-core/src/archive.rs
-  - crates/speclink-core/src/command/mod.rs
-  - crates/speclink-core/src/config.rs
-  - crates/speclink-core/src/demo.rs
-  - crates/speclink-core/src/discuss.rs
-  - crates/speclink-core/src/drift.rs
-  - crates/speclink-core/src/init.rs
-  - crates/speclink-core/src/instructions.rs
-  - crates/speclink-core/src/lib.rs
-  - crates/speclink-core/src/listing.rs
-  - crates/speclink-core/src/model.rs
-  - crates/speclink-core/src/newcmd.rs
-  - crates/speclink-core/src/preflight.rs
-  - crates/speclink-core/src/schema.rs
-  - crates/speclink-core/src/skills.rs
-  - crates/speclink-core/src/status.rs
-  - crates/speclink-core/src/tasks.rs
-  - crates/speclink-core/src/validate.rs
-  - crates/speclink-core/tests/golden/claude.snapshot.md
-  - crates/speclink-core/tests/golden/codex.snapshot.md
-  - crates/speclink-core/tests/golden/neutral-cli.snapshot.md
-  - crates/speclink-core/tests/golden/neutral-tool-call.snapshot.md
-  - crates/speclink-host/src/context.rs
-  - docs/platform-architecture.zh-TW.md
-  - packages/ui/src/__tests__/delta.test.ts
-  - packages/ui/src/__tests__/taskList.test.tsx
-  - packages/ui/src/components/ChangeList.tsx
-  - packages/ui/src/components/DeltaBadges.tsx
-  - packages/ui/src/components/RichDetailDrawer.tsx
-  - packages/ui/src/delta.ts
-  - packages/ui/src/index.ts
-  - packages/ui/src/theme.css
+source: workflow-stage-chaining
+updated: 2026-12-24T15:59:47+08:00
 -->
 
 ---
@@ -140,7 +110,7 @@ updated: 2026-11-12T16:54:51+08:00
 ---
 ### Requirement: 提交後回報落地
 
-commit 技能 SHALL 在 git commit 成功之後、且不在 worktree 的變更分支上時，指示執行 speclink change landed <change-name> 回報落地（以提交後的 HEAD）。技能 SHALL 指示先以 git 取得提交後的 HEAD，並以 --commit 明確帶上：技能的動詞可能在沒有 checkout 的宿主那一端執行，那裡讀不到 HEAD。在 worktree 的變更分支上提交時 SHALL NOT 回報：落地由合併的技能回報。封存子流程已經封存這個變更時 SHALL NOT 回報：落地回報需要作用中的變更，這時執行只會得到找不到變更的錯誤。回報被拒絕時（例如連到沒有這個端點的 Server），技能 SHALL 指示把訊息告訴使用者並繼續，SHALL NOT 取消或重做已完成的提交。提交失敗或被使用者取消時 SHALL NOT 回報。規格資料夾在 checkout 裡時，回報會寫進這個變更的資料檔；技能 SHALL 指出該檔在這一步之後有改動、留給這個變更的下一次提交。
+commit 技能 SHALL 在 git commit 成功之後、且不在 worktree 的變更分支上時，指示執行 speclink change landed <change-name> 回報落地（以提交後的 HEAD）。技能 SHALL 指示先以 git 取得提交後的 HEAD，並以 --commit 明確帶上：技能的動詞可能在沒有 checkout 的宿主那一端執行，那裡讀不到 HEAD。在 worktree 的變更分支上提交時 SHALL NOT 回報：落地由合併的技能回報。封存子流程已經封存這個變更時 SHALL NOT 回報：落地回報需要作用中的變更，這時執行只會得到找不到變更的錯誤。封存子流程略過了封存時，變更仍在進行中，SHALL 照常回報。回報被拒絕時（例如連到沒有這個端點的 Server），技能 SHALL 指示把訊息告訴使用者並繼續，SHALL NOT 取消或重做已完成的提交。提交失敗或被使用者取消時 SHALL NOT 回報。規格資料夾在 checkout 裡時，回報會寫進這個變更的資料檔；技能 SHALL 指出該檔在這一步之後有改動、留給這個變更的下一次提交。
 
 #### Scenario: 一般提交後回報
 
@@ -155,7 +125,7 @@ commit 技能 SHALL 在 git commit 成功之後、且不在 worktree 的變更�
 #### Scenario: 已封存時不回報
 
 - **WHEN** 檢視同一段步驟的條件
-- **THEN** 它寫明封存子流程執行過時略過這一步
+- **THEN** 它寫明封存真的執行過才略過這一步；子流程略過封存時照常回報
 
 #### Scenario: 回報被拒絕時繼續
 
@@ -167,7 +137,114 @@ commit 技能 SHALL 在 git commit 成功之後、且不在 worktree 的變更�
 - **WHEN** 分別檢視為「規格資料夾在 checkout 裡」與「不在 checkout 裡」產生的 commit 技能
 - **THEN** 前者寫明變更的資料檔在回報之後有改動、留給下一次提交；後者沒有這段說明
 
+
 <!-- @trace
-source: station-status-and-landing
-updated: 2026-11-13T09:30:51+08:00
+source: skill-stale-instruction-fixes
+updated: 2026-12-23T11:17:16+08:00
+-->
+
+---
+### Requirement: 先封存子流程遇到未完成任務時的兩條路
+
+speclink-commit 技能的「先封存再一起提交」子流程 SHALL 在封存前問使用者未完成的任務怎麼處理，並照下表執行。
+
+| 使用者的回答 | 技能指示的動作 |
+| --- | --- |
+| 全部標成完成 | 以 `speclink archive <change> --mark-tasks-complete` 封存 |
+| 不標 | 略過封存、只做提交；SHALL NOT 執行 `speclink archive` |
+
+「不標」的選項 SHALL 寫明理由：有未完成的任務時，`speclink archive` 會拒絕封存。任務全部完成時，子流程 SHALL NOT 問這一題。
+
+#### Scenario: 使用者不標未完成的任務
+
+- **WHEN** 變更 demo 有 5 個任務、完成 3 個，使用者選「先封存再一起提交」，並回答不把任務標成完成
+- **THEN** 技能指示略過封存並回到提交步驟，提交使用者原本確認過的檔案與訊息；不執行 `speclink archive demo`
+
+#### Scenario: 使用者把任務全部標成完成
+
+- **WHEN** 同一個變更，使用者回答全部標成完成
+- **THEN** 技能指示執行 `speclink archive demo --mark-tasks-complete`
+
+#### Scenario: 任務都完成時不問
+
+- **WHEN** 變更的 `completedTasks` 等於 `totalTasks`
+- **THEN** 子流程不問這一題，直接進入規格差異的檢查
+
+<!-- @trace
+source: skill-stale-instruction-fixes
+updated: 2026-12-23T11:17:16+08:00
+-->
+
+---
+### Requirement: 提交主旨照專案寫明的規範
+
+speclink-commit 技能 SHALL 先照專案寫明的提交規範產生提交訊息的主旨，專案沒有寫明時才用預設格式。
+
+| 專案的指引檔（例如 CLAUDE.md、AGENTS.md） | 主旨 |
+| --- | --- |
+| 寫明提交規範 | 格式與語言照規範 |
+| 沒有寫明，或看不出主旨的格式 | `speclink(<change-name>): <summary>` |
+
+- 技能 SHALL NOT 從過去的提交推測規範。
+- 規範也規定內文的寫法時，內文 SHALL 照規範寫。
+- 確認畫面、先封存子流程的更新畫面與成功回報 SHALL 顯示實際採用的主旨。
+
+#### Scenario: 專案寫明提交規範
+
+- **WHEN** 專案的 AGENTS.md 寫明用 Conventional Commits、描述用繁體中文，使用者對變更 add-github-login 執行 commit 技能
+- **THEN** 確認畫面的主旨是 Conventional Commits 格式的繁體中文，例如 `feat(auth): 新增 GitHub 登入`；不是 `speclink(add-github-login): …`
+
+#### Scenario: 專案沒有寫明規範
+
+- **WHEN** 專案沒有指引檔，或指引檔沒有提到提交訊息，使用者對變更 add-github-login 執行 commit 技能
+- **THEN** 確認畫面的主旨是 `speclink(add-github-login): <summary>`
+
+#### Scenario: 舊提交不算規範
+
+- **WHEN** 專案的指引檔沒有提到提交訊息，過去的提交都是 `feat: …` 格式
+- **THEN** 技能指示使用 `speclink(<change-name>): <summary>`，不從過去的提交推測
+
+#### Scenario: 渲染產物的各處範本一致
+
+- **WHEN** 檢視為 claude 與 codex 產生的 commit 技能檔
+- **THEN** 預設格式 `speclink(<change-name>): <summary>` 只出現在產生訊息的步驟；確認畫面、更新畫面與成功回報的範本指向該步驟決定的主旨
+
+<!-- @trace
+source: skill-contradiction-fixes
+updated: 2026-12-23T14:12:59+08:00
+-->
+
+---
+### Requirement: 提交內文固定保留變更名與進度
+
+speclink-commit 技能產生的提交訊息 SHALL 在內文固定保留變更名與任務進度，不論主旨採用哪一種格式。
+
+- `Change: <change-name>`
+- `Tasks: <completed>/<total> complete`
+- `Archived: yes`，只在先封存子流程真的封存了變更時加上
+
+專案規範另外要求內文時，這幾行 SHALL 接在該內文之後。使用者在確認畫面改寫訊息時，SHALL 以使用者改寫的內容提交。
+
+#### Scenario: 主旨照專案規範時仍有固定行
+
+- **WHEN** 主旨是 `feat(auth): 新增 GitHub 登入`，變更 add-github-login 的 8 個任務都完成，沒有走先封存子流程
+- **THEN** 內文含 `Change: add-github-login` 與 `Tasks: 8/8 complete`，不含 `Archived: yes`
+
+##### Example: 主旨與固定行的組合
+
+| 專案規範 | 封存子流程 | 主旨 | 內文固定行 |
+| --- | --- | --- | --- |
+| Conventional Commits、繁體中文 | 沒有走 | `feat(auth): 新增 GitHub 登入` | `Change: add-github-login`、`Tasks: 8/8 complete` |
+| Conventional Commits、繁體中文 | 真的封存 | `feat(auth): 新增 GitHub 登入` | `Change: add-github-login`、`Tasks: 8/8 complete`、`Archived: yes` |
+| 沒有寫明 | 真的封存 | `speclink(add-github-login): <summary>` | `Change: add-github-login`、`Tasks: 8/8 complete`、`Archived: yes` |
+| 沒有寫明 | 走了但略過封存 | `speclink(add-github-login): <summary>` | `Change: add-github-login`、`Tasks: 5/8 complete` |
+
+#### Scenario: 使用者改寫訊息
+
+- **WHEN** 使用者在確認畫面選擇自訂，改寫了訊息並再次確認
+- **THEN** 技能指示以使用者改寫後的訊息提交
+
+<!-- @trace
+source: skill-contradiction-fixes
+updated: 2026-12-23T14:12:59+08:00
 -->

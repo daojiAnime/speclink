@@ -10,10 +10,13 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use crate::color;
-use crate::remote_base::{connect, validate_or_defer};
-use core::init::{ToolSelection, ASSET_VERSION};
-use speclink_protocol::skills::SkillsRequest;
-use speclink_remote::skills as remote_skills;
+use crate::remote_base::{connect, validate_or_defer, Connected};
+use core::init::ASSET_VERSION;
+use speclink_checkout::skills::{
+    from_local_templates, install_from_server, replaced_version, tools_of, unserved_tools, FromServer,
+};
+use speclink_checkout::RemoteSpecs;
+use speclink_remote::skills::Installed;
 
 #[path = "init_tui.rs"]
 mod init_tui;
@@ -149,14 +152,14 @@ pub(crate) fn cmd_update(a: UpdateArgs) -> Result<()> {
     // remote 專案的技能跟著 Server：Server 有給就不經這道守門。
     let local = || core::init::update(&root, a.allow_downgrade);
     let (outcome, source) = match skills_from_server(&root)? {
-        FromServer::NotRemote => (local()?, None),
-        FromServer::NotGiven(reason) => {
-            eprintln!("speclink: skills generated from this CLI's templates — {reason}");
+        None => (local()?, None),
+        Some(FromServer::NotGiven(reason)) => {
+            eprintln!("{}", from_local_templates("", &reason));
             (local()?, Some(format!("local ({ASSET_VERSION})")))
         }
-        FromServer::Installed(remote_skills::Installed { outcome, version, replaced }) => {
+        Some(FromServer::Installed(Installed { outcome, version, replaced })) => {
             if let Some(had) = replaced {
-                println!("! Skills replaced with the server's version {version} (this checkout had {had})");
+                println!("! Skills {}", replaced_version(&version, &had));
             }
             (outcome, Some(format!("server ({version})")))
         }
@@ -185,10 +188,7 @@ pub(crate) fn cmd_update(a: UpdateArgs) -> Result<()> {
     }
     // Server 一支技能都不給的工具：沒有寫入也沒有清理，要講明是哪些。
     if !outcome.unserved.is_empty() {
-        println!(
-            "! The server gives no skills for: {} — their skill files were left as they are",
-            outcome.unserved.join(", ")
-        );
+        println!("! The {}", unserved_tools(&outcome.unserved));
     }
     if let Some(source) = source {
         println!("  Skills source: {source}");
@@ -203,57 +203,32 @@ pub(crate) fn cmd_update(a: UpdateArgs) -> Result<()> {
     }
     Ok(())
 }
-/// What asking the Server for a project's skills came to.
-enum FromServer {
-    /// A local project, or a remote one with no tool to ask for: no Server is asked.
-    NotRemote,
-    /// The Server gives no skills this run, for this reason (one line): it declares
-    /// none, or the handshake did not succeed. The local templates stand in.
-    NotGiven(String),
-    /// The Server's skills are in the checkout.
-    Installed(remote_skills::Installed),
-}
 
 /// Take a remote project's skills from its Server (spec workspace-tools「remote 專案的
-/// 技能取自 Server」). Once the handshake declares skills there is no way back to the
-/// local templates: a request that fails then is an error, and nothing is written —
-/// the Server said it has the skills, and other text in their place could tell the
-/// agent to use verbs this Server does not have.
-fn skills_from_server(root: &std::path::Path) -> Result<FromServer> {
+/// 技能取自 Server」). `None`: no Server is asked, because the project is a local one
+/// or has no tool to ask for. A handshake that does not succeed gives no skills.
+fn skills_from_server(root: &std::path::Path) -> Result<Option<FromServer>> {
     let app = core::config::AppConfig::load(&root.join(".speclink.yaml"))?;
     if app.remote.is_none() {
-        return Ok(FromServer::NotRemote);
+        return Ok(None);
     }
-    let selection = ToolSelection::resolve(root, &app);
-    // 壞描述子＝零寫入、零請求：和本機的同步同一條規則。
-    if let Some(message) = &selection.descriptor_error {
-        bail!("{message}");
-    }
-    let targets = remote_skills::targets_of(&selection);
-    if targets.is_empty() {
-        return Ok(FromServer::NotRemote);
-    }
+    let Some(selection) = tools_of(root, &app)? else {
+        return Ok(None);
+    };
     let Some(ws) = core::workspace::Workspace::discover(root)? else {
-        return Ok(FromServer::NotRemote);
+        return Ok(None);
     };
     let conn = match speclink_host::context::resolve_store_mode(&ws) {
         Ok(core::workspace::ModeResolution { mode: core::workspace::StoreMode::Remote(conn), .. }) => conn,
-        Ok(_) => return Ok(FromServer::NotRemote),
-        Err(e) => return Ok(FromServer::NotGiven(e.to_string())),
+        Ok(_) => return Ok(None),
+        Err(e) => return Ok(Some(FromServer::NotGiven(e.to_string()))),
     };
-    let connected = match connect(&conn) {
-        Ok(connected) => connected,
-        Err(line) => return Ok(FromServer::NotGiven(line)),
-    };
-    if connected.binding.capabilities.skills.is_none() {
-        return Ok(FromServer::NotGiven("this server does not provide skills".to_string()));
+    match connect(&conn) {
+        Ok(Connected { client, binding }) => {
+            install_from_server(&RemoteSpecs::new(client, &binding), root, selection).map(Some)
+        }
+        Err(line) => Ok(Some(FromServer::NotGiven(line))),
     }
-
-    let refused = |e: &dyn std::fmt::Display| anyhow::anyhow!("could not get the skills from the server: {e}");
-    let request = SkillsRequest { targets, contents: true };
-    let response = connected.client.skills(&request).map_err(|e| refused(&e))?;
-    let installed = remote_skills::install(root, selection, response).map_err(|e| refused(&e))?;
-    Ok(FromServer::Installed(installed))
 }
 
 /// The spec directory migration's lines (spec-dir-migration D5): what moved and

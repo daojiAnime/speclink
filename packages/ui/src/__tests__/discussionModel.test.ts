@@ -213,30 +213,30 @@ describe("countPriorDiscussions", () => {
     // 與背景的先前討論籤同一套切法：分號也切項、重複名只算一次、括號內的頓號不算。
     ["Prior discussions: alpha-one（甲、乙）；beta-two。", 2],
     ["Prior discussions: alpha-one, alpha-one", 1],
-  ])("countPriorDiscussions(%s) → %s：none 開頭的變體寫法都算沒有先前討論", (line, expected) => {
+  ])("countPriorDiscussions(%s) → %s：none 開頭的變體寫法都算沒有历史讨论", (line, expected) => {
     expect(countPriorDiscussions(`框架脈絡。\n\n${line}`)).toBe(expected);
   });
 });
 
 // detail-content-redesign 結論的節錄（形狀照真實記錄：一句定論、一般細節、三條帶巢狀子項的分刀列）。
 const DCR_CONCLUSION = [
-  "**Decision**: 變更、討論、已封存三種詳情頁的內容呈現改成手冊式三欄閱讀頁，原始 Markdown 格式與模板不動，分三刀落地。",
-  "- 範圍與驗收：只改 UI 渲染",
+  "**Decision**: 變更、討論、已归档三種詳情頁的內容呈現改成手册式三欄閱讀頁，原始 Markdown 格式與模板不動，分三刀落地。",
+  "- 范围與驗收：只改 UI 渲染",
   "- 版面：左欄 240px 文件樹",
   "- **cut 1 `desktop-detail-doc-tree`**: 骨架——三種詳情頁改三欄，九份文件先以現有渲染器落進新骨架",
   "  - 文件樹欄（身分區、文件節點、狀態區）",
-  "  - 分頁列退場；已封存詳情頁同步",
-  "- **cut 2 `desktop-change-doc-views`**: 變更文件渲染器——提案、設計的新畫法；依賴 cut 1",
+  "  - 分頁列退場；已归档詳情頁同步",
+  "- **cut 2 `desktop-change-doc-views`**: 變更文件渲染器——提案、设计的新畫法；依賴 cut 1",
   "  - 章節白名單與逐項降級規則落在這一刀",
-  "- **cut 3 `desktop-discussion-doc-views`**: 討論文件渲染器——結論分刀卡；最後一刀",
-  "  - desktop-app 討論輪、討論結論、討論詳情頁需求 MODIFIED",
-  "**Rationale**: 手冊頁已經證明三欄閱讀頁成立。",
+  "- **cut 3 `desktop-discussion-doc-views`**: 討論文件渲染器——结论分刀卡；最後一刀",
+  "  - desktop-app 討論輪、討論结论、討論詳情頁需求 MODIFIED",
+  "**Rationale**: 手册頁已經證明三欄閱讀頁成立。",
   "**Rejected alternatives**:",
-  "- 改 Markdown 格式或模板來遷就呈現 — 使用者裁定格式不動，只改 UI",
-  "- 一刀落地 — 約 15 條需求",
+  "- 改 Markdown 格式或模板來遷就呈現 — 用户裁定格式不動，只改 UI",
+  "- 一刀落地 — 約 15 条需求",
   "**Deferred**:",
   "- 引擎在 discuss show --json 回拆好的 rounds — 等有第二個消費者再做",
-  "- 手冊頁要不要同步加數字磚",
+  "- 手册頁要不要同步加數字磚",
   "**Capture to**: proposal、design、spec（desktop-app MODIFIED）、tasks、LANGUAGE.md",
   "**Next**: /speclink-propose --from-discussion detail-content-redesign（先建 cut 1 `desktop-detail-doc-tree`；cut 3 帶 --last）",
 ].join("\n");
@@ -254,7 +254,7 @@ describe("parseConclusion", () => {
       "Next",
     ]);
     expect(c!.lead).toBe("");
-    expect(c!.fields.Rationale).toBe("手冊頁已經證明三欄閱讀頁成立。");
+    expect(c!.fields.Rationale).toBe("手册頁已經證明三欄閱讀頁成立。");
   });
 
   it("第一個標籤前的內文歸 lead", () => {
@@ -272,16 +272,16 @@ describe("splitVerdict", () => {
   it("第一段散文為定論句、頂層列點依序為細節（巢狀子項留在 body）", () => {
     const v = splitVerdict(parseConclusion(DCR_CONCLUSION)!.fields.Decision!);
     expect(v.verdict).toBe(
-      "變更、討論、已封存三種詳情頁的內容呈現改成手冊式三欄閱讀頁，原始 Markdown 格式與模板不動，分三刀落地。",
+      "變更、討論、已归档三種詳情頁的內容呈現改成手册式三欄閱讀頁，原始 Markdown 格式與模板不動，分三刀落地。",
     );
     expect(v.details.map((d) => d.text)).toEqual([
-      "範圍與驗收：只改 UI 渲染",
+      "范围與驗收：只改 UI 渲染",
       "版面：左欄 240px 文件樹",
       "**cut 1 `desktop-detail-doc-tree`**: 骨架——三種詳情頁改三欄，九份文件先以現有渲染器落進新骨架",
-      "**cut 2 `desktop-change-doc-views`**: 變更文件渲染器——提案、設計的新畫法；依賴 cut 1",
-      "**cut 3 `desktop-discussion-doc-views`**: 討論文件渲染器——結論分刀卡；最後一刀",
+      "**cut 2 `desktop-change-doc-views`**: 變更文件渲染器——提案、设计的新畫法；依賴 cut 1",
+      "**cut 3 `desktop-discussion-doc-views`**: 討論文件渲染器——结论分刀卡；最後一刀",
     ]);
-    expect(v.details[2].body).toBe("- 文件樹欄（身分區、文件節點、狀態區）\n- 分頁列退場；已封存詳情頁同步");
+    expect(v.details[2].body).toBe("- 文件樹欄（身分區、文件節點、狀態區）\n- 分頁列退場；已归档詳情頁同步");
   });
 
   it("首段即列點時定論句為空", () => {
@@ -297,12 +297,12 @@ describe("splitVerdict", () => {
 
 describe("splitOption（否決與擱置的方案／理由）", () => {
   it.each<[string, string, string | null]>([
-    ["改 Markdown 格式或模板來遷就呈現 — 使用者裁定格式不動，只改 UI", "改 Markdown 格式或模板來遷就呈現", "使用者裁定格式不動，只改 UI"],
+    ["改 Markdown 格式或模板來遷就呈現 — 用户裁定格式不動，只改 UI", "改 Markdown 格式或模板來遷就呈現", "用户裁定格式不動，只改 UI"],
     ["A——理由甲", "A", "理由甲"],
     ["維持頂部橫幅提示 — 看板被推下去——且很遠", "維持頂部橫幅提示", "看板被推下去——且很遠"],
     ["前者——後者 — 再後", "前者", "後者 — 再後"],
     ["desktop-ui—redesign 沒有空白的破折號不切", "desktop-ui—redesign 沒有空白的破折號不切", null],
-    ["手冊頁要不要同步加數字磚", "手冊頁要不要同步加數字磚", null],
+    ["手册頁要不要同步加數字磚", "手册頁要不要同步加數字磚", null],
   ])("%s", (text, option, reason) => {
     expect(splitOption(text)).toEqual({ option, reason });
   });
@@ -335,7 +335,7 @@ describe("captureTargets", () => {
   });
 
   it("整段散文（含句號或換行）回 null", () => {
-    expect(captureTargets("寫進設計文件。")).toBeNull();
+    expect(captureTargets("寫進设计文件。")).toBeNull();
     expect(captureTargets("proposal\n另起一行")).toBeNull();
     expect(captureTargets("  ")).toBeNull();
   });
@@ -392,7 +392,7 @@ const CONTEXT = [
   "",
   "第二段提到 add-copilot-tool 與 tray-panel-card-design。",
   "",
-  "Related specs: desktop-app（79 條）、tray-status-menu",
+  "Related specs: desktop-app（79 条）、tray-status-menu",
   "Related changes: add-copilot-tool: desktop-config, tray-panel-card-design",
   "Prior discussions: card-drawer-header-colors, admin-console-redesign",
   "Source doc: none",
@@ -426,14 +426,14 @@ describe("parseContextMeta", () => {
     const meta = parseContextMeta(
       [
         "內文。",
-        "Related specs: desktop-app（桌面 app 呈現、markdown 內容）；desktop-manual-page（手冊頁的側欄樹）。",
-        "Related changes: desktop-change-doc-views（在途、apply 中）會改寫 markdown 的兩條需求；desktop-detail-doc-tree定義了三欄骨架；desktop-discussion-doc-views（cut 3，尚未建）。",
-        "Prior discussions: config-context-與-rules-gui-編輯, 桌面即時刷新與封存瀏覽。",
+        "Related specs: desktop-app（桌面 app 呈現、markdown 內容）；desktop-manual-page（手册頁的側欄樹）。",
+        "Related changes: desktop-change-doc-views（在途、apply 中）會改寫 markdown 的兩条需求；desktop-detail-doc-tree定義了三欄骨架；desktop-discussion-doc-views（cut 3，尚未建）。",
+        "Prior discussions: config-context-與-rules-gui-编辑, 桌面即時刷新與归档瀏覽。",
       ].join("\n"),
     );
     expect(meta.specs).toEqual(["desktop-app", "desktop-manual-page"]);
     expect(meta.changes).toEqual(["desktop-change-doc-views", "desktop-detail-doc-tree", "desktop-discussion-doc-views"]);
-    expect(meta.prior).toEqual(["config-context-與-rules-gui-編輯", "桌面即時刷新與封存瀏覽"]);
+    expect(meta.prior).toEqual(["config-context-與-rules-gui-编辑", "桌面即時刷新與归档瀏覽"]);
   });
 
   it("圍欄內的同名行不剝", () => {
@@ -505,8 +505,8 @@ describe("matchNames", () => {
 
   it("長名優先：短名在長名之內不另算", () => {
     expect(
-      matchNames("見 desktop-導覽與專案首頁重構 的結論", ["desktop-導覽", "desktop-導覽與專案首頁重構"]),
-    ).toEqual(["desktop-導覽與專案首頁重構"]);
+      matchNames("見 desktop-導覽與项目首頁重構 的结论", ["desktop-導覽", "desktop-導覽與项目首頁重構"]),
+    ).toEqual(["desktop-導覽與项目首頁重構"]);
   });
 
   it("名單為空時零命中", () => {
@@ -529,8 +529,8 @@ describe("commandChips", () => {
   });
 
   it("中文 slug 的參數完整擷取；英數段後緊接的中文、句尾句點與空白後的中文不算", () => {
-    expect(commandChips("/speclink-propose --from-discussion config-context-與-rules-gui-編輯")).toEqual([
-      "/speclink-propose --from-discussion config-context-與-rules-gui-編輯",
+    expect(commandChips("/speclink-propose --from-discussion config-context-與-rules-gui-编辑")).toEqual([
+      "/speclink-propose --from-discussion config-context-與-rules-gui-编辑",
     ]);
     expect(commandChips("跑 /speclink-apply 的時候；/speclink-archive x-y後再推。最後 /speclink-archive z-w.")).toEqual([
       "/speclink-apply",
@@ -540,6 +540,6 @@ describe("commandChips", () => {
   });
 
   it("沒有指令時為空陣列", () => {
-    expect(commandChips("先跑品質關卡。")).toEqual([]);
+    expect(commandChips("先跑质量关卡。")).toEqual([]);
   });
 });

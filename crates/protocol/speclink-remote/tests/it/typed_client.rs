@@ -10,7 +10,9 @@ use speclink_protocol::command::{
     CreateDiscussionRequest, PromoteDiscussionRequest, PutArtifactRequest, TaskDoneRequest,
 };
 use speclink_protocol::context::ContextSnapshotRequest;
-use speclink_remote::client::{Client, ContextSnapshotOutcome};
+use speclink_remote::client::{ArchiveFlags, Client, ContextSnapshotOutcome};
+use speclink_remote::transport::{Request, Response, Transport};
+use speclink_remote::RemoteError;
 use std::sync::{Arc, Mutex};
 
 // --- capturing mock server (serves every request with one status/body) ---
@@ -200,6 +202,19 @@ fn list_specs_language_config_and_whoami_are_typed() {
     assert_eq!(specs.specs[0].id, "user-auth");
     assert_call(&mock.last(), "GET", "/specs");
 
+    // spec client-protocol「正式規格清單回應的摘要欄位」：四個欄位經 typed client 取回。
+    let detailed = serve(
+        200,
+        r#"{"specs":[{"id":"auth","lastChange":"add-sso","lastChangeDate":"2026-11-20","path":"specs/auth","purposeExcerpt":"登入與工作階段的行為契約。","requirementCount":2}]}"#,
+    );
+    let specs = client(&detailed).list_specs().expect("specs ok");
+    let auth = &specs.specs[0];
+    assert_eq!(auth.purpose_excerpt.as_deref(), Some("登入與工作階段的行為契約。"));
+    assert_eq!(auth.requirement_count, Some(2));
+    let last = auth.last_change.as_ref().expect("the last change");
+    assert_eq!((last.change.as_str(), last.date.as_str()), ("add-sso", "2026-11-20"));
+    assert_call(&detailed.last(), "GET", "/specs");
+
     let mock2 = serve(200, r###"{"content":"# Language\n"}"###);
     let language = client(&mock2).language().expect("language ok");
     assert_eq!(language.content, "# Language\n");
@@ -308,8 +323,27 @@ fn put_artifact_carries_if_match_and_the_content_envelope() {
     assert_eq!(cap.header("if-match"), Some("7"));
     assert_eq!(
         cap.body,
-        serde_json::to_string(&PutArtifactRequest { content: "## Context\n".into() }).unwrap()
+        serde_json::to_string(&PutArtifactRequest { content: "## Context\n".into(), new_capability: None }).unwrap()
     );
+}
+
+#[test]
+fn put_artifact_carries_the_new_capability_declaration_only_when_the_caller_makes_one() {
+    // remote-archive-flags D3：一般寫入不帶欄位；帶宣告的寫入兩種值都上 wire。
+    let mock = serve(200, r#"{"artifact":"specs/auth","version":1}"#);
+    client(&mock).put_artifact("demo", "specs/auth", "x", 0).expect("put ok");
+    assert_eq!(mock.last().body, r#"{"content":"x"}"#);
+
+    for declared in [true, false] {
+        let resp = client(&mock)
+            .put_artifact_with_new_capability("demo", "specs/auth", "x", 3, Some(declared))
+            .expect("put ok");
+        assert_eq!(resp.version, 1);
+        let cap = mock.last();
+        assert_call(&cap, "PUT", "/changes/demo/artifacts/specs/auth");
+        assert_eq!(cap.header("if-match"), Some("3"));
+        assert_eq!(cap.body, format!(r#"{{"content":"x","newCapability":{declared}}}"#));
+    }
 }
 
 #[test]
@@ -371,7 +405,7 @@ fn claim_and_archive_return_typed_responses() {
 
     // 舊 server 的回應：新欄位全數缺席，datedName 的缺席即哨兵。
     let mock2 = serve(200, r#"{"specs":[{"capability":"user-auth"}]}"#);
-    let archive = client(&mock2).archive("demo", false, false).expect("archive ok");
+    let archive = client(&mock2).archive("demo", ArchiveFlags::default()).expect("archive ok");
     assert_eq!(archive.specs[0].capability, "user-auth");
     assert_eq!(archive.dated_name, None, "an old server's payload has no sentinel");
     assert_eq!(archive.specs[0].added, 0, "absent counts read as zero");
@@ -387,7 +421,7 @@ fn claim_and_archive_return_typed_responses() {
             "archivedDiscussions":[{"slug":"scope-talk","file":"2026-08-07-scope-talk.md"}],
             "evidenceRecorded":false}"#,
     );
-    let full = client(&mock_full).archive("demo", false, false).expect("archive ok");
+    let full = client(&mock_full).archive("demo", ArchiveFlags::default()).expect("archive ok");
     assert_eq!(full.dated_name.as_deref(), Some("2026-08-07-demo"));
     assert_eq!(
         (full.specs[0].added, full.specs[0].modified, full.specs[0].removed, full.specs[0].renamed),
@@ -401,12 +435,42 @@ fn claim_and_archive_return_typed_responses() {
     // 帶未結工單封存（design D4／D5 第三處置）：兩個旗標都須真的上 wire，
     // 否則該站在遠端只剩兩條出路、帶未結工單的 change 永遠封存不了。
     let mock3 = serve(200, r#"{"specs":[]}"#);
-    client(&mock3).archive("demo", true, false).expect("carry-review archive ok");
+    client(&mock3).archive("demo", ArchiveFlags { carry_review: true, ..Default::default() }).expect("carry-review archive ok");
     assert_call(&mock3.last(), "POST", "/changes/demo/archive?carryReview=true&carryVerify=false");
 
     let mock4 = serve(200, r#"{"specs":[]}"#);
-    client(&mock4).archive("demo", false, true).expect("carry-verify archive ok");
+    client(&mock4).archive("demo", ArchiveFlags { carry_verify: true, ..Default::default() }).expect("carry-verify archive ok");
     assert_call(&mock4.last(), "POST", "/changes/demo/archive?carryReview=false&carryVerify=true");
+}
+
+#[test]
+fn archive_flags_travel_in_the_query_each_under_its_own_name() {
+    // remote-archive-flags D1／D2：五個旗標都在 query 裡，寫反會讓單一旗標的案例紅。
+    const BOTH_CARRIES: &str = "carryReview=true&carryVerify=true";
+    let mock = serve(200, r#"{"specs":[]}"#);
+    let sent = |flags: ArchiveFlags| {
+        client(&mock).archive("demo", flags).expect("archive ok");
+        mock.last()
+    };
+
+    let all = ArchiveFlags {
+        carry_review: true,
+        carry_verify: true,
+        skip_specs: true,
+        no_validate: true,
+        mark_tasks_complete: true,
+    };
+    let query = format!("{BOTH_CARRIES}&skipSpecs=true&noValidate=true&markTasksComplete=true");
+    assert_call(&sent(all), "POST", &format!("/changes/demo/archive?{query}"));
+
+    for (flags, name) in [
+        (ArchiveFlags { skip_specs: true, ..Default::default() }, "skipSpecs"),
+        (ArchiveFlags { no_validate: true, ..Default::default() }, "noValidate"),
+        (ArchiveFlags { mark_tasks_complete: true, ..Default::default() }, "markTasksComplete"),
+    ] {
+        let path = format!("/changes/demo/archive?carryReview=false&carryVerify=false&{name}=true");
+        assert_call(&sent(flags), "POST", &path);
+    }
 }
 
 #[test]
@@ -449,6 +513,96 @@ fn a_stamp_sends_the_head_commit_only_when_the_caller_has_one() {
     assert_eq!(mock.last().body, r#"{"accept":false,"scope":[]}"#);
     client(&mock).station_stamp("review", "demo", false, None, Some("0123456789ab"), &[], &[]).expect("stamp");
     assert_eq!(mock.last().body, r#"{"accept":false,"scope":[],"headCommit":"0123456789ab"}"#);
+}
+
+// --- 沿用章的讀取與寫入（remote-stale-stamp-guard D4） ---
+
+const STAMPS: &str = r#"{"change":"demo","stations":[
+    {"station":"review","scope":[{"path":"app.txt","hash":"aa"},{"path":"src/b.rs","hash":"bb"}],
+     "ticket":{"rounds":2,"paths":["app.txt","src/new.rs"]}},
+    {"station":"verify","scope":[{"path":"app.txt","hash":"cc"}]}]}"#;
+
+#[test]
+fn the_stamps_are_read_as_the_engines_stations() {
+    let mock = serve(200, STAMPS);
+    let read = client(&mock).stamps("demo").expect("stamps");
+    assert_call(&mock.last(), "GET", "/changes/demo/stamps");
+    let stations = speclink_remote::convert::carry_stations(read).expect("two known stations");
+    let [review, verify] = &stations[..] else { panic!("two stations") };
+    assert_eq!((review.station.noun, verify.station.noun), ("review", "verify"));
+    let ticket = review.ticket.as_ref().expect("the open ticket");
+    assert_eq!((ticket.rounds, &ticket.paths[..]), (2, &["app.txt".to_string(), "src/new.rs".to_string()][..]));
+    assert!(verify.ticket.is_none());
+    let scope: Vec<_> = review.scope.iter().map(|e| (e.path.as_str(), e.hash.as_str())).collect();
+    assert_eq!(scope, [("app.txt", "aa"), ("src/b.rs", "bb")]);
+}
+
+#[test]
+fn a_station_this_client_does_not_know_is_an_error() {
+    // 略過它會讓 Server 以「少判了一站」拒絕，使用者重跑也不會好。
+    let mock = serve(200, r#"{"change":"demo","stations":[{"station":"audit","scope":[]}]}"#);
+    let err = speclink_remote::convert::carry_stations(client(&mock).stamps("demo").unwrap()).err().expect("an error");
+    assert!(err.message.contains("audit"), "{err}");
+}
+
+#[test]
+fn the_verdicts_go_back_with_the_fingerprints_and_the_rounds_that_were_read() {
+    use speclink_core::station::{CarryFile, CarryStatus, CarryVerdicts};
+    let mock = serve(200, STAMPS);
+    let stations = speclink_remote::convert::carry_stations(client(&mock).stamps("demo").unwrap()).unwrap();
+    let file = |path: &str, status, hash: Option<&str>, recorded: Option<&str>| CarryFile {
+        path: path.to_string(),
+        status,
+        hash: hash.map(str::to_string),
+        recorded: recorded.map(str::to_string),
+    };
+    let judged = [
+        CarryVerdicts {
+            station: &stations[0],
+            files: vec![
+                file("app.txt", CarryStatus::Rechecked, Some("a2"), Some("aa")),
+                file("src/b.rs", CarryStatus::SameEdit, Some("b2"), Some("bb")),
+                file("src/new.rs", CarryStatus::Rechecked, None, None),
+            ],
+        },
+        CarryVerdicts {
+            station: &stations[1],
+            files: vec![file("app.txt", CarryStatus::Unchanged, Some("cc"), Some("cc"))],
+        },
+    ];
+    let request = speclink_remote::convert::carry_request("0123456789ab", &judged);
+    let answer = serve(200, r#"{"change":"demo","state":"carried"}"#);
+    let carried = client(&answer).carry_stamps("demo", &request).expect("carried");
+    assert_eq!((carried.change.as_str(), carried.state.as_str()), ("demo", "carried"));
+    assert_call(&answer.last(), "POST", "/changes/demo/stamps/carry");
+    let sent: serde_json::Value = serde_json::from_str(&answer.last().body).unwrap();
+    assert_eq!(
+        sent,
+        serde_json::json!({
+            "headCommit": "0123456789ab",
+            "stations": [
+                { "station": "review", "ticketRounds": 2, "files": [
+                    { "path": "app.txt", "status": "rechecked", "hash": "a2", "recorded": "aa" },
+                    { "path": "src/b.rs", "status": "sameEdit", "hash": "b2", "recorded": "bb" },
+                    { "path": "src/new.rs", "status": "rechecked" },
+                ] },
+                { "station": "verify", "files": [
+                    { "path": "app.txt", "status": "unchanged", "hash": "cc", "recorded": "cc" },
+                ] },
+            ],
+        })
+    );
+}
+
+#[test]
+fn a_refusal_of_the_two_stamp_routes_keeps_the_servers_words() {
+    let refusal = r#"{"status":409,"reason":"refused","message":"change 'demo' has no quality stamp to carry"}"#;
+    let mock = serve(409, refusal);
+    let request = speclink_remote::convert::carry_request("0123456", &[]);
+    for err in [client(&mock).stamps("demo").unwrap_err(), client(&mock).carry_stamps("demo", &request).unwrap_err()] {
+        assert_eq!(err.message, "change 'demo' has no quality stamp to carry");
+        assert_eq!((err.reason.as_deref(), err.status), (Some("refused"), Some(409)));
+    }
 }
 
 #[test]
@@ -1077,6 +1231,21 @@ fn plan_strict_asks_for_the_strict_overlap_plan() {
 }
 
 #[test]
+fn archived_list_carries_the_why_excerpt_when_the_server_sends_one() {
+    // client-protocol「已封存清單回應的說明欄位」：有值帶回，舊版 Server 沒有這個鍵時是沒有值。
+    let mock = serve(
+        200,
+        r#"{"archived":[{"datedName":"2026-11-22-add-two","date":"2026-11-22","name":"add-two","specCount":0,"whyExcerpt":"看板搜尋列缺席，跨卡找東西只能逐欄翻。"},{"datedName":"2026-11-10-old-one","date":"2026-11-10","name":"old-one","specCount":0}]}"#,
+    );
+    let listed = client(&mock).archived_list().expect("archived list ok");
+    assert_call(&mock.last(), "GET", "/archived");
+    assert_eq!(listed.archived[0].why_excerpt.as_deref(), Some("看板搜尋列缺席，跨卡找東西只能逐欄翻。"));
+    assert_eq!(listed.archived[1].why_excerpt, None);
+    let back = serde_json::to_value(&listed).unwrap();
+    assert!(back["archived"][1].get("whyExcerpt").is_none(), "absent means not serialized: {back}");
+}
+
+#[test]
 fn change_evidence_carries_the_archived_name_when_the_server_sends_one() {
     let archived = serve(
         200,
@@ -1130,6 +1299,58 @@ fn a_name_with_a_separator_stays_inside_its_path_segment() {
 }
 
 #[test]
+fn a_name_cannot_make_a_request_act_on_something_else() {
+    // `#` and `?` cut a path short and a `/` or a `..` moves it: the request
+    // would delete or write what another name stands for.
+    let own = sent(404, "");
+    let client = own.client();
+    let _ = client.discard("demo#x", false);
+    let _ = client.discard("demo?force=true#", false);
+    let _ = client.discard("../discussions/topic-one", false);
+    let _ = client.discard_discussion("../changes/demo", true);
+    let _ = client.put_artifact("demo", "specs/a#b/c", "text", 0);
+    let _ = client.task_undone("demo", "1/../2?x");
+    let _ = client.spec_document("a/b");
+    let _ = client.station_discard("review", "demo?");
+    let sent: Vec<String> =
+        own.requests().iter().map(|r| format!("{} {}", r.method, r.url.split_once("/acme").unwrap().1)).collect();
+    assert_eq!(
+        sent,
+        [
+            "DELETE /changes/demo%23x?force=false",
+            "DELETE /changes/demo%3Fforce%3Dtrue%23?force=false",
+            "DELETE /changes/..%2Fdiscussions%2Ftopic-one?force=false",
+            "DELETE /discussions/..%2Fchanges%2Fdemo?force=true",
+            // The `/` of a document's path stays: it is part of the route.
+            "PUT /changes/demo/artifacts/specs/a%23b/c",
+            "POST /changes/demo/tasks/1%2F..%2F2%3Fx/undone",
+            "GET /specs/a%2Fb/document",
+            "DELETE /changes/demo%3F/review",
+        ]
+    );
+
+    // No method puts a name into a path as it is.
+    let source = include_str!("../../src/client.rs").split("#[cfg(test)]").next().unwrap();
+    let code: String = source.lines().filter(|line| !line.trim_start().starts_with("//")).collect();
+    for raw in ["/{name}", "/{slug}", "/{task_id}", "/{artifact}", "/{capability}", "/{dated_name}"] {
+        assert!(!code.contains(raw), "client.rs has {raw}: use encode_segment");
+    }
+}
+
+#[test]
+fn an_archived_name_with_a_separator_stays_inside_its_path_segment() {
+    // The archived name comes from the server (`archivedAs`): a `#` or a `?`
+    // in it must not cut the path short. The document path keeps its `/`.
+    let mock = serve(404, r#"{"status":404,"reason":"not_found","message":"no such document"}"#);
+    client(&mock).archived_artifact("2026-11-30-a#b?c", "specs/auth/spec.md").unwrap_err();
+    assert_call(&mock.last(), "GET", "/archived/2026-11-30-a%23b%3Fc/artifacts/specs/auth/spec.md");
+    client(&mock).archived_capabilities("2026-11-30-a#b?c").unwrap_err();
+    assert_call(&mock.last(), "GET", "/archived/2026-11-30-a%23b%3Fc/capabilities");
+    client(&mock).archived_change("2026-11-30-a#b?c").unwrap_err();
+    assert_call(&mock.last(), "GET", "/archived/2026-11-30-a%23b%3Fc");
+}
+
+#[test]
 fn plan_strict_refuses_a_plan_the_server_does_not_call_strict() {
     // A server from before the strict plan ignores the query and answers the
     // plain plan. Handing that back as the strict one would be a wrong answer.
@@ -1147,3 +1368,136 @@ fn plan_strict_refuses_a_plan_the_server_does_not_call_strict() {
     assert_eq!(client(&old).plan().expect("plan ok").waves.len(), 1);
 }
 
+
+// --- the caller's own way to send (spec client-protocol「用戶端的請求可以由呼叫端送出」) ---
+
+/// A transport of a caller: it keeps every request and answers all of them
+/// with one response.
+#[derive(Clone)]
+struct Sent {
+    requests: Arc<Mutex<Vec<Request>>>,
+    status: u16,
+    body: &'static str,
+}
+
+impl Transport for Sent {
+    fn send(&self, request: &Request) -> Result<Response, RemoteError> {
+        self.requests.lock().unwrap().push(request.clone());
+        Ok(Response { status: self.status, body: self.body.as_bytes().to_vec() })
+    }
+}
+
+fn sent(status: u16, body: &'static str) -> Sent {
+    Sent { requests: Arc::default(), status, body }
+}
+
+impl Sent {
+    fn client(&self) -> Client {
+        let base = "http://speclink.invalid/api/speclink/v1/projects/acme";
+        Client::with_transport(base, Some("backend"), Box::new(self.clone()))
+    }
+
+    fn requests(&self) -> Vec<Request> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+#[test]
+fn a_request_differs_only_in_the_login_when_the_caller_sends_it() {
+    let answer = r#"{"artifact":"proposal","version":2}"#;
+    let mock = serve(200, answer);
+    let base = mock.base.replace("/demo", "/acme");
+    let own = sent(200, answer);
+    for client in [Client::new(&base, "tok", Some("backend")), own.client()] {
+        client.put_artifact("demo", "proposal", "# 提案\n", 1).expect("the write is accepted");
+        client.search("登入 & 登出").ok();
+    }
+
+    let wire = mock.captured.lock().unwrap().clone();
+    let given = own.requests();
+    assert_eq!((wire.len(), given.len()), (2, 2));
+    for (wire, given) in wire.iter().zip(&given) {
+        assert_eq!(wire.method, given.method);
+        assert_eq!(format!("http://speclink.invalid{}", wire.path), given.url);
+        assert_eq!(wire.body.as_bytes(), given.body.as_deref().unwrap_or_default());
+        for (name, value) in &given.headers {
+            assert_eq!(wire.header(name), Some(value.as_str()), "{name}");
+        }
+        let names: Vec<String> = given.headers.iter().map(|(name, _)| name.to_ascii_lowercase()).collect();
+        assert!(names.contains(&"x-speclink-repo".to_string()), "{names:?}");
+        assert!(names.contains(&"x-speclink-api-version".to_string()), "{names:?}");
+        assert!(!names.contains(&"authorization".to_string()), "{names:?}");
+        assert_eq!(wire.header("authorization"), Some("Bearer tok"));
+    }
+    assert!(given[1].body.is_none(), "a request without content has no body");
+}
+
+#[test]
+fn a_refusal_reads_the_same_when_the_caller_sends_the_request() {
+    let answer = r#"{"status":409,"reason":"refused","message":"change 'demo' has unfinished tasks"}"#;
+    let mock = serve(409, answer);
+    let direct = client(&mock).get_change("demo").unwrap_err();
+    let given = sent(409, answer).client().get_change("demo").unwrap_err();
+    assert_eq!(given.message, "change 'demo' has unfinished tasks");
+    assert_eq!((given.message, given.reason, given.status), (direct.message, direct.reason, direct.status));
+}
+
+#[test]
+fn a_redirect_is_not_followed_when_the_caller_sends_the_request() {
+    let own = sent(302, "<html>moved</html>");
+    let err = own.client().get_change("demo").unwrap_err();
+    assert_eq!(err.message, "unexpected server response — the server did not return valid JSON");
+    assert_eq!(own.requests().len(), 1);
+}
+
+#[test]
+fn a_snapshot_is_not_taken_from_a_redirect() {
+    // The content reads as a snapshot, and still is not this Server's answer.
+    let own = sent(302, r#"{"snapshotId":"snap-6","policyRevision":1,"digest":"sha256:aa","documents":[]}"#);
+    let request = ContextSnapshotRequest { change: None, flow: None };
+    let err = own.client().context_snapshot(&request, None).unwrap_err();
+    assert_eq!(err.message, "unexpected server response — the server did not return valid JSON");
+}
+
+#[test]
+fn a_client_without_a_repo_takes_the_one_the_handshake_confirmed() {
+    let sent_repo = |given: Option<&str>, key: &str| {
+        let binding = serde_json::from_value(serde_json::json!({
+            "actor": { "id": "u", "name": "U" },
+            "project": { "id": "p" },
+            "repo": { "id": "r", "key": key },
+            "apiVersion": "1",
+            "engineVersion": "1.0.0",
+        }))
+        .unwrap();
+        let own = sent(200, r#"{"changes":[]}"#);
+        let client = Client::with_transport("http://speclink.invalid/projects/acme", given, Box::new(own.clone()));
+        client.with_confirmed_repo(&binding).list_changes().unwrap();
+        own.requests()[0].headers.iter().find(|(name, _)| *name == "X-Speclink-Repo").map(|(_, value)| value.clone())
+    };
+    assert_eq!(sent_repo(None, "backend").as_deref(), Some("backend"));
+    assert_eq!(sent_repo(Some("frontend"), "backend").as_deref(), Some("frontend"), "a repo of its own stays");
+    // A key that cannot stand in a header is left out: a request with it would
+    // fail as a Server that cannot be reached.
+    assert_eq!(sent_repo(None, "後端"), None);
+    assert_eq!(sent_repo(None, ""), None);
+}
+
+#[test]
+fn an_unchanged_snapshot_reads_the_same_when_the_caller_sends_the_request() {
+    let own = sent(304, "");
+    let request = ContextSnapshotRequest { change: None, flow: None };
+    let outcome = own.client().context_snapshot(&request, Some("snap-5")).expect("a 304 is a normal outcome");
+    assert!(matches!(outcome, ContextSnapshotOutcome::Unchanged));
+    assert!(own.requests()[0].headers.contains(&("If-None-Match", "snap-5".to_string())));
+}
+
+#[test]
+fn the_handshake_checks_the_version_when_the_caller_sends_the_request() {
+    let own = sent(
+        200,
+        r#"{"actor":{"id":"u_42","name":"王小明"},"project":{"id":"prj_01H","key":"acme","name":"Acme"},"repo":{"id":"repo_01H","key":"backend","name":"Backend"},"apiVersion":"2","engineVersion":"9.0.0"}"#,
+    );
+    let err = own.client().handshake().unwrap_err();
+    assert_eq!(err.reason.as_deref(), Some("api_version_unsupported"), "{err}");
+}

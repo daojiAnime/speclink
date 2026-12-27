@@ -94,9 +94,9 @@ function DeltaSectionBody({ op, content }: { op: keyof DeltaCounts; content: str
  * REMOVED／RENAMED 內文照 Markdown。無 delta 標題的文件整篇照常渲染。
  * ChangeDetailPage 與 ArchivedDetailPage 的規格文件共用。
  */
-export function DeltaSpecView({ markdown }: { markdown: string | null }) {
+export function DeltaSpecView({ markdown, empty }: { markdown: string | null; empty?: string }) {
   const { t } = useI18n();
-  if (!markdown || !markdown.trim()) return <Markdown content={markdown} />;
+  if (!markdown || !markdown.trim()) return <Markdown content={markdown} empty={empty} />;
   return (
     <div className="flex flex-col gap-4">
       {splitDeltaSections(markdown).map((s, i) =>
@@ -147,34 +147,38 @@ export function CapabilityHeader({
 }
 
 /**
- * 規格文件的一個能力段（能力頭＋delta 檢視），變更與已封存兩頁共用。`jump` 指到它時捲到段首並回報清除：
+ * 規格文件的一個能力段（能力頭＋delta 檢視），變更與已封存兩頁、Speclink Herd 的手動驗收共用。`jump` 指到它時捲到段首並回報清除：
  * 捲動放在段自己的 effect，因為 Radix 的 TabsContent 在切換後的下一輪 render 才掛上內文，頁層 effect
  * 那時還找不到段。
  */
 export function DeltaCapSection({
   cap,
   doc,
+  empty,
   jump,
   onJumped,
   onOpenSpec,
 }: {
   cap: string;
   doc: string | null;
-  jump: { cap: string } | null;
-  onJumped: () => void;
+  /** 沒有內容時的說明；未提供時沿用「無內容」。 */
+  empty?: string;
+  /** 有本頁目錄的頁面才給。 */
+  jump?: { cap: string } | null;
+  onJumped?: () => void;
   onOpenSpec?: (capability: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (jump?.cap !== cap) return;
     ref.current?.scrollIntoView?.({ block: "start" });
-    onJumped();
+    onJumped?.();
   }, [jump, cap, onJumped]);
   return (
     <div ref={ref} data-spec-cap={cap} className="mb-6 flex flex-col gap-3">
       <CapabilityHeader cap={cap} counts={specDeltaCounts(doc)} onOpenSpec={onOpenSpec} />
       {/* 逐項空態（capability 有列出、其 spec.md 為空）不套整體性文案。 */}
-      <DeltaSpecView markdown={doc} />
+      <DeltaSpecView markdown={doc} empty={empty} />
     </div>
   );
 }

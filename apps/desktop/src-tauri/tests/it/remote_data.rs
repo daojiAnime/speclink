@@ -88,6 +88,7 @@ fn stage_summary(started_at: Option<&str>, completed: usize, total: usize, stage
         stage: stage.map(str::to_string),
         created_by_id: None,
         ready_at: None,
+        open_questions: None,
     }
 }
 
@@ -355,6 +356,58 @@ fn remote_open_failure_serializes_machine_readable_fields_without_credentials() 
     }
 }
 
+// --- 遠端規格清單項帶摘要與佔位標記（spec client-protocol「正式規格清單回應的摘要欄位」）---
+
+#[test]
+fn remote_spec_items_carry_the_summary_and_the_placeholder_flag() {
+    let h = common::harness();
+    let placeholder =
+        format!("{} change 'demo'. Update Purpose after archive.", speclink_core::model::PURPOSE_TBD_PREFIX);
+    seed_docs(
+        h.store.as_ref(),
+        &[
+            (
+                spec("auth"),
+                "## Purpose\n\n登入與工作階段的行為契約。\n\n## Requirements\n\n### Requirement: 登入\n\n### Requirement: 單一登入\n",
+            ),
+            (spec("legacy"), &format!("## Purpose\n\n{placeholder}\n\n## Requirements\n\n### Requirement: a\n")),
+        ],
+    );
+    let (credentials, manager) = runtime(&h);
+    let ws = open(&h, &credentials, &manager);
+
+    let listed = serde_json::to_value(ws.list_specs(&credentials).expect("list specs")).expect("json");
+    let item = |id: &str| {
+        listed["specs"].as_array().expect("specs").iter().find(|s| s["id"] == id).cloned().expect("listed")
+    };
+
+    let auth = item("auth");
+    assert_eq!(auth["purposeExcerpt"], "登入與工作階段的行為契約。");
+    assert_eq!(auth["requirementCount"], 2);
+    assert_eq!(auth["purposeTbd"], false);
+    let legacy = item("legacy");
+    assert_eq!(legacy["purposeExcerpt"], placeholder.as_str());
+    assert_eq!(legacy["requirementCount"], 1);
+    assert_eq!(legacy["purposeTbd"], true);
+}
+
+#[test]
+fn remote_spec_items_of_an_old_server_have_the_name_only() {
+    // 舊版 Server 的回應只有 `id` 與 `path`：清單項不帶 `purposeTbd`，清單照常載入。
+    let old = serde_json::from_str(r#"{"specs":[{"id":"auth","path":"specs/auth"}]}"#).expect("an old response");
+    let listed = serde_json::to_value(remote::spec_list_items(old)).expect("json");
+    assert_eq!(listed, serde_json::json!({ "specs": [{ "id": "auth", "path": "specs/auth" }] }));
+
+    // A requirement count alone is a response with the summary: the flag is there.
+    let counted =
+        serde_json::from_str(r#"{"specs":[{"id":"bare","path":"specs/bare","requirementCount":0}]}"#).expect("a response");
+    let listed = serde_json::to_value(remote::spec_list_items(counted)).expect("json");
+    assert_eq!(
+        listed,
+        serde_json::json!({ "specs": [{ "id": "bare", "path": "specs/bare", "requirementCount": 0, "purposeTbd": false }] })
+    );
+}
+
 // --- 直達類：逐方法回 server 真值 ---
 
 #[test]
@@ -372,7 +425,7 @@ fn changes_specs_and_artifacts_read_server_truth() {
 
     let specs = ws.list_specs(&credentials).expect("list specs");
     assert!(
-        specs.specs.iter().any(|s| s.id == "auth"),
+        specs.specs.iter().any(|s| s.summary.id == "auth"),
         "正式規格清單：{:?}",
         specs.specs
     );
@@ -455,6 +508,15 @@ fn archived_spec_document_and_search_reads_reach_server_truth() {
     assert_eq!(item.from_discussions, ["source-talk"]);
     // 沒有章也沒有化石工單：兩個關卡的結局都是 none。
     assert_eq!((entry.review_status, entry.verify_status), (Some("none"), Some("none")));
+    // client-protocol「已封存清單回應的說明欄位」：回應的 `whyExcerpt`（提案 Why 的第一行）
+    // 原樣帶到清單項，前端的已封存卡片用它顯示描述列。
+    assert_eq!(item.why_excerpt.as_deref(), Some("Remote archived truth."));
+    let payload = serde_json::to_value(&archived).expect("serialize archived list");
+    let listed = payload["archived"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["datedName"] == dated_name))
+        .expect("archived item in the payload");
+    assert_eq!(listed["whyExcerpt"], "Remote archived truth.", "{listed}");
     assert_eq!(
         ws.archived_document(&credentials, dated_name, "proposal.md")
             .expect("archived document")
@@ -1244,6 +1306,87 @@ fn archived_station_ticket_text_parses_into_the_d1_shape() {
     assert_eq!(missing.status, Some(404), "{}", missing.message);
 }
 
+#[test]
+fn live_ticket_json_matches_the_local_parse() {
+    // spec desktop-app「詳情頁的工單分頁」：遠端活工單的前端資料與本機解析同一份原文
+    // 相同；沒有工單是 None，不是錯誤。
+    let h = common::harness();
+    common::seed_change(h.store.as_ref(), FOUR_TASKS);
+    let (credentials, manager) = runtime(&h);
+    let ws = open(&h, &credentials, &manager);
+    assert_eq!(ws.live_ticket_json(&credentials, "demo", "review").expect("404 is no ticket"), None);
+
+    seed_docs(h.store.as_ref(), &[(artifact("demo", "review.md"), REVIEW_TICKET)]);
+
+    let local = speclink_desktop_core::query::ticket_json_from_text("review", REVIEW_TICKET);
+    assert!(local.is_some(), "the fixture parses");
+    assert_eq!(ws.live_ticket_json(&credentials, "demo", "review").expect("200"), local);
+    assert_eq!(
+        ws.live_ticket_json(&credentials, "demo", "verify").expect("404 is no ticket"),
+        None,
+        "the review ticket must not leak into the verify station"
+    );
+}
+
+#[test]
+fn archived_ticket_json_reads_missing_and_broken_text_as_none() {
+    // spec desktop-app Scenario「遠端封存工單原文解析」：有帶走的工單與本機解析相同；沒帶走
+    // （404）與解析不了的原文都是 None。
+    let h = common::harness();
+    common::seed_change(h.store.as_ref(), FOUR_TASKS);
+    let (carried, broken) = ("2026-07-19-carried-verify", "2026-07-20-broken-verify");
+    seed_docs(
+        h.store.as_ref(),
+        &[
+            (archived(carried, ".openspec.yaml"), "schema: spec-driven\n"),
+            (archived(carried, "verify.md"), VERIFY_TICKET),
+            (archived(broken, ".openspec.yaml"), "schema: spec-driven\n"),
+            (archived(broken, "verify.md"), "# Verify — demo\n"),
+        ],
+    );
+    let (credentials, manager) = runtime(&h);
+    let ws = open(&h, &credentials, &manager);
+
+    let local = speclink_desktop_core::query::ticket_json_from_text("verify", VERIFY_TICKET);
+    assert!(local.is_some(), "the fixture parses");
+    assert_eq!(ws.archived_ticket_json(&credentials, carried, "verify").expect("carried"), local);
+    assert_eq!(ws.archived_ticket_json(&credentials, carried, "review").expect("404 is no ticket"), None);
+
+    ws.archived_document(&credentials, broken, "verify.md").expect("the broken text is served, not a 404");
+    assert_eq!(ws.archived_ticket_json(&credentials, broken, "verify").expect("broken text is no ticket"), None);
+}
+
+#[test]
+fn an_unknown_station_sends_no_request() {
+    // 這個 workspace 沒有任何憑證：認得的站別一送請求就是憑證錯誤，兩個讀取都照傳、不讀成
+    // 「沒有工單」。
+    let origin = "http://server.test";
+    let credentials = MemoryCredentialStore::new();
+    let manager = Arc::new(TokenManager::new(origin));
+    let ws = RemoteWorkspace::at(origin, "demo", "backend", &manager);
+    let live = ws.live_ticket_json(&credentials, "demo", "review").expect_err("a known station asks the server");
+    assert!(live.message.contains("重新登入"), "{}", live.message);
+    let archived = ws
+        .archived_ticket_json(&credentials, "2026-07-19-demo", "verify")
+        .expect_err("a known station asks the server");
+    assert!(archived.message.contains("重新登入"), "{}", archived.message);
+    // 上面的呼叫讓連線進入需要重新登入，寫入從此一問就被拒：下面 `discard_station` 回的是
+    // 「不認得的站別」，才證明它先認站別、再檢查可不可以寫入。
+    assert_eq!(manager.connection_state(), remote::ConnectionState::NeedsReauth);
+
+    // `quality` 之外的值會拼成別的網址，或只差大小寫：一樣不認得。
+    for station in ["quality", "", "Review", "review/../verify"] {
+        assert_eq!(ws.live_ticket_json(&credentials, "demo", station).expect("no request"), None, "{station:?}");
+        assert_eq!(
+            ws.archived_ticket_json(&credentials, "2026-07-19-demo", station).expect("no request"),
+            None,
+            "{station:?}"
+        );
+        let error = ws.discard_station(&credentials, "demo", station).expect_err("nothing to discard");
+        assert_eq!(error.message, format!("unknown station: {station}"));
+    }
+}
+
 // --- remote 專案的技能檔：基準是 Server 提供的技能（remote-skill-delivery D6） ---
 
 #[test]
@@ -1340,6 +1483,28 @@ fn fake_checkout(origin: &str) -> (tempfile::TempDir, MemoryCredentialStore, Rem
     credentials.set(origin, CredentialKind::Pat, "spk_pat_test").expect("set pat");
     let workspace = RemoteWorkspace::at(origin, "demo", "backend", &Arc::new(TokenManager::new(origin)));
     (dir, credentials, workspace)
+}
+
+#[test]
+fn an_archived_item_of_a_server_that_sends_no_why_excerpt_has_no_key_and_the_list_loads() {
+    // client-protocol「已封存清單回應的說明欄位」Scenario「桌面連到舊版 Server 時清單照常載入」：
+    // 回應的項目沒有 `whyExcerpt`，清單項沒有這個鍵，名稱、日期與任務數照常。
+    const OLD: &str = r#"{"archived":[{"datedName":"2026-11-22-add-two","date":"2026-11-22","name":"add-two","tasksTotal":3,"tasksDone":3,"specCount":1,"fromDiscussions":[]}]}"#;
+    let (server, origin, _) = skills_fake(fake_binding("{}"), OLD);
+    let (_dir, credentials, ws) = fake_checkout(&origin);
+
+    let archived = ws.list_archived(&credentials).expect("the list loads");
+
+    assert_eq!(archived.archived.len(), 1);
+    assert_eq!(archived.archived[0].item.why_excerpt, None);
+    let payload = serde_json::to_value(&archived).expect("serialize archived list");
+    let item = &payload["archived"][0];
+    assert!(item.get("whyExcerpt").is_none(), "{item}");
+    assert_eq!(
+        (&item["name"], &item["date"], &item["tasksDone"], &item["tasksTotal"]),
+        (&serde_json::json!("add-two"), &serde_json::json!("2026-11-22"), &serde_json::json!(3), &serde_json::json!(3))
+    );
+    server.unblock();
 }
 
 #[test]

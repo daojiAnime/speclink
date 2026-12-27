@@ -29,7 +29,7 @@ describe("RevertBlockedDialog", () => {
     expect(dialog.textContent).toContain("src/a.rs");
     expect(dialog.textContent).toContain("src/b.ts");
     // 出路說明:已勾任務可於任務分頁取消後重試;touched 需請 agent 判斷。
-    expect(dialog.textContent).toContain("取消勾選");
+    expect(dialog.textContent).toContain("取消勾选");
     expect(dialog.textContent).toContain("agent");
   });
 
@@ -52,7 +52,7 @@ describe("RevertBlockedDialog", () => {
     );
     const dialog = screen.getByRole("alertdialog");
     expect(dialog.textContent).toContain("2");
-    expect(dialog.textContent).toContain("取消勾選");
+    expect(dialog.textContent).toContain("取消勾选");
     expect(dialog.textContent).not.toContain("agent");
   });
 

@@ -24,6 +24,7 @@ pub(crate) mod port_view;
 pub mod projection;
 pub mod read_only;
 pub mod scope;
+pub mod stamp_carry;
 pub mod transfer;
 pub mod worktree;
 mod worktree_inspect;

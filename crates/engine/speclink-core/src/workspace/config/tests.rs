@@ -178,6 +178,75 @@ fn worktree_defaults_to_false() {
     assert!(!p.worktree);
 }
 
+// --- conversation: env > config.yaml > default plain ---
+
+#[test]
+fn conversation_resolves_through_the_three_layers() {
+    // Spec Example「對話用語的有效值」，逐列。None = 環境變數未設定。
+    let rows: [(Option<&str>, &str, Conversation); 8] = [
+        (None, "{}", Conversation::Plain),
+        (None, "conversation: technical", Conversation::Technical),
+        (None, "conversation: plain", Conversation::Plain),
+        (Some("technical"), "conversation: plain", Conversation::Technical),
+        (Some("plain"), "conversation: technical", Conversation::Plain),
+        (Some("Technical"), "{}", Conversation::Technical),
+        (Some("casual"), "conversation: technical", Conversation::Technical),
+        (Some(""), "conversation: technical", Conversation::Technical),
+    ];
+    for (env, doc, want) in rows {
+        let pairs: Vec<(&str, &str)> = env.map(|v| ("SPECLINK_CONVERSATION", v)).into_iter().collect();
+        let p = resolve_policy(&env_of(&pairs), &wf(doc));
+        assert_eq!(p.conversation, want, "env {env:?}, config {doc:?}");
+    }
+}
+
+#[test]
+fn conversation_env_var_is_trimmed() {
+    let p = resolve_policy(&env_of(&[("SPECLINK_CONVERSATION", " TECHNICAL ")]), &wf("{}"));
+    assert_eq!(p.conversation, Conversation::Technical);
+}
+
+#[test]
+fn conversation_outside_the_set_reads_as_unset() {
+    // Spec scenario「設定檔的對話用語不在合法值內時視為未設定」：讀取寬鬆，不讓指令失敗。
+    for doc in ["conversation: casual", "conversation: Technical", "conversation: ''", "conversation:"] {
+        let w = WorkflowConfig::from_text(Some(doc)).unwrap_or_else(|e| panic!("{doc:?} must parse: {e}"));
+        assert_eq!(resolve_policy(&env_of(NO_ENV), &w).conversation, Conversation::Plain, "{doc:?}");
+    }
+    // 檔案裡的字串原樣保留，給 show 顯示。
+    assert_eq!(wf("conversation: casual").conversation.as_deref(), Some("casual"));
+}
+
+#[test]
+fn conversation_that_is_not_a_string_is_a_config_error() {
+    // Spec scenario「對話用語的值不是字串時 fail-closed」。
+    for bad in ["conversation: [plain, technical]", "conversation: true", "conversation: 1", "conversation: {a: b}"] {
+        let err = WorkflowConfig::from_text(Some(bad)).expect_err(&format!("{bad:?} must be a config error"));
+        assert_eq!(err.file, "speclink/config.yaml", "for {bad:?}");
+        assert!(err.reason.contains("conversation"), "the reason names the key for {bad:?}: {}", err.reason);
+    }
+}
+
+#[test]
+fn conversation_in_the_app_config_parses_as_an_unknown_key() {
+    // Spec scenario「.speclink.yaml 的 conversation 不生效」在這一層看得到的一半：
+    // .speclink.yaml 帶這個鍵照常解析，其餘內容不受影響。解析順序不收 AppConfig，
+    // 「有效值仍是預設」由 CLI 整合測試 conversation_in_the_app_config_is_inert 走完整條路。
+    let cfg = app("conversation: technical\ntools: [claude]");
+    assert_eq!(cfg.tools.len(), 1);
+}
+
+#[test]
+fn conversation_parse_and_as_str_are_case_sensitive_inverses() {
+    for c in [Conversation::Plain, Conversation::Technical] {
+        assert_eq!(Conversation::parse(c.as_str()), Some(c));
+    }
+    assert_eq!(Conversation::parse("Plain"), None);
+    assert_eq!(Conversation::parse("casual"), None);
+    assert_eq!(Conversation::VALUES, ["plain", "technical"]);
+    assert_eq!(Conversation::default(), Conversation::Plain);
+}
+
 // --- boolean env vars: only true/false are accepted; anything else is unset ---
 
 #[test]
@@ -245,6 +314,7 @@ fn workflow_config_without_policy_fields_still_parses() {
     assert_eq!(w.tdd, None);
     assert_eq!(w.audit, None);
     assert_eq!(w.worktree, None);
+    assert_eq!(w.conversation, None);
     assert_eq!(w.locale.as_deref(), Some("tw"));
 }
 
@@ -720,6 +790,7 @@ fn workflow_update_sets_all_policy_fields_and_output_parses() {
         tdd: true,
         audit: true,
         worktree: true,
+        conversation: Some("technical".into()),
     };
     let out = update_workflow_config_text(WF_DOC, &fields, &ContentEdit::default()).expect("rewrite ok");
     let w = WorkflowConfig::from_text(Some(&out)).expect("output parses");
@@ -728,6 +799,7 @@ fn workflow_update_sets_all_policy_fields_and_output_parses() {
     assert_eq!(w.tdd, Some(true));
     assert_eq!(w.audit, Some(true));
     assert_eq!(w.worktree, Some(true));
+    assert_eq!(w.conversation.as_deref(), Some("technical"));
 }
 
 #[test]
@@ -839,44 +911,79 @@ fn locale_display_maps_codes_and_defaults_to_simplified_chinese() {
 }
 
 #[test]
-fn validate_policy_locales_accepts_codes_and_unset() {
-    for code in ["tw", "cn", "ja", "en"] {
+fn validate_policy_values_accepts_codes_and_unset() {
+    for code in ["cn", "tw", "ja", "en"] {
         let f = WorkflowPolicyFields { locale: Some(code.into()), ..Default::default() };
-        assert!(validate_policy_locales(&f).is_ok(), "locale {code} must pass");
+        assert!(validate_policy_values(&WorkflowPolicyFields::default(), &f).is_ok(), "locale {code} must pass");
         let f = WorkflowPolicyFields { spec_locale: Some(code.into()), ..Default::default() };
-        assert!(validate_policy_locales(&f).is_ok(), "spec_locale {code} must pass");
+        assert!(validate_policy_values(&WorkflowPolicyFields::default(), &f).is_ok(), "spec_locale {code} must pass");
     }
     // spec_locale 另接受 auto；locale 不接受 auto
     let f = WorkflowPolicyFields { spec_locale: Some("auto".into()), ..Default::default() };
-    assert!(validate_policy_locales(&f).is_ok());
+    assert!(validate_policy_values(&WorkflowPolicyFields::default(), &f).is_ok());
     let f = WorkflowPolicyFields { locale: Some("auto".into()), ..Default::default() };
-    assert!(validate_policy_locales(&f).is_err(), "locale auto must be rejected");
+    assert!(validate_policy_values(&WorkflowPolicyFields::default(), &f).is_err(), "locale auto must be rejected");
     // None（未設定）恆合法
-    assert!(validate_policy_locales(&WorkflowPolicyFields::default()).is_ok());
+    assert!(validate_policy_values(&WorkflowPolicyFields::default(), &WorkflowPolicyFields::default()).is_ok());
 }
 
 #[test]
-fn validate_policy_locales_rejects_display_names_and_case_variants() {
+fn validate_policy_values_checks_only_the_values_that_differ_from_the_current_ones() {
+    // design D2 修訂：與現值逐字相同的值不檢查（含值域外的字串）；不同才檢查；沒有現值
+    // （預設）時三個值全部檢查。
+    let held = WorkflowPolicyFields {
+        locale: Some("繁體中文".into()),
+        spec_locale: Some("zh-Hant".into()),
+        conversation: Some("casual".into()),
+        ..Default::default()
+    };
+    assert!(validate_policy_values(&held, &held).is_ok());
+    assert!(validate_policy_values(&held, &WorkflowPolicyFields { tdd: true, ..held.clone() }).is_ok());
+    // 移除（None）與改成合法值都通過。
+    assert!(validate_policy_values(&held, &WorkflowPolicyFields::default()).is_ok());
+    let legal = WorkflowPolicyFields { conversation: Some("plain".into()), ..held.clone() };
+    assert!(validate_policy_values(&held, &legal).is_ok());
+
+    let changed = [
+        (WorkflowPolicyFields { locale: Some("TW".into()), ..held.clone() }, "Value for 'locale' must be one of cn, tw, ja, en (got 'TW')"),
+        (
+            WorkflowPolicyFields { spec_locale: Some("Auto".into()), ..held.clone() },
+            "Value for 'spec_locale' must be one of cn, tw, ja, en, auto (got 'Auto')",
+        ),
+        (
+            WorkflowPolicyFields { conversation: Some("Casual".into()), ..held.clone() },
+            "Value for 'conversation' must be one of plain, technical (got 'Casual')",
+        ),
+    ];
+    for (target, message) in changed {
+        assert_eq!(validate_policy_values(&held, &target).unwrap_err().to_string(), message);
+    }
+    let err = validate_policy_values(&WorkflowPolicyFields::default(), &held).unwrap_err().to_string();
+    assert_eq!(err, "Value for 'locale' must be one of cn, tw, ja, en (got '繁體中文')");
+}
+
+#[test]
+fn validate_policy_values_rejects_display_names_and_case_variants() {
     // spec「locale 值域判定」Example 表的拒絕列
     for bad in ["繁體中文", "简体中文", "TW", "CN", "Auto", ""] {
         let f = WorkflowPolicyFields { locale: Some(bad.into()), ..Default::default() };
-        assert!(validate_policy_locales(&f).is_err(), "locale {bad:?} must be rejected");
+        assert!(validate_policy_values(&WorkflowPolicyFields::default(), &f).is_err(), "locale {bad:?} must be rejected");
     }
     for bad in ["繁體中文", "简体中文", "zh-Hant", "zh-CN", "CN", "AUTO"] {
         let f = WorkflowPolicyFields { spec_locale: Some(bad.into()), ..Default::default() };
-        assert!(validate_policy_locales(&f).is_err(), "spec_locale {bad:?} must be rejected");
+        assert!(validate_policy_values(&WorkflowPolicyFields::default(), &f).is_err(), "spec_locale {bad:?} must be rejected");
     }
 }
 
 #[test]
-fn validate_policy_locales_error_names_field_value_and_codes() {
+fn validate_policy_values_error_names_field_value_and_codes() {
     let f = WorkflowPolicyFields { locale: Some("繁體中文".into()), ..Default::default() };
-    let err = validate_policy_locales(&f).unwrap_err().to_string();
-    for needle in ["locale", "繁體中文", "tw", "cn", "ja", "en"] {
+    let err = validate_policy_values(&WorkflowPolicyFields::default(), &f).unwrap_err().to_string();
+    for needle in ["locale", "繁體中文", "cn", "tw", "ja", "en"] {
         assert!(err.contains(needle), "error must contain {needle:?}, got: {err}");
     }
     let f = WorkflowPolicyFields { spec_locale: Some("zh-Hant".into()), ..Default::default() };
-    let err = validate_policy_locales(&f).unwrap_err().to_string();
+    let err = validate_policy_values(&WorkflowPolicyFields::default(), &f).unwrap_err().to_string();
     for needle in ["spec_locale", "zh-Hant", "cn", "auto"] {
         assert!(err.contains(needle), "error must contain {needle:?}, got: {err}");
     }
@@ -893,6 +1000,77 @@ fn workflow_update_rejects_invalid_locale_fields_without_output() {
     assert!(
         update_workflow_config_text("schema: spec-driven\n", &fields, &ContentEdit::default()).is_err()
     );
+}
+
+#[test]
+fn workflow_update_keeps_an_unchanged_out_of_set_value_and_checks_a_changed_one() {
+    // design D2 修訂：值域檢查只管這次寫入會改動的值，三個字串鍵同一條規則。
+    let original = "schema: spec-driven\nlocale: 繁體中文\nspec_locale: zh-Hant\nconversation: casual\n";
+    let kept = wf_fields_of(original);
+    let out = update_workflow_config_text(
+        original,
+        &WorkflowPolicyFields { tdd: true, ..kept.clone() },
+        &ContentEdit::default(),
+    )
+    .expect("the values the write does not change are not checked");
+    let w = wf(&out);
+    assert_eq!(w.tdd, Some(true));
+    assert_eq!(w.locale.as_deref(), Some("繁體中文"));
+    assert_eq!(w.spec_locale.as_deref(), Some("zh-Hant"));
+    assert_eq!(w.conversation.as_deref(), Some("casual"));
+
+    // 改成另一個值域外的值照樣被拒，訊息字面不變。
+    let changed = [
+        (WorkflowPolicyFields { locale: Some("zh".into()), ..kept.clone() }, "Value for 'locale' must be one of cn, tw, ja, en (got 'zh')"),
+        (
+            WorkflowPolicyFields { spec_locale: Some("zh".into()), ..kept.clone() },
+            "Value for 'spec_locale' must be one of cn, tw, ja, en, auto (got 'zh')",
+        ),
+        (
+            WorkflowPolicyFields { conversation: Some("chatty".into()), ..kept.clone() },
+            "Value for 'conversation' must be one of plain, technical (got 'chatty')",
+        ),
+    ];
+    for (fields, message) in changed {
+        let err = update_workflow_config_text(original, &fields, &ContentEdit::default()).unwrap_err();
+        assert_eq!(err.to_string(), message);
+    }
+}
+
+#[test]
+fn workflow_update_writes_an_unchanged_value_that_needs_quotes_so_that_it_reads_back() {
+    // 未變動的值域外字串原樣帶回，所以寫出的值不一定是合法值裡的單字：帶冒號、井字號的
+    // 字串、不加引號會讀成別種型別的字串、含控制字元的字串（tab、`|` 區塊帶的換行）、
+    // 含 YAML 帶不了或會當成換行的字元（U+2028、U+2029、U+FFFE、U+FFFF）的字串，都要
+    // 讀得回來。
+    let values = [
+        "a: b",
+        "x #y",
+        "true",
+        "123",
+        "null",
+        "a\tb",
+        "casual\n",
+        "two\nlines\n",
+        "a\u{2028}b",
+        "a\u{2029}b",
+        "a\u{FFFE}b",
+        "a\u{FFFF}b",
+    ];
+    for value in values {
+        let original = format!("schema: spec-driven\nconversation: {}\n", serde_yaml::to_string(value).unwrap().trim_end());
+        let kept = wf_fields_of(&original);
+        assert_eq!(kept.conversation.as_deref(), Some(value), "the fixture holds the string {value:?}");
+        let out = update_workflow_config_text(
+            &original,
+            &WorkflowPolicyFields { tdd: true, ..kept },
+            &ContentEdit::default(),
+        )
+        .unwrap_or_else(|e| panic!("{value:?}: {e}"));
+        let w = WorkflowConfig::from_text(Some(&out)).unwrap_or_else(|e| panic!("{value:?} must still parse: {e:?}\n{out}"));
+        assert_eq!(w.conversation.as_deref(), Some(value), "{out}");
+        assert_eq!(w.tdd, Some(true), "{out}");
+    }
 }
 
 #[test]
@@ -922,14 +1100,7 @@ fn rewrite(
 
 /// 從原文讀出政策欄位現值（「完整目標狀態」契約：不想動政策就得先讀再回填）。
 fn wf_fields_of(doc: &str) -> WorkflowPolicyFields {
-    let w = wf(doc);
-    WorkflowPolicyFields {
-        locale: w.locale.clone(),
-        spec_locale: w.spec_locale.clone(),
-        tdd: w.tdd.unwrap_or(false),
-        audit: w.audit.unwrap_or(false),
-        worktree: w.worktree.unwrap_or(false),
-    }
+    wf(doc).policy_fields()
 }
 
 fn section(pairs: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
@@ -1140,13 +1311,14 @@ fn surgical_missing_key_inserts_below_schema_with_single_blank_lines() {
 
 #[test]
 fn surgical_multiple_missing_keys_insert_one_canonical_block() {
-    // 多缺鍵一次寫入：正典序（locale、spec_locale、tdd、audit、worktree）成連續區塊，不分散。
+    // 多缺鍵一次寫入：正典序（locale、spec_locale、tdd、audit、worktree、conversation）成連續區塊，不分散。
     let fields = WorkflowPolicyFields {
         locale: Some("tw".into()),
         spec_locale: Some("auto".into()),
         tdd: true,
         audit: true,
         worktree: true,
+        conversation: Some("technical".into()),
     };
     let out = update_workflow_config_text(
         "schema: spec-driven\n\ncontext: 說明\n",
@@ -1156,7 +1328,7 @@ fn surgical_multiple_missing_keys_insert_one_canonical_block() {
     .expect("rewrite ok");
     assert_eq!(
         out,
-        "schema: spec-driven\n\nlocale: tw\nspec_locale: auto\ntdd: true\naudit: true\nworktree: true\n\ncontext: 說明\n"
+        "schema: spec-driven\n\nlocale: tw\nspec_locale: auto\ntdd: true\naudit: true\nworktree: true\nconversation: technical\n\ncontext: 說明\n"
     );
 }
 
@@ -2041,7 +2213,7 @@ fn policy_keys_parse_back_from_their_names_and_nothing_else() {
     for key in PolicyKey::ALL {
         assert_eq!(PolicyKey::parse(key.as_str()), Some(key));
     }
-    assert_eq!(PolicyKey::list(), "locale, spec_locale, tdd, audit, worktree");
+    assert_eq!(PolicyKey::list(), "locale, spec_locale, tdd, audit, worktree, conversation");
     for word in ["schema", "TDD", " tdd", ""] {
         assert_eq!(PolicyKey::parse(word), None, "{word:?}");
     }
@@ -2150,4 +2322,208 @@ schema: my-flow
             "subagent_model.choices",
         ]
     );
+}
+
+// --- 移除鍵或區塊時收掉多出來的空行（desktop-conversation-wording-setting D6）---
+
+/// 新增時補的空行，移除時要收回來：`speclink init` 的範本經「新增再移除」逐位元回到原文。
+#[test]
+fn add_then_remove_returns_the_init_template_byte_for_byte() {
+    let template = crate::init::WORKFLOW_CONFIG_TEMPLATE;
+    let rules_add = [("proposal".to_string(), vec!["r1".to_string()])];
+    let rules_none: [(String, Vec<String>); 0] = [];
+    let review_add = review_cfg(ReviewBaseline::Extend, &["x"], &[], &[]);
+    let review_none = review_cfg(ReviewBaseline::Extend, &[], &[], &[]);
+    let model_add = subagent_cfg(&[("claude", "opus")], &[], &[]);
+    let model_none = subagent_cfg(&[], &[], &[]);
+    let none = WorkflowPolicyFields::default();
+    let cases: Vec<(&str, WorkflowPolicyFields, ContentEdit, ContentEdit)> = vec![
+        ("tdd", WorkflowPolicyFields { tdd: true, ..Default::default() }, ContentEdit::default(), ContentEdit::default()),
+        (
+            "locale",
+            WorkflowPolicyFields { locale: Some("tw".into()), ..Default::default() },
+            ContentEdit::default(),
+            ContentEdit::default(),
+        ),
+        (
+            "conversation",
+            WorkflowPolicyFields { conversation: Some("technical".into()), ..Default::default() },
+            ContentEdit::default(),
+            ContentEdit::default(),
+        ),
+        (
+            "context",
+            none.clone(),
+            ContentEdit { context: ContextEdit::Set("hello\n".into()), ..Default::default() },
+            ContentEdit { context: ContextEdit::Remove, ..Default::default() },
+        ),
+        (
+            "rules",
+            none.clone(),
+            ContentEdit { rules: Some(&rules_add), ..Default::default() },
+            ContentEdit { rules: Some(&rules_none), ..Default::default() },
+        ),
+        (
+            "review",
+            none.clone(),
+            ContentEdit { review: Some(&review_add), ..Default::default() },
+            ContentEdit { review: Some(&review_none), ..Default::default() },
+        ),
+        (
+            "subagent_model",
+            none.clone(),
+            ContentEdit { subagent_model: Some(&model_add), ..Default::default() },
+            ContentEdit { subagent_model: Some(&model_none), ..Default::default() },
+        ),
+    ];
+    for (label, fields, add, remove) in cases {
+        let added = update_workflow_config_text(template, &fields, &add).expect("add ok");
+        assert_ne!(added, template, "{label}: the add step must change the file");
+        let back = update_workflow_config_text(&added, &none, &remove).expect("remove ok");
+        assert_eq!(back, template, "{label}: add then remove must return the original");
+    }
+}
+
+/// 規格 Example「前後一行的組合」：被移除段前後最近的留下來的行決定收不收空行。
+#[test]
+fn removal_drops_one_blank_line_by_its_neighbours() {
+    let rows = [
+        ("schema: spec-driven\n\ntdd: true\n\n# 註解\n", "schema: spec-driven\n\n# 註解\n"),
+        ("tdd: true\n\n# 註解\n", "# 註解\n"),
+        ("schema: spec-driven\n\ntdd: true\n", "schema: spec-driven\n"),
+        (
+            "schema: spec-driven\n# 說明 tdd\ntdd: true\n\n# 註解\n",
+            "schema: spec-driven\n# 說明 tdd\n\n# 註解\n",
+        ),
+        ("schema: spec-driven\n\n\ntdd: true\n\n# 註解\n", "schema: spec-driven\n\n\n# 註解\n"),
+    ];
+    for (before, after) in rows {
+        let out = update_workflow_config_text(before, &WorkflowPolicyFields::default(), &ContentEdit::default())
+            .expect("rewrite ok");
+        assert_eq!(out, after, "from {before:?}");
+    }
+}
+
+/// 沒有移除任何鍵的寫入（原位改值）不動空行，連使用者自己的兩行空行也留著。
+#[test]
+fn a_write_that_removes_nothing_keeps_every_blank_line() {
+    let doc = "schema: spec-driven\n\nlocale: tw\n\n\n# 註解\n";
+    let fields = WorkflowPolicyFields { locale: Some("ja".into()), ..Default::default() };
+    let out = update_workflow_config_text(doc, &fields, &ContentEdit::default()).expect("rewrite ok");
+    assert_eq!(out, "schema: spec-driven\n\nlocale: ja\n\n\n# 註解\n");
+}
+
+/// 同一次寫入移除 conversation 又新增 tdd：插入區塊與前後內容之間仍各恰一空行。
+#[test]
+fn removing_and_adding_in_one_write_keeps_one_blank_line_around_the_block() {
+    let template = crate::init::WORKFLOW_CONFIG_TEMPLATE;
+    let technical = WorkflowPolicyFields { conversation: Some("technical".into()), ..Default::default() };
+    let tdd_on = WorkflowPolicyFields { tdd: true, ..Default::default() };
+    let with_conversation = update_workflow_config_text(template, &technical, &ContentEdit::default()).unwrap();
+    let swapped = update_workflow_config_text(&with_conversation, &tdd_on, &ContentEdit::default()).unwrap();
+    let direct = update_workflow_config_text(template, &tdd_on, &ContentEdit::default()).unwrap();
+    assert!(swapped.starts_with("schema: spec-driven\n\ntdd: true\n\n# Workflow policy"), "got: {swapped}");
+    assert_eq!(swapped, direct);
+}
+
+/// CRLF 檔：只有 `\r\n` 的行也算空行，新增再移除逐位元回到原文，行尾不混用。
+#[test]
+fn crlf_add_then_remove_returns_the_original() {
+    let template = crate::init::WORKFLOW_CONFIG_TEMPLATE.replace('\n', "\r\n");
+    let tdd_on = WorkflowPolicyFields { tdd: true, ..Default::default() };
+    let added = update_workflow_config_text(&template, &tdd_on, &ContentEdit::default()).unwrap();
+    let back = update_workflow_config_text(&added, &WorkflowPolicyFields::default(), &ContentEdit::default()).unwrap();
+    assert_eq!(back, template);
+    assert!(!back.replace("\r\n", "").contains('\n'), "a bare LF slipped in");
+}
+
+/// 使用者在被移除的鍵之後自己寫了兩行空行：只少一行，第二行留著。
+#[test]
+fn a_users_second_blank_line_after_the_removed_key_stays() {
+    let out = update_workflow_config_text(
+        "schema: spec-driven\n\ntdd: true\n\n\n# 註解\n",
+        &WorkflowPolicyFields::default(),
+        &ContentEdit::default(),
+    )
+    .expect("rewrite ok");
+    assert_eq!(out, "schema: spec-driven\n\n\n# 註解\n");
+}
+
+/// 規格「空行屬於前一個值時不收」：`|+` 的 context 以一行空行結尾，那一行是值的一部分。
+/// 清掉附加在它後面的 rules 時不能收它——收了 context 就少一個換行，寫入會被自己的比對拒絕。
+#[test]
+fn a_blank_line_that_ends_a_block_scalar_value_is_not_dropped() {
+    let none = WorkflowPolicyFields::default();
+    let with_context = update_workflow_config_text(
+        "schema: spec-driven\n",
+        &none,
+        &ContentEdit { context: ContextEdit::Set("foo\n\n".into()), ..Default::default() },
+    )
+    .expect("context saves");
+    assert_eq!(with_context, "schema: spec-driven\n\ncontext: |+\n  foo\n\n");
+    let rules_add = [("proposal".to_string(), vec!["r1".to_string()])];
+    let rules_none: [(String, Vec<String>); 0] = [];
+    let added =
+        update_workflow_config_text(&with_context, &none, &ContentEdit { rules: Some(&rules_add), ..Default::default() })
+            .expect("rules save");
+    let back =
+        update_workflow_config_text(&added, &none, &ContentEdit { rules: Some(&rules_none), ..Default::default() })
+            .expect("clearing the rules must not be refused");
+    assert_eq!(back, with_context);
+    assert_eq!(wf(&back).context.as_deref(), Some("foo\n\n"));
+}
+
+/// 規格 Example「差一行的兩種情況」：新增時補的空行不是恰一行時，來回一次後差一行，之後不再增減。
+#[test]
+fn a_round_trip_that_did_not_add_exactly_one_blank_settles_one_line_off() {
+    let none = WorkflowPolicyFields::default();
+    let tdd_on = WorkflowPolicyFields { tdd: true, ..Default::default() };
+    let rules_add = [("proposal".to_string(), vec!["r1".to_string()])];
+    let rules_none: [(String, Vec<String>); 0] = [];
+    let rows = [
+        (
+            "schema: spec-driven\ncontext: foo\n",
+            (&tdd_on, ContentEdit::default()),
+            ContentEdit::default(),
+            "schema: spec-driven\n\ncontext: foo\n",
+        ),
+        (
+            "schema: spec-driven\n\n",
+            (&none, ContentEdit { rules: Some(&rules_add), ..Default::default() }),
+            ContentEdit { rules: Some(&rules_none), ..Default::default() },
+            "schema: spec-driven\n",
+        ),
+    ];
+    for (before, (add_fields, add), remove, settled) in rows {
+        let mut doc = before.to_string();
+        for round in 1..=2 {
+            let added = update_workflow_config_text(&doc, add_fields, &add).expect("add ok");
+            doc = update_workflow_config_text(&added, &none, &remove).expect("remove ok");
+            assert_eq!(doc, settled, "from {before:?}, round {round}");
+        }
+    }
+}
+
+/// 整組政策欄位可以直接從設定頁送來的 camelCase 物件讀出；漏帶布林欄位是錯誤，不會靜靜當成 false。
+#[test]
+fn policy_fields_read_from_the_settings_page_object() {
+    let fields: WorkflowPolicyFields = serde_json::from_str(
+        r#"{"locale":"tw","specLocale":"auto","tdd":true,"audit":false,"worktree":true,"conversation":null}"#,
+    )
+    .expect("whole object reads");
+    assert_eq!(
+        fields,
+        WorkflowPolicyFields {
+            locale: Some("tw".into()),
+            spec_locale: Some("auto".into()),
+            tdd: true,
+            audit: false,
+            worktree: true,
+            conversation: None,
+        }
+    );
+    let missing = serde_json::from_str::<WorkflowPolicyFields>(
+        r#"{"locale":null,"specLocale":null,"audit":false,"worktree":false,"conversation":null}"#,
+    );
+    assert!(missing.is_err(), "a missing tdd must be an error");
 }

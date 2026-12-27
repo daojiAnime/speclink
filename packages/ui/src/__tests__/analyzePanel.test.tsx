@@ -60,14 +60,14 @@ const dim = (name: string) => document.querySelector(`[data-dimension="${name}"]
 describe("AnalyzePanel（結構驗證列＋維度摘要卡＋發現卡）", () => {
   it("維度摘要卡以繁中名呈現；零發現呈「無問題」、非零呈「N 個問題」", () => {
     render(<AnalyzePanel report={report} validate={ok} />);
-    expect(within(dim("Coverage")).getByText("覆蓋度")).toBeTruthy();
+    expect(within(dim("Coverage")).getByText("覆盖度")).toBeTruthy();
     expect(within(dim("Consistency")).getByText("一致性")).toBeTruthy();
     expect(within(dim("Ambiguity")).getByText("模糊度")).toBeTruthy();
     expect(within(dim("Gaps")).getByText("缺漏")).toBeTruthy();
-    expect(within(dim("Ambiguity")).getByText("18 個問題")).toBeTruthy();
-    expect(within(dim("Coverage")).getByText("1 個問題")).toBeTruthy();
-    expect(within(dim("Consistency")).getByText("無問題")).toBeTruthy();
-    expect(within(dim("Gaps")).getByText("無問題")).toBeTruthy();
+    expect(within(dim("Ambiguity")).getByText("18 个问题")).toBeTruthy();
+    expect(within(dim("Coverage")).getByText("1 个问题")).toBeTruthy();
+    expect(within(dim("Consistency")).getByText("无问题")).toBeTruthy();
+    expect(within(dim("Gaps")).getByText("无问题")).toBeTruthy();
   });
 
   it("Warning 嚴重度徽章為琥珀警示，與同維度摘要同語意同色（不借主色表狀態）", () => {
@@ -78,7 +78,7 @@ describe("AnalyzePanel（結構驗證列＋維度摘要卡＋發現卡）", () =
     const badge = within(warn).getByText("Warning");
     expect(badge.className).toContain("status-warning");
     expect(badge.className).not.toContain("primary");
-    expect(within(dim("Ambiguity")).getByText("18 個問題").className).toContain("status-warning");
+    expect(within(dim("Ambiguity")).getByText("18 个问题").className).toContain("status-warning");
   });
 
   it("驗證通過列與零問題維度為中性，不以主色表達狀態", () => {
@@ -87,7 +87,7 @@ describe("AnalyzePanel（結構驗證列＋維度摘要卡＋發現卡）", () =
     const row = document.querySelector("[data-validate-row]") as HTMLElement;
     expect(row.className).toContain("text-muted-foreground");
     expect(row.className).not.toContain("text-primary");
-    const zero = within(dim("Consistency")).getByText("無問題");
+    const zero = within(dim("Consistency")).getByText("无问题");
     expect(zero.className).toContain("text-muted-foreground");
     expect(zero.className).not.toContain("text-primary");
   });
@@ -105,25 +105,25 @@ describe("AnalyzePanel（結構驗證列＋維度摘要卡＋發現卡）", () =
 
   it("結構驗證通過呈單列通過標示", () => {
     render(<AnalyzePanel report={report} validate={ok} />);
-    expect(screen.getByText("結構驗證通過")).toBeTruthy();
+    expect(screen.getByText("结构验证通过")).toBeTruthy();
   });
 
   it("結構驗證失敗呈錯誤數並逐條列出錯誤", () => {
     render(
       <AnalyzePanel
         report={report}
-        validate={{ valid: false, errors: ["proposal.md 缺 Why", "tasks.md 無任務"] }}
+        validate={{ valid: false, errors: ["proposal.md 缺 Why", "tasks.md 無任务"] }}
       />,
     );
-    expect(screen.getByText(/結構驗證 2 個錯誤/)).toBeTruthy();
+    expect(screen.getByText(/结构验证 2 个错误/)).toBeTruthy();
     expect(screen.getByText(/proposal\.md 缺 Why/)).toBeTruthy();
-    expect(screen.getByText(/tasks\.md 無任務/)).toBeTruthy();
+    expect(screen.getByText(/tasks\.md 無任务/)).toBeTruthy();
   });
 
   it("關閉鈕觸發 onClose", () => {
     const onClose = vi.fn();
     render(<AnalyzePanel report={report} validate={ok} onClose={onClose} />);
-    fireEvent.click(screen.getByRole("button", { name: "關閉分析結果" }));
+    fireEvent.click(screen.getByRole("button", { name: "关闭分析结果" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -133,6 +133,6 @@ describe("AnalyzePanel（結構驗證列＋維度摘要卡＋發現卡）", () =
     for (const d of ["Coverage", "Consistency", "Ambiguity", "Gaps"]) {
       expect(dim(d)).toBeTruthy();
     }
-    expect(within(dim("Coverage")).getByText("無問題")).toBeTruthy();
+    expect(within(dim("Coverage")).getByText("无问题")).toBeTruthy();
   });
 });

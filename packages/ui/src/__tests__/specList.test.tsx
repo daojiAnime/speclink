@@ -69,13 +69,13 @@ describe("SpecList（規格頁清單）", () => {
     renderList();
     const app = card("desktop-app");
     // spec Example 值：需求數 7、溯源變更數 3、今天修改。
-    const reqCount = within(app).getByLabelText("7 條需求");
+    const reqCount = within(app).getByLabelText("7 条需求");
     expect(reqCount).toBeTruthy();
     // 計數 meta 統一「裸 icon＋數字」（design D7 增補）：無 pill 底色、帶 icon。
     expect(reqCount.className).not.toContain("rounded-full");
     expect(reqCount.className).not.toContain("bg-muted");
     expect(reqCount.querySelector("svg")).toBeTruthy();
-    const traceCount = within(app).getByLabelText("溯源自 3 個變更");
+    const traceCount = within(app).getByLabelText("溯源自 3 个变更");
     expect(traceCount.className).not.toContain("rounded-full");
     expect(traceCount.querySelector("svg")).toBeTruthy();
     expect(within(app).getByText("今天")).toBeTruthy();
@@ -84,7 +84,7 @@ describe("SpecList（規格頁清單）", () => {
     expect(excerpt.className).toContain("truncate");
     // 容錯樣本：無 Purpose → 描述列缺席；零溯源 → 溯源標記缺席；需求數照常。
     const config = card("desktop-config");
-    expect(within(config).getByLabelText("2 條需求")).toBeTruthy();
+    expect(within(config).getByLabelText("2 条需求")).toBeTruthy();
     expect(within(config).queryByLabelText(/溯源自/)).toBeNull();
     expect(within(config).getByText("昨天")).toBeTruthy();
   });
@@ -99,7 +99,7 @@ describe("SpecList（規格頁清單）", () => {
   it("Purpose 佔位時以琥珀警示顯示「Purpose 待補」，不顯示佔位原文", () => {
     renderList();
     const sdk = card("node-sdk");
-    const hint = within(sdk).getByText("Purpose 待補");
+    const hint = within(sdk).getByText("Purpose 待补充");
     expect(hint.className).toContain("status-warning");
     expect(within(sdk).queryByText(/TBD - created by archiving/)).toBeNull();
   });
@@ -128,21 +128,21 @@ describe("SpecList（規格頁清單）", () => {
     const group = app.querySelector("[data-title-group]") as HTMLElement;
     expect(group).toBeTruthy();
     expect(within(group).getByText("desktop-app")).toBeTruthy();
-    const copyBtn = within(group).getByLabelText("複製名稱");
+    const copyBtn = within(group).getByLabelText("复制名称");
     // hover 顯現：預設透明、group-hover 顯示。
     expect(copyBtn.className).toContain("opacity-0");
     expect(copyBtn.className).toContain("group-hover:opacity-100");
     fireEvent.click(copyBtn);
     expect(writeText).toHaveBeenCalledWith("desktop-app");
     // 共用 CopyButton：成功以 status 宣告「已複製」，複製鈕名稱維持不變。
-    await waitFor(() => expect(within(app).getByRole("status").textContent).toBe("已複製"));
-    expect(within(group).getByLabelText("複製名稱")).toBe(copyBtn);
+    await waitFor(() => expect(within(app).getByRole("status").textContent).toBe("已复制"));
+    expect(within(group).getByLabelText("复制名称")).toBe(copyBtn);
     expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("搜尋以名稱子字串過濾（大小寫不敏感）、無結果顯示空狀態、清空還原", () => {
     renderList();
-    const input = screen.getByPlaceholderText("搜尋規格…");
+    const input = screen.getByPlaceholderText("搜索规范…");
     // Example 列 1：desktop → desktop-app、desktop-config
     fireEvent.change(input, { target: { value: "desktop" } });
     expect(screen.getByText("desktop-app")).toBeTruthy();
@@ -155,18 +155,18 @@ describe("SpecList（規格頁清單）", () => {
     // Example 列 3：zzz → 無結果空狀態
     fireEvent.change(input, { target: { value: "zzz" } });
     expect(screen.queryByText("node-sdk")).toBeNull();
-    expect(screen.getByText("沒有符合的規格")).toBeTruthy();
+    expect(screen.getByText("没有匹配的规范")).toBeTruthy();
     // 清空輸入 → 清單還原
     fireEvent.change(input, { target: { value: "" } });
     expect(screen.getByText("desktop-app")).toBeTruthy();
     expect(screen.getByText("desktop-config")).toBeTruthy();
     expect(screen.getByText("node-sdk")).toBeTruthy();
-    expect(screen.queryByText("沒有符合的規格")).toBeNull();
+    expect(screen.queryByText("没有匹配的规范")).toBeNull();
   });
 
   it("無 spec 專案顯示空狀態文案", () => {
     renderList([]);
-    expect(screen.getByText("此專案尚無正式規格")).toBeTruthy();
+    expect(screen.getByText("此项目暂无正式规范")).toBeTruthy();
   });
 });
 
@@ -212,12 +212,12 @@ describe("SpecList（最新在前與換頁）", () => {
     expect(cardOrder()).toHaveLength(20);
     expect(screen.getByText("s01")).toBeTruthy();
     expect(screen.queryByText("s21")).toBeNull();
-    expect(screen.getByText("第 1–20 筆，共 21 筆")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "第 2 頁" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    expect(screen.getByText("第 1–20 条，共 21 条")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "第 2 页" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(screen.getByText("s21")).toBeTruthy();
     expect(screen.queryByText("s01")).toBeNull();
-    expect(screen.getByText("第 21–21 筆，共 21 筆")).toBeTruthy();
+    expect(screen.getByText("第 21–21 条，共 21 条")).toBeTruthy();
   });
 
   it("初次回報全量順序、搜尋後回報過濾後順序且不受換頁影響（詳情頁 ‹ › 的序列）", () => {
@@ -226,9 +226,9 @@ describe("SpecList（最新在前與換頁）", () => {
     // 全部頁的順序，不只第 1 頁的 20 筆。
     expect(onVisibleOrderChange).toHaveBeenLastCalledWith(MANY.map((s) => s.id));
     const calls = onVisibleOrderChange.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(onVisibleOrderChange.mock.calls.length).toBe(calls);
-    fireEvent.change(screen.getByPlaceholderText("搜尋規格…"), { target: { value: "s1" } });
+    fireEvent.change(screen.getByPlaceholderText("搜索规范…"), { target: { value: "s1" } });
     expect(onVisibleOrderChange).toHaveBeenLastCalledWith([
       "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19",
     ]);
@@ -237,20 +237,20 @@ describe("SpecList（最新在前與換頁）", () => {
   it("13 筆時工具列只有筆數範圍與每頁筆數：無頁碼鈕、無 ‹ ›、無跳頁輸入", () => {
     renderList(MANY.slice(0, 13));
     expect(cardOrder()).toHaveLength(13);
-    expect(screen.getByText("第 1–13 筆，共 13 筆")).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "每頁 20 個" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "下一頁" })).toBeNull();
+    expect(screen.getByText("第 1–13 条，共 13 条")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "每页 20 条" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^第 \d+ 頁$/ })).toBeNull();
     expect(screen.queryByRole("spinbutton")).toBeNull();
   });
 
   it("於第 2 頁修改搜尋字串後回到第 1 頁", () => {
     renderList(MANY);
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
-    expect(screen.getByText("第 21–21 筆，共 21 筆")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.getByText("第 21–21 条，共 21 条")).toBeTruthy();
     // 查詢 "s" 命中全部 21 筆（仍兩頁）——頁碼必須重設回第 1 頁。
-    fireEvent.change(screen.getByPlaceholderText("搜尋規格…"), { target: { value: "s" } });
-    expect(screen.getByText("第 1–20 筆，共 21 筆")).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("搜索规范…"), { target: { value: "s" } });
+    expect(screen.getByText("第 1–20 条，共 21 条")).toBeTruthy();
     expect(screen.getByText("s01")).toBeTruthy();
     expect(screen.queryByText("s21")).toBeNull();
   });
@@ -258,17 +258,17 @@ describe("SpecList（最新在前與換頁）", () => {
   it("每頁改 50 後 21 筆單頁顯示、頁碼鈕消失；改回 20 回到第 1 頁", async () => {
     const user = userEvent.setup();
     renderList(MANY);
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(screen.getByText("s21")).toBeTruthy();
-    await user.click(screen.getByRole("combobox", { name: "每頁 20 個" }));
-    await user.click(await screen.findByRole("option", { name: "每頁 50 個" }));
+    await user.click(screen.getByRole("combobox", { name: "每页 20 条" }));
+    await user.click(await screen.findByRole("option", { name: "每页 50 条" }));
     expect(cardOrder()).toHaveLength(21);
-    expect(screen.getByText("第 1–21 筆，共 21 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–21 条，共 21 条")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^第 \d+ 頁$/ })).toBeNull();
     // 改回 20：頁碼已被鉗制成第 1 頁，不回到先前的第 2 頁。
-    await user.click(screen.getByRole("combobox", { name: "每頁 50 個" }));
-    await user.click(await screen.findByRole("option", { name: "每頁 20 個" }));
-    expect(screen.getByText("第 1–20 筆，共 21 筆")).toBeTruthy();
+    await user.click(screen.getByRole("combobox", { name: "每页 50 条" }));
+    await user.click(await screen.findByRole("option", { name: "每页 20 条" }));
+    expect(screen.getByText("第 1–20 条，共 21 条")).toBeTruthy();
     expect(screen.getByText("s01")).toBeTruthy();
   });
 });
@@ -305,7 +305,7 @@ describe("SpecList（填滿高度版面與換頁控制列沉底）", () => {
     const listCard = document.querySelector("[data-list-card]") as HTMLElement;
     expect(listCard.contains(scroll)).toBe(true);
     expect(listCard.className).toContain("rounded-2xl");
-    const nextBtn = screen.getByRole("button", { name: "下一頁" });
+    const nextBtn = screen.getByRole("button", { name: "下一页" });
     expect(scroll.contains(nextBtn)).toBe(false);
     expect(scroll.parentElement!.contains(nextBtn)).toBe(true);
   });
@@ -313,7 +313,7 @@ describe("SpecList（填滿高度版面與換頁控制列沉底）", () => {
   it("換頁後內部捲動容器捲回頂部", () => {
     renderMany();
     scrollEl().scrollTop = 150;
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(scrollEl().scrollTop).toBe(0);
   });
 });
@@ -322,11 +322,11 @@ describe("SpecList（填滿高度版面與換頁控制列沉底）", () => {
 // 在列表卡之上；未傳 title 時只有搜尋框。
 describe("SpecList（頁標題區）", () => {
   it("傳 title 與 description 時出現 h2、說明與全圓搜尋框", () => {
-    render(<SpecList specs={SPECS} onOpen={vi.fn()} title="規格" description="正式規格一覽。" />);
+    render(<SpecList specs={SPECS} onOpen={vi.fn()} title="规范" description="正式规范一覽。" />);
     const header = document.querySelector("[data-page-header]") as HTMLElement;
-    expect(within(header).getByRole("heading", { level: 2 }).textContent).toBe("規格");
-    expect(header.textContent).toContain("正式規格一覽。");
-    const input = within(header).getByPlaceholderText("搜尋規格…");
+    expect(within(header).getByRole("heading", { level: 2 }).textContent).toBe("规范");
+    expect(header.textContent).toContain("正式规范一覽。");
+    const input = within(header).getByPlaceholderText("搜索规范…");
     expect(input.className).toContain("rounded-full");
     expect(document.querySelector("[data-list-card]")!.contains(header)).toBe(false);
   });
@@ -335,7 +335,7 @@ describe("SpecList（頁標題區）", () => {
     render(<SpecList specs={SPECS} onOpen={vi.fn()} />);
     expect(document.querySelector("[data-page-header]")).toBeNull();
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
-    expect(screen.getByPlaceholderText("搜尋規格…").className).toContain("rounded-full");
+    expect(screen.getByPlaceholderText("搜索规范…").className).toContain("rounded-full");
   });
 });
 
@@ -356,10 +356,10 @@ describe("SpecList（受控每頁筆數）", () => {
     const onPageSizeChange = vi.fn();
     render(<SpecList specs={MANY21} onOpen={vi.fn()} pageSize={50} onPageSizeChange={onPageSizeChange} />);
     expect(document.querySelectorAll("[data-spec]")).toHaveLength(21);
-    expect(screen.getByText("第 1–21 筆，共 21 筆")).toBeTruthy();
-    await user.click(screen.getByRole("combobox", { name: "每頁 50 個" }));
-    await user.click(await screen.findByRole("option", { name: "每頁 100 個" }));
+    expect(screen.getByText("第 1–21 条，共 21 条")).toBeTruthy();
+    await user.click(screen.getByRole("combobox", { name: "每页 50 条" }));
+    await user.click(await screen.findByRole("option", { name: "每页 100 条" }));
     expect(onPageSizeChange).toHaveBeenCalledWith(100);
-    expect(screen.getByRole("combobox", { name: "每頁 50 個" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "每页 50 条" })).toBeTruthy();
   });
 });

@@ -14,6 +14,7 @@ const read = (relative) => readFileSync(path.join(ROOT, relative), 'utf8');
 const SURFACE_FILES = [
   'apps/desktop/src/i18n/messages.ts',
   'apps/server-web/src/i18n/messages.ts',
+  'apps/herd/src/i18n/messages.ts',
   'packages/ui/src/i18n.tsx',
   'README.md',
   'README.zh-TW.md',
@@ -89,6 +90,13 @@ test('守門詞取自 LANGUAGE.md 的 avoid 欄，含本次收斂的兩個舊詞
   assert.ok(TERMS.includes('品質站'), '「品質關卡」詞條的 avoid 未被解析出來');
 });
 
+// 同一條需求的範例「約束標的判定」第一列。
+test('面內的繁中文案含「品質站」會被點名', () => {
+  const planted = '    "ticket.unsupported": "此工作區不支援品質站工單處置",';
+  const hits = scanText('apps/desktop/src/i18n/messages.ts', planted, TERMS);
+  assert.ok(hits.includes('apps/desktop/src/i18n/messages.ts:1 「品質站」'), hits.join('\n'));
+});
+
 // spec ui-copy-vocabulary「手動任務與待手動以 LANGUAGE.md 詞條承載」＋「使用者可見
 // 文案面的範圍與詞彙約束」：面含共用看板元件的 i18n 檔、守門詞含「待手測」——
 // 兩者少一個，待手動的防漂回就整個失效，所以各釘一條。
@@ -130,6 +138,14 @@ test('面內植入 avoid 詞時命中，並指出檔案、行號與命中的詞'
   const planted = ['export const messages = {', '  "tour.navUsers.hint": "邀請與編輯都在右側抽屜完成",', '};'].join('\n');
   assert.deepEqual(scanText('apps/server-web/src/i18n/messages.ts', planted, TERMS), [
     'apps/server-web/src/i18n/messages.ts:2 「抽屜」',
+  ]);
+});
+
+test('Speclink Herd 的訊息檔在守門面內，植入「抽屜」會被點名', () => {
+  assert.ok(surface().includes('apps/herd/src/i18n/messages.ts'), 'apps/herd 的訊息檔不在守門面內');
+  const planted = ['export const APP_MESSAGES = {', '  "main.pick": "從左側抽屜選一個 agent",', '};'].join('\n');
+  assert.deepEqual(scanText('apps/herd/src/i18n/messages.ts', planted, TERMS), [
+    'apps/herd/src/i18n/messages.ts:2 「抽屜」',
   ]);
 });
 

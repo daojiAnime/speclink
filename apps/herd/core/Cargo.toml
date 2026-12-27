@@ -1,0 +1,30 @@
+[package]
+name = "speclink-herd-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+speclink-core = { path = "../../../crates/engine/speclink-core" }
+speclink-desktop-core = { path = "../../desktop/core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# 今天是哪一天，以電腦的時區為準。
+chrono = { workspace = true }
+# 圖片以 base64 交給 hc（terminal.put）；tauri 與 speclink-remote 已經用同一版。
+base64 = "0.22"
+tempfile = "3"
+# 對話的編號（Claude Code 只收 UUID）。
+uuid = { version = "1", features = ["v4"] }
+# 讀 herdr-core 官方的版本檔與比較版本；三個都已經在 lock 檔裡。
+semver = "1"
+ureq = "2"
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# 認出 Finder 顯示成一個檔案的資料夾。版本對齊 tauri 已帶入的，不得引入第二個版本。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSString", "NSURL", "NSValue"] }

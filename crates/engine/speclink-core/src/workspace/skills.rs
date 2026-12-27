@@ -150,6 +150,7 @@ const B_DISCUSS: &str = include_str!("../../assets/skills/discuss.md");
 const B_DRIFT: &str = include_str!("../../assets/skills/drift.md");
 const B_IMPROVE: &str = include_str!("../../assets/skills/improve.md");
 const B_INGEST: &str = include_str!("../../assets/skills/ingest.md");
+const B_LOOKUP: &str = include_str!("../../assets/skills/lookup.md");
 const B_MANUAL: &str = include_str!("../../assets/skills/manual.md");
 const B_BASELINE: &str = include_str!("../../assets/skills/baseline.md");
 const B_PROPOSE: &str = include_str!("../../assets/skills/propose.md");
@@ -215,13 +216,16 @@ pub fn registry() -> Vec<Skill> {
         // candidate 並逐輪 grill，不是 fork。
         Skill { name: "improve", description: "Use when improvements are asked for without naming a topic — user-initiated only, never on the model's own initiative; scans the codebase and records the candidates as a discussion.", fork: false, disallow_edit: true, claude_only: false, worktree_gated: false, body: B_IMPROVE },
         Skill { name: "ingest", description: "Use when requirements change mid-work, including after a separate planning session — folds the new context into an existing change's artifacts so apply can resume.", fork: false, disallow_edit: false, claude_only: false, worktree_gated: false, body: B_INGEST },
+        // 唯讀問答（比照 trace 的 fork 形狀）：只走讀取動詞回答規格現況，
+        // 永不改檔，Edit/Write 禁用；不問使用者，所以不需要 fork_context。
+        Skill { name: "lookup", description: "Use when someone asks what the specs say about a topic, or whether a change in flight is about to change it — answers in the conversation from the canonical specs, the active changes and the discussions, with a source on every statement.", fork: true, disallow_edit: true, claude_only: false, worktree_gated: false, body: B_LOOKUP },
         // Tool skill with two modes (spec manual-skill): generation writes the
         // manual pages under the spec dir, so Edit/Write stay allowed; tour mode
         // asks the user one role question interactively, so not a fork.
         Skill { name: "manual", description: "Use when a human-readable operating manual is needed, or when someone wants to be walked through how to operate the system — generates a wiki-style Markdown manual under {{SPEC_DIR}}manual/ from the canonical specs, or gives an in-conversation tour with every answer sourced.", fork: false, disallow_edit: false, claude_only: false, worktree_gated: false, body: B_MANUAL },
         Skill { name: "propose", description: "Use when a change needs planning, proposing or designing — creates the change with every required artifact; seed it from a concluded discussion with --from-discussion.", fork: false, disallow_edit: false, claude_only: false, worktree_gated: false, body: B_PROPOSE },
-        // Pure ordering over the two stations plus the per-round pause（design
-        // D1）：不是 fork——它要在主線依序呼叫兩站技能、停下問使用者，且步驟 4
+        // Ordering over the two stations, the per-round pause, and the closing options
+        // that go on with commit's archive and commit steps：不是 fork——它要在主線依序呼叫兩站技能、停下問使用者，且步驟 4
         // 的修正就在主線改檔，故 Edit 不禁。
         Skill { name: "quality", description: "Use when both quality stations should run over one change, pausing after every round for the user's call: both check without stamping, their findings are reported together and the skill stops — for only one station, call review or verify directly.", fork: false, disallow_edit: false, claude_only: false, worktree_gated: false, body: B_QUALITY },
         // Not a fork skill（design D7 替代案否決 fork）：主線 orchestrator 要
@@ -234,9 +238,10 @@ pub fn registry() -> Vec<Skill> {
         // structured 工單、互動詢問三選項並在本地依 TDD 修正；檢查段本身仍以
         // 單一唯讀 sub-agent 隔離。codex 變體以純文字詢問，兩工具同步生成。
         Skill { name: "verify", description: "Use when an implementation should be checked against its artifacts before archiving — confirms the specs and tasks are actually satisfied, recorded to a verify ticket.", fork: false, disallow_edit: false, claude_only: false, worktree_gated: false, body: B_VERIFY },
-        // Runs git commands only — a conflict stops the flow for the user to
-        // resolve, so the agent never edits a file: Edit/Write stay disallowed.
-        Skill { name: "worktree-merge", description: "Use when a worktree change is committed and ready to land — merges the branch back into the main branch, then cleans the worktree up.", fork: false, disallow_edit: true, claude_only: false, worktree_gated: true, body: B_WORKTREE_MERGE },
+        // Resolves a rebase conflict inside the worktree and calls the quality stations
+        // for a merge recheck, whose fixes edit files: Edit/Write stay allowed. Not a
+        // fork skill — it asks the user when the two sides contradict each other.
+        Skill { name: "worktree-merge", description: "Use when a worktree change is committed and ready to land — merges the branch back into the main branch, then cleans the worktree up.", fork: false, disallow_edit: false, claude_only: false, worktree_gated: true, body: B_WORKTREE_MERGE },
     ]
 }
 
@@ -262,10 +267,39 @@ pub fn skill_body(name: &str) -> Option<&'static str> {
 /// hand-off section cannot drift apart one wording tweak at a time.
 const NEXT_STEPS_LEAD: &str = "Suggestions only. This skill NEVER invokes any of them — report where things stand and stop; the user decides what runs next.";
 
+/// The wording that the closing summaries of propose and ingest share, injected via
+/// `{{SUMMARY_NOT_DOING}}`, `{{SUMMARY_OPEN_QUESTIONS}}` and `{{SUMMARY_EITHER_WORDING}}`
+/// so the two sources cannot drift apart.
+const SUMMARY_NOT_DOING: &str = "**Not doing**: the scope the change rules out, from the design's Non-Goals — the proposal's when there is no design. None listed → say that no exclusions are listed.";
+const SUMMARY_OPEN_QUESTIONS: &str = "**Open questions**: how many the design's Open Questions holds, each listed when there are three or fewer. None → say that there are no open questions.";
+const SUMMARY_EITHER_WORDING: &str = "Report all four with either wording; only how you say them changes.";
+
+/// The commit-message rule that commit and apply-with-worktree share, injected via
+/// `{{COMMIT_SUBJECT}}` and `{{COMMIT_BODY}}` so the sources cannot drift apart; propose
+/// takes the subject rule for the commit of its documents. One line each: the rule stands
+/// inside a numbered step, where a second line would lose its indentation and leave the step.
+const COMMIT_SUBJECT: &str = "check the project's instruction files (for example, `CLAUDE.md` or `AGENTS.md`). They state a commit convention → write the subject in its format and its language, from the summary: the first sentence of the proposal's Why section (Problem or Summary when Why is absent). They state none, or nothing that says how a subject looks (for example, only \"write clear messages\") → `speclink(<change-name>): <summary>`. Do not infer a convention from past commits: they can mix formats.";
+const COMMIT_BODY: &str = "the body that the convention asks for, if any, then these fixed lines, whatever the subject looks like, so a later search for the change finds the commit: `Change: <change-name>` and `Tasks: <completed>/<total> complete`. Task progress is the change's `completedTasks` and `totalTasks` in `speclink list --json`.";
+
 /// The write-back section every skill that changes an existing artifact shares: how
 /// the artifact is read whole and written back whole. Injected via
 /// `{{ARTIFACT_WRITE_BACK}}` on a line of its own, so the copies cannot drift apart.
 const ARTIFACT_WRITE_BACK: &str = include_str!("../../assets/skills/artifact-write-back.md");
+
+/// The step of propose that writes every cut of a conclusion in one run. A source of its
+/// own keeps `propose.md` under the line limit; injected via `{{PROPOSE_CUTS}}` on a line
+/// of its own, between the step that creates a change and the step that writes a proposal.
+const PROPOSE_CUTS: &str = include_str!("../../assets/skills/propose-cuts.md");
+
+/// The end of propose's last step: one question whether to commit the documents of the run.
+/// A source of its own for the same reason; injected via `{{PROPOSE_COMMIT}}` on a line of
+/// its own. It carries `{{COMMIT_SUBJECT}}`, so it goes in before that one is replaced.
+const PROPOSE_COMMIT: &str = include_str!("../../assets/skills/propose-commit.md");
+
+/// How a conclusion marks a cut that cannot be written yet. discuss and improve both write
+/// conclusions that propose spins out; injected via `{{CUT_WAITS}}` on a line of its own,
+/// so the two copies cannot drift apart.
+const CUT_WAITS: &str = include_str!("../../assets/skills/cut-waits.md");
 
 /// The conversation-language paragraph every rendered product skill opens with
 /// (spec skill-authoring「技能共用的對話語言段落」). Inserted by the renderer rather
@@ -408,18 +442,26 @@ impl Substitutions<'_> {
         } else {
             body
         };
-        with_fragment(
+        let body = with_fragment(
             &body,
             "{{ARTIFACT_WRITE_BACK}}",
             "artifact-write-back.md",
             ARTIFACT_WRITE_BACK,
             self.location,
-        )
-        .replace("{{SPEC_DIR}}", &self.spec_dir_slash)
-        .replace("{{PLAN_DIR}}", self.plan_dir)
-        .replace("{{TOOL}}", self.tool_name)
-        .replace("{{NEXT_STEPS_LEAD}}", NEXT_STEPS_LEAD)
-        .replace("/speclink:", self.slash_replacement)
+        );
+        let body = with_fragment(&body, "{{PROPOSE_CUTS}}", "propose-cuts.md", PROPOSE_CUTS, self.location);
+        let body = with_fragment(&body, "{{PROPOSE_COMMIT}}", "propose-commit.md", PROPOSE_COMMIT, self.location);
+        with_fragment(&body, "{{CUT_WAITS}}", "cut-waits.md", CUT_WAITS, self.location)
+            .replace("{{SPEC_DIR}}", &self.spec_dir_slash)
+            .replace("{{PLAN_DIR}}", self.plan_dir)
+            .replace("{{TOOL}}", self.tool_name)
+            .replace("{{NEXT_STEPS_LEAD}}", NEXT_STEPS_LEAD)
+            .replace("{{SUMMARY_NOT_DOING}}", SUMMARY_NOT_DOING)
+            .replace("{{SUMMARY_OPEN_QUESTIONS}}", SUMMARY_OPEN_QUESTIONS)
+            .replace("{{SUMMARY_EITHER_WORDING}}", SUMMARY_EITHER_WORDING)
+            .replace("{{COMMIT_SUBJECT}}", COMMIT_SUBJECT)
+            .replace("{{COMMIT_BODY}}", COMMIT_BODY)
+            .replace("/speclink:", self.slash_replacement)
     }
 }
 
@@ -460,23 +502,50 @@ fn substitutions<'a>(target: RenderTarget<'a>, spec_dir: &str, location: SpecLoc
     }
 }
 
+/// The `description` in the frontmatter of a SKILL.md; `None` when there is none, or it
+/// is not text.
+pub fn description_in(skill_file: &str) -> Option<String> {
+    let line = crate::keylines::KeyLines::frontmatter(skill_file)?.yaml_extent("description")?;
+    let entry: serde_yaml::Value = serde_yaml::from_str(&line).ok()?;
+    entry.get("description")?.as_str().filter(|text| !text.trim().is_empty()).map(str::to_string)
+}
+
 /// Render a skill body alone — no frontmatter, no preamble — for one target: conditional
 /// blocks resolved for `location`, then the placeholders substituted.
 pub fn substitute(body: &str, target: RenderTarget, spec_dir: &str, location: SpecLocation) -> String {
     substitutions(target, spec_dir, location).apply("skill body", body)
 }
 
+/// The rule a fork skill with a step that asks the user carries: a fork has no tool to ask
+/// with and ends with its report, so the choice goes to the main thread.
+const FORK_DECISION: &str = "When any other step below asks the user to choose, do not ask \
+and do not wait for a reply: a fork has no tool to ask the user with, and it ends with its \
+report. This replaces the step's question, its plain-text fallback included. End the report \
+with a `**Decision for the user**` section instead: list the step's options, the recommended \
+one first, each with its full command when the step gives one; for a yes-or-no question, list \
+what each answer leads to. Say in the section that the main thread asks the user and that no \
+option runs before the user chooses. Keep the section's label as it is written here; the rest \
+of the section is in the report language. No step asks the user to choose → leave the section out.";
+
+/// What analyze's question leads to: its body asks yes or no and names no command.
+const ANALYZE_OPTIONS: &str = " For the question whether to fix the findings before \
+implementing, the options are: fix the findings first → `/speclink-ingest <change-name>` \
+(recommended); implement without fixing them → `/speclink-apply <change-name>`.";
+
 /// Claude-only fork preamble: fork auto-select rules that take
 /// precedence over the shared skill body.
 fn fork_context(skill_name: &str) -> Option<String> {
     let rule = match skill_name {
-        "analyze" | "drift" => format!(
-            "When no change name is provided, run `speclink list --json`. Auto-select only \
+        "analyze" | "drift" => {
+            let options = if skill_name == "analyze" { ANALYZE_OPTIONS } else { "" };
+            format!(
+                "When no change name is provided, run `speclink list --json`. Auto-select only \
 when there is exactly one active change. If there are zero active changes or more than one \
 active change, return the candidate list or empty-state message and ask the main thread to \
 rerun `/speclink-{skill_name} <change-name>`. Do NOT ask an interactive selection question \
-inside the fork."
-        ),
+inside the fork.\n\n{FORK_DECISION}{options}"
+            )
+        }
         "verify" => "When no change name is provided, run `speclink list --json` and \
 consider only active changes with implementation tasks. Auto-select only when exactly one \
 matching active change exists. If there are zero matching active changes or more than one \
@@ -828,6 +897,22 @@ mod tests {
         let description = yaml["description"].as_str().unwrap();
         assert!(description.contains(r#"docs\"specs/manual/"#), "{description}");
     }
+
+    #[test]
+    fn the_description_is_read_from_the_frontmatter_only() {
+        for (file, description) in [
+            ("---\nname: a\ndescription: \"Use \\\"a\\\": now\"\n---\n\nbody\n", Some("Use \"a\": now")),
+            ("--- \r\ndescription: Use a\r\nname: a\r\n---\r\nbody\r\n", Some("Use a")),
+            ("---\ndescription: >-\n  Use a\n  now\nname: a\n---\n", Some("Use a now")),
+            ("---\nname: a\n---\ndescription: in the body\n", None),
+            ("---\ndescription: [1]\n---\n", None),
+            ("---\ndescription: \" \"\n---\n", None),
+            ("description: no frontmatter\n", None),
+        ] {
+            assert_eq!(description_in(file).as_deref(), description, "{file:?}");
+        }
+    }
+
     use crate::config::Invocation;
     use crate::init::ASSET_VERSION;
 

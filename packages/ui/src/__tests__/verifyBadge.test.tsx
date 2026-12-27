@@ -26,7 +26,7 @@ import { ReviewArchiveDialog } from "../components/ReviewArchiveDialog";
 import type { ArchivedItem, ChangeItem } from "../adapter";
 
 const base: ChangeItem = { name: "c", status: "in-progress", totalTasks: 2, completedTasks: 1 };
-const VERIFY_LABELS = ["驗證中", "已驗證", "已驗證·其後有變動"];
+const VERIFY_LABELS = ["验证中", "已验证", "已验证·其后有变动"];
 
 function drawerProps(change: ChangeItem) {
   return {
@@ -51,17 +51,17 @@ describe("ChangeCard 驗證章（四態）", () => {
         }}
       />,
     );
-    expect(screen.getByLabelText("已驗證")).toBeTruthy();
+    expect(screen.getByLabelText("已验证")).toBeTruthy();
   });
 
   it("verifiedStale 顯示降級章「已驗證·其後有變動」", () => {
     render(<ChangeCard change={{ ...base, verifyStatus: "verifiedStale" }} />);
-    expect(screen.getByLabelText("已驗證·其後有變動")).toBeTruthy();
+    expect(screen.getByLabelText("已验证·其后有变动")).toBeTruthy();
   });
 
   it("inVerify 顯示「驗證中」章", () => {
     render(<ChangeCard change={{ ...base, verifyStatus: "inVerify" }} />);
-    expect(screen.getByLabelText("驗證中")).toBeTruthy();
+    expect(screen.getByLabelText("验证中")).toBeTruthy();
   });
 
   it("none（含缺席）無任何驗證相關元素", () => {
@@ -79,8 +79,8 @@ describe("ChangeCard 驗證章（四態）", () => {
     render(
       <ChangeCard change={{ ...base, reviewStatus: "reviewed", verifyStatus: "verified" }} />,
     );
-    const review = screen.getByLabelText("已審查");
-    const verify = screen.getByLabelText("已驗證");
+    const review = screen.getByLabelText("已审查");
+    const verify = screen.getByLabelText("已验证");
     expect(
       review.compareDocumentPosition(verify) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -91,8 +91,8 @@ describe("ChangeCard 驗證章（四態）", () => {
     render(
       <ChangeCard change={{ ...base, reviewStatus: "none", verifyStatus: "verifiedStale" }} />,
     );
-    expect(screen.getByLabelText("已驗證·其後有變動")).toBeTruthy();
-    for (const label of ["審查中", "已審查", "已審查·其後有變動"]) {
+    expect(screen.getByLabelText("已验证·其后有变动")).toBeTruthy();
+    for (const label of ["审查中", "已审查", "已审查·其后有变动"]) {
       expect(screen.queryByLabelText(label)).toBeNull();
     }
   });
@@ -104,8 +104,8 @@ describe("兩站同狀態同色、異形可辨（design D5）", () => {
     render(
       <ChangeCard change={{ ...base, reviewStatus: "reviewed", verifyStatus: "verified" }} />,
     );
-    const review = screen.getByLabelText("已審查");
-    const verify = screen.getByLabelText("已驗證");
+    const review = screen.getByLabelText("已审查");
+    const verify = screen.getByLabelText("已验证");
     expect(verify.className).toBe(review.className);
     // lucide 以 class 標記圖示身分：徽章形 vs 盾牌形必須不同。
     const iconClass = (el: HTMLElement) => el.querySelector("svg")?.getAttribute("class") ?? "";
@@ -115,9 +115,9 @@ describe("兩站同狀態同色、異形可辨（design D5）", () => {
 
   it("三個 active 態的驗證章配色與審查章對應態同值", () => {
     const pairs: Array<[ChangeItem["reviewStatus"], string, ChangeItem["verifyStatus"], string]> = [
-      ["inReview", "審查中", "inVerify", "驗證中"],
-      ["reviewed", "已審查", "verified", "已驗證"],
-      ["reviewedStale", "已審查·其後有變動", "verifiedStale", "已驗證·其後有變動"],
+      ["inReview", "审查中", "inVerify", "验证中"],
+      ["reviewed", "已审查", "verified", "已验证"],
+      ["reviewedStale", "已审查·其后有变动", "verifiedStale", "已验证·其后有变动"],
     ];
     for (const [reviewStatus, reviewLabel, verifyStatus, verifyLabel] of pairs) {
       const { unmount } = render(
@@ -132,7 +132,7 @@ describe("兩站同狀態同色、異形可辨（design D5）", () => {
   });
 });
 
-/** 章籤只在「狀態」區的「品質關卡」列，身分區沒有（spec「變更詳情頁的標頭與狀態卡」）。 */
+/** 章籤只在「狀態」區的「质量关卡」列，身分區沒有（spec「變更詳情頁的標頭與狀態卡」）。 */
 function qualityStamp(mark: string) {
   const row = document.querySelector(mark) as HTMLElement;
   expect(row).toBeTruthy();
@@ -155,7 +155,7 @@ describe("ChangeDetailPage 驗證章籤", () => {
       />,
     );
     const row = qualityStamp("[data-verify-row]");
-    expect(within(row).getByText(/已驗證/)).toBeTruthy();
+    expect(within(row).getByText(/已验证/)).toBeTruthy();
     expect(row.textContent).toContain("2026-08-02");
     expect(row.textContent).not.toContain("v@example.com");
   });
@@ -163,7 +163,7 @@ describe("ChangeDetailPage 驗證章籤", () => {
   it("inVerify 僅顯示狀態詞，無時間與驗證者", () => {
     render(<ChangeDetailPage {...(drawerProps({ ...base, verifyStatus: "inVerify" }) as never)} />);
     const row = qualityStamp("[data-verify-row]");
-    expect(within(row).getByText(/驗證中/)).toBeTruthy();
+    expect(within(row).getByText(/验证中/)).toBeTruthy();
     expect(row.textContent).not.toContain("2026-");
   });
 
@@ -223,14 +223,14 @@ describe("已封存側驗證結局標示", () => {
     );
     const card = (name: string) =>
       document.querySelector(`[data-archived="${name}"]`) as HTMLElement;
-    expect(within(card("2026-08-05-passed")).getByLabelText("已驗證")).toBeTruthy();
+    expect(within(card("2026-08-05-passed")).getByLabelText("已验证")).toBeTruthy();
     const both = card("2026-08-06-carried");
-    expect(within(both).getByLabelText("曾驗證未通過")).toBeTruthy();
-    expect(within(both).getByLabelText("已審查")).toBeTruthy();
-    for (const label of ["已驗證", "曾驗證未通過"]) {
+    expect(within(both).getByLabelText("曾验证未通过")).toBeTruthy();
+    expect(within(both).getByLabelText("已审查")).toBeTruthy();
+    for (const label of ["已验证", "曾验证未通过"]) {
       expect(within(card("2026-08-04-plain")).queryByLabelText(label)).toBeNull();
     }
-    expect(screen.getByLabelText("曾驗證未通過").className).toContain("text-destructive");
+    expect(screen.getByLabelText("曾验证未通过").className).toContain("text-destructive");
   });
 
   it("已封存詳情頁顯示「曾驗證未通過」標示", () => {
@@ -245,7 +245,7 @@ describe("已封存側驗證結局標示", () => {
     );
     const outcome = document.querySelector("[data-verify-outcome]") as HTMLElement;
     expect(outcome).toBeTruthy();
-    expect(outcome.textContent).toContain("曾驗證未通過");
+    expect(outcome.textContent).toContain("曾验证未通过");
     expect(outcome.className).toContain("text-destructive");
   });
 });
@@ -267,10 +267,10 @@ describe("封存入口三選項擴及驗證工單（ReviewArchiveDialog station=
     // spec Scenario「封存驗證中的 change」：未選擇前不執行封存。
     const p = dialogProps();
     render(<ReviewArchiveDialog {...p} />);
-    expect(screen.getByText("前往完成驗證蓋章")).toBeTruthy();
-    expect(screen.getByText("放棄驗證")).toBeTruthy();
-    expect(screen.getByText("照樣帶走")).toBeTruthy();
-    expect(screen.getByText(/曾驗證未通過/)).toBeTruthy();
+    expect(screen.getByText("前往完成验证盖章")).toBeTruthy();
+    expect(screen.getByText("放弃验证")).toBeTruthy();
+    expect(screen.getByText("照常带走")).toBeTruthy();
+    expect(screen.getByText(/曾验证未通过/)).toBeTruthy();
     expect(p.onGoStamp).not.toHaveBeenCalled();
     expect(p.onDiscardReview).not.toHaveBeenCalled();
     expect(p.onCarryReview).not.toHaveBeenCalled();
@@ -279,11 +279,11 @@ describe("封存入口三選項擴及驗證工單（ReviewArchiveDialog station=
   it("各選項觸發對應處置", () => {
     const p = dialogProps();
     render(<ReviewArchiveDialog {...p} />);
-    fireEvent.click(screen.getByText("前往完成驗證蓋章"));
+    fireEvent.click(screen.getByText("前往完成验证盖章"));
     expect(p.onGoStamp).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText("放棄驗證"));
+    fireEvent.click(screen.getByText("放弃验证"));
     expect(p.onDiscardReview).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText("照樣帶走"));
+    fireEvent.click(screen.getByText("照常带走"));
     expect(p.onCarryReview).toHaveBeenCalledTimes(1);
   });
 
@@ -298,7 +298,7 @@ describe("封存入口三選項擴及驗證工單（ReviewArchiveDialog station=
         onCarryReview={vi.fn()}
       />,
     );
-    expect(screen.getByText("前往完成蓋章")).toBeTruthy();
-    expect(screen.getByText("放棄審查")).toBeTruthy();
+    expect(screen.getByText("前往完成盖章")).toBeTruthy();
+    expect(screen.getByText("放弃审查")).toBeTruthy();
   });
 });

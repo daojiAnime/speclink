@@ -52,14 +52,14 @@ function makeProps(over: Record<string, unknown> = {}) {
   };
 }
 
-/** 規格文件裡需求段的標題（delta 檢視的需求段標題為 h3）。 */
+/** 规范文件裡需求段的標題（delta 檢視的需求段標題為 h3）。 */
 const requirementTitles = (root: HTMLElement) =>
   Array.from(root.querySelectorAll("[data-requirement] h3")).map((h) => h.textContent);
 
-/** 展開標題列右端的「⋯」選單（封存／刪除兩項）。 */
+/** 展開標題列右端的「⋯」選單（归档／删除兩項）。 */
 async function openMoreMenu() {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  await user.click(screen.getByRole("button", { name: "更多動作" }));
+  await user.click(screen.getByRole("button", { name: "更多操作" }));
   await screen.findByRole("menu");
   return user;
 }
@@ -79,8 +79,8 @@ describe("規格分頁 delta 區段色標", () => {
       ),
     });
     const result = render(<ChangeDetailPage {...(props as never)} />);
-    await waitFor(() => screen.getByRole("tab", { name: /規格/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /规范/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
     return result;
   }
 
@@ -103,7 +103,7 @@ describe("規格分頁 delta 區段色標", () => {
     const removed = baseElement.querySelector('[data-delta-section="removed"]') as HTMLElement;
     const renamed = baseElement.querySelector('[data-delta-section="renamed"]') as HTMLElement;
     expect(within(removed).getByText("移除")).toBeTruthy();
-    expect(within(renamed).getByText("更名")).toBeTruthy();
+    expect(within(renamed).getByText("重命名")).toBeTruthy();
     expect(removed.className).toContain(DELTA_COLORS.removed);
     expect(renamed.className).toContain(DELTA_COLORS.renamed);
     expect(screen.queryByText(/REMOVED Requirements/)).toBeNull();
@@ -119,7 +119,7 @@ describe("規格分頁 delta 區段色標", () => {
   });
 
   it("無 delta 標記的規格整篇照常渲染（無色標標頭）", async () => {
-    const { baseElement } = await openSpecsTab("# 正式規格\n\n### Requirement: plain\n本文。\n");
+    const { baseElement } = await openSpecsTab("# 正式规范\n\n### Requirement: plain\n本文。\n");
     await waitFor(() => expect(screen.getByText(/Requirement: plain/)).toBeTruthy());
     expect(baseElement.querySelector("[data-delta-section]")).toBeNull();
   });
@@ -137,8 +137,8 @@ describe("提案／設計分頁章節標籤", () => {
     await waitFor(() => expect(screen.getByText("動機內文。")).toBeTruthy());
     // 章節標籤同時是本頁目錄的錨點：斷言限定在閱讀卡內文。
     const body = within(document.querySelector("[data-doc-body]") as HTMLElement);
-    expect(body.getByText("為什麼")).toBeTruthy();
-    expect(body.getByText("變更內容")).toBeTruthy();
+    expect(body.getByText("为什么")).toBeTruthy();
+    expect(body.getByText("变更内容")).toBeTruthy();
     expect(screen.queryByText("Why")).toBeNull();
     expect(screen.queryByText("What Changes")).toBeNull();
   });
@@ -153,7 +153,7 @@ describe("提案分頁載入中／不存在分流", () => {
       loadCapabilities: vi.fn(async () => []),
     });
     render(<ChangeDetailPage {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("（此 change 尚無提案內容）")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("（此变更暂无提案内容）")).toBeTruthy());
     expect(screen.queryByText("載入中…")).toBeNull();
   });
 
@@ -167,7 +167,7 @@ describe("提案分頁載入中／不存在分流", () => {
     });
     render(<ChangeDetailPage {...(props as never)} />);
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeTruthy());
-    expect(screen.queryByText("（此 change 尚無提案內容）")).toBeNull();
+    expect(screen.queryByText("（此变更暂无提案内容）")).toBeNull();
   });
 });
 
@@ -183,9 +183,9 @@ describe("ChangeDetailPage", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<ChangeDetailPage {...(makeProps() as never)} />);
-    fireEvent.click(screen.getByRole("button", { name: "複製名稱" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制名称" }));
     expect(writeText).toHaveBeenCalledWith("desktop-shell-and-browser");
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("已複製"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("已复制"));
   });
 
   it("shows spec delta counts on the specs tab", async () => {
@@ -197,8 +197,8 @@ describe("ChangeDetailPage", () => {
     const props = makeProps({ onMoveTask: vi.fn().mockResolvedValue(undefined) });
     const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
     // TaskList 掛在任務分頁下——先切分頁（Radix TabsTrigger 以 mousedown 觸發）。
-    await waitFor(() => screen.getByRole("tab", { name: /任務/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /任务/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(taskListProps.length).toBeGreaterThan(0));
     const latest = taskListProps[taskListProps.length - 1] as {
       onReorder?: (from: number, to: number, before?: boolean) => Promise<void> | void;
@@ -238,7 +238,7 @@ describe("ChangeDetailPage", () => {
     const props = makeProps();
     const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
     await waitFor(() => expect(screen.getByText("MomoChen")).toBeTruthy());
-    expect(screen.queryByText(/開工/)).toBeNull();
+    expect(screen.queryByText(/开工/)).toBeNull();
     const docCalls = () => (props.loadDocument as Mock).mock.calls.length;
     const metaCalls = () => (props.loadMeta as Mock).mock.calls.length;
     const d0 = docCalls();
@@ -254,7 +254,7 @@ describe("ChangeDetailPage", () => {
     rerender(<ChangeDetailPage {...(props as never)} refreshGen={1} />);
     await waitFor(() => expect(docCalls()).toBeGreaterThan(d0));
     await waitFor(() => expect(metaCalls()).toBeGreaterThan(m0));
-    await waitFor(() => expect(screen.getByText(/開工 2026-07-07/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/开工 2026-07-07/)).toBeTruthy());
   });
 
   it("defers the refreshGen reload while a task interaction is in flight, catches up after", async () => {
@@ -264,8 +264,8 @@ describe("ChangeDetailPage", () => {
     });
     const props = makeProps({ onToggleTask: vi.fn(() => gate) });
     const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
-    await waitFor(() => screen.getByRole("tab", { name: /任務/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /任务/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(taskListProps.length).toBeGreaterThan(0));
     const latest = taskListProps[taskListProps.length - 1] as {
       onToggle?: (ordinal: number, done: boolean) => void;
@@ -286,8 +286,8 @@ describe("ChangeDetailPage", () => {
     // spec：讓路涵蓋「拖曳排序進行中」（按住～放開），不只放開後的寫回等待。
     const props = makeProps();
     const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
-    await waitFor(() => screen.getByRole("tab", { name: /任務/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /任务/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(taskListProps.length).toBeGreaterThan(0));
     const latest = taskListProps[taskListProps.length - 1] as {
       onDragActiveChange?: (active: boolean) => void;
@@ -327,8 +327,8 @@ describe("ChangeDetailPage", () => {
   it("toggle completion updates tasks and meta together via the refreshGen path only", async () => {
     const props = makeProps({ onToggleTask: vi.fn().mockResolvedValue(undefined) });
     const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
-    await waitFor(() => screen.getByRole("tab", { name: /任務/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /任务/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(taskListProps.length).toBeGreaterThan(0));
     const latest = taskListProps[taskListProps.length - 1] as {
       onToggle?: (ordinal: number, done: boolean) => void;
@@ -364,8 +364,8 @@ describe("ChangeDetailPage", () => {
         onToggle?: (o: number, d: boolean) => void;
       };
     const openTasksTab = async () => {
-      await waitFor(() => screen.getByRole("tab", { name: /任務/ }));
-      fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+      await waitFor(() => screen.getByRole("tab", { name: /任务/ }));
+      fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
       await waitFor(() => expect(latestTL().markdown).toContain("- [ ] 1.1 a"));
     };
 
@@ -418,7 +418,7 @@ describe("ChangeDetailPage", () => {
       render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
       await openTasksTab();
       act(() => latestTL().onToggle!(1, true));
-      await waitFor(() => expect(screen.getByText(/寫回失敗/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/写回失败/)).toBeTruthy());
       expect(screen.getByText(/disk full/)).toBeTruthy();
       expect(latestTL().markdown).toContain("- [ ] 1.1 a"); // 回滾至磁碟現況
     });
@@ -455,14 +455,14 @@ describe("ChangeDetailPage", () => {
       })),
     });
     render(<ChangeDetailPage {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText(/開工 2026-07-06/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/开工 2026-07-06/)).toBeTruthy());
     expect(screen.queryByText(/w@example\.com/)).toBeNull();
   });
 
   it("hides the started row when the change has not been started", async () => {
     render(<ChangeDetailPage {...(makeProps() as never)} />);
     await waitFor(() => expect(screen.getByText("MomoChen")).toBeTruthy());
-    expect(screen.queryByText(/開工/)).toBeNull();
+    expect(screen.queryByText(/开工/)).toBeNull();
   });
 
   it("fires onDelete when the delete item of the ⋯ menu is chosen", async () => {
@@ -474,7 +474,7 @@ describe("ChangeDetailPage", () => {
     // 先等初始 async 載入落地（loadMeta 的 MomoChen 為完成標記），避免 act 警告。
     await screen.findByText("MomoChen");
     const user = await openMoreMenu();
-    await user.click(screen.getByRole("menuitem", { name: /刪除/ }));
+    await user.click(screen.getByRole("menuitem", { name: /删除/ }));
     expect(props.onDelete).toHaveBeenCalledWith("desktop-shell-and-browser");
   });
 
@@ -484,7 +484,7 @@ describe("ChangeDetailPage", () => {
     await screen.findByText("MomoChen");
     fireEvent.click(screen.getByRole("button", { name: /分析/ }));
     expect(props.onRunVerb).toHaveBeenCalledWith("analyze", "desktop-shell-and-browser");
-    fireEvent.click(screen.getByRole("button", { name: /封存/ }));
+    fireEvent.click(screen.getByRole("button", { name: /归档/ }));
     expect(props.onRunVerb).toHaveBeenCalledWith("archive", "desktop-shell-and-browser");
   });
 
@@ -494,7 +494,7 @@ describe("ChangeDetailPage", () => {
     const props = makeProps({
       unavailable: {
         analyze: "此 server 尚未提供 validate/analyze——功能已停用",
-        delete: "此 server 尚未提供刪除變更——功能已停用",
+        delete: "此 server 尚未提供删除變更——功能已停用",
       },
     });
     render(<ChangeDetailPage {...(props as never)} />);
@@ -507,19 +507,19 @@ describe("ChangeDetailPage", () => {
     await waitFor(() => expect(analyzeTrigger.getAttribute("data-state")).toContain("open"));
     expect(document.querySelector("[data-radix-popper-content-wrapper]")?.textContent).toContain("validate/analyze");
     // archive 是直達端點——已就緒時標題列主要鈕照常可點。
-    fireEvent.click(screen.getByRole("button", { name: /封存/ }));
+    fireEvent.click(screen.getByRole("button", { name: /归档/ }));
     expect(props.onRunVerb).toHaveBeenCalledWith("archive", "desktop-shell-and-browser");
     await openMoreMenu();
-    const del = screen.getByRole("menuitem", { name: /刪除/ });
+    const del = screen.getByRole("menuitem", { name: /删除/ });
     expect(del.getAttribute("aria-disabled")).toBe("true");
-    expect(menuReason(del)).toContain("刪除變更");
+    expect(menuReason(del)).toContain("删除變更");
   });
 
   it("未認領的 change 呈現認領操作，點擊回呼帶 change 名（remote-claim-ownership D4）", async () => {
     const props = makeProps({ onClaim: vi.fn() });
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByText("MomoChen");
-    fireEvent.click(screen.getByRole("button", { name: /認領/ }));
+    fireEvent.click(screen.getByRole("button", { name: /认领/ }));
     expect(props.onClaim).toHaveBeenCalledWith("desktop-shell-and-browser");
   });
 
@@ -531,23 +531,23 @@ describe("ChangeDetailPage", () => {
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByText("MomoChen");
     expect(screen.getByText(/Alice/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /認領/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /认领/ })).toBeNull();
   });
 
   it("onClaim 缺席時不渲染認領操作（本地分頁無認領面）", async () => {
     render(<ChangeDetailPage {...(makeProps() as never)} />);
     await screen.findByText("MomoChen");
-    expect(screen.queryByRole("button", { name: /認領/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /认领/ })).toBeNull();
   });
 
   it("claim unavailable 停用認領鈕並附繁中說明（reader）", async () => {
     const props = makeProps({
       onClaim: vi.fn(),
-      unavailable: { claim: "此帳號為唯讀成員，無法認領變更" },
+      unavailable: { claim: "此帳號為唯讀成員，無法认领變更" },
     });
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByText("MomoChen");
-    const claim = screen.getByRole("button", { name: /認領/ }) as HTMLButtonElement;
+    const claim = screen.getByRole("button", { name: /认领/ }) as HTMLButtonElement;
     expect(claim.disabled).toBe(true);
     expect(claim.title).toContain("唯讀成員");
     fireEvent.click(claim);
@@ -559,7 +559,7 @@ describe("ChangeDetailPage", () => {
     const props = makeProps({ onToggleTask: vi.fn(), onSetAllTasks: vi.fn() });
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByText("MomoChen");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(taskListProps.length).toBeGreaterThan(0));
     const latest = taskListProps.at(-1)!;
     expect(latest.onReorder).toBeUndefined();
@@ -590,23 +590,23 @@ describe("詳情頁封存/刪除的階段守門", () => {
     ] as const) {
       const r = render(<ChangeDetailPage {...(makeProps({ change: c }) as never)} />);
       await screen.findByText("MomoChen");
-      expect(screen.queryByRole("button", { name: /^封存$/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^归档$/ })).toBeNull();
       await openMoreMenu();
-      const item = screen.getByRole("menuitem", { name: /封存/ });
+      const item = screen.getByRole("menuitem", { name: /归档/ });
       expect(item.getAttribute("aria-disabled")).toBe("true");
       expect(menuReason(item)).toContain(progress);
-      expect(menuReason(item)).toContain("完成後才能封存");
+      expect(menuReason(item)).toContain("全部完成后才能归档");
       r.unmount();
     }
     const p3 = makeProps({ change: ready });
     render(<ChangeDetailPage {...(p3 as never)} />);
     await screen.findByText("MomoChen");
-    const primary = screen.getByRole("button", { name: /^封存$/ }) as HTMLButtonElement;
+    const primary = screen.getByRole("button", { name: /^归档$/ }) as HTMLButtonElement;
     expect(primary.disabled).toBe(false);
     fireEvent.click(primary);
     expect(p3.onRunVerb).toHaveBeenCalledWith("archive", "ready-c");
     const user = await openMoreMenu();
-    const item = screen.getByRole("menuitem", { name: /封存/ });
+    const item = screen.getByRole("menuitem", { name: /归档/ });
     expect(item.getAttribute("aria-disabled")).toBeNull();
     expect(menuReason(item)).toBe("");
     await user.click(item);
@@ -618,9 +618,9 @@ describe("詳情頁封存/刪除的階段守門", () => {
       const r = render(<ChangeDetailPage {...(makeProps({ change: c }) as never)} />);
       await screen.findByText("MomoChen");
       await openMoreMenu();
-      const del = screen.getByRole("menuitem", { name: /刪除/ });
+      const del = screen.getByRole("menuitem", { name: /删除/ });
       expect(del.getAttribute("aria-disabled")).toBe("true");
-      expect(menuReason(del)).toContain("開工痕跡");
+      expect(menuReason(del)).toContain("开工痕迹");
       expect(menuReason(del)).toContain("退回提案中");
       r.unmount();
     }
@@ -630,7 +630,7 @@ describe("詳情頁封存/刪除的階段守門", () => {
     const user = await openMoreMenu();
     const items = screen.getAllByRole("menuitem");
     const del = items.at(-1)!;
-    expect(del.textContent).toContain("刪除");
+    expect(del.textContent).toContain("删除");
     expect(del.className).toContain("text-destructive");
     expect(screen.getByRole("menu").querySelector('[role="separator"]')).toBeTruthy();
     await user.click(del);
@@ -641,21 +641,21 @@ describe("詳情頁封存/刪除的階段守門", () => {
     const p = makeProps({
       change: inProgress,
       unavailable: {
-        archive: "此 server 尚未提供封存——功能已停用",
-        delete: "此 server 尚未提供刪除變更——功能已停用",
+        archive: "此 server 尚未提供归档——功能已停用",
+        delete: "此 server 尚未提供删除變更——功能已停用",
       },
     });
     render(<ChangeDetailPage {...(p as never)} />);
     await screen.findByText("MomoChen");
     await openMoreMenu();
-    const arch = screen.getByRole("menuitem", { name: /封存/ });
+    const arch = screen.getByRole("menuitem", { name: /归档/ });
     expect(arch.getAttribute("aria-disabled")).toBe("true");
     expect(menuReason(arch)).toContain("server");
     expect(menuReason(arch)).not.toContain("5/19");
-    const del = screen.getByRole("menuitem", { name: /刪除/ });
+    const del = screen.getByRole("menuitem", { name: /删除/ });
     expect(del.getAttribute("aria-disabled")).toBe("true");
     expect(menuReason(del)).toContain("server");
-    expect(menuReason(del)).not.toContain("開工痕跡");
+    expect(menuReason(del)).not.toContain("开工痕迹");
   });
 });
 
@@ -676,13 +676,13 @@ describe("詳情頁內分析結果呈現", () => {
   it("動作區不提供獨立驗證鈕：分析＋依階段鈕＋「⋯」（封存／刪除）", async () => {
     render(<ChangeDetailPage {...(makeProps() as never)} />);
     await screen.findByText("MomoChen");
-    expect(screen.queryByRole("button", { name: "驗證" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "验证" })).toBeNull();
     expect(screen.getByRole("button", { name: /分析/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^封存$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^归档$/ })).toBeTruthy();
     await openMoreMenu();
     expect(screen.getAllByRole("menuitem").map((el) => el.querySelector("[data-menu-label]")?.textContent)).toEqual([
-      "封存",
-      "刪除",
+      "归档",
+      "删除",
     ]);
   });
 
@@ -718,7 +718,7 @@ describe("詳情頁內分析結果呈現", () => {
     await screen.findByText("MomoChen");
     const r = region();
     expect(r).toBeTruthy();
-    expect(within(r!).getByText("結構驗證通過")).toBeTruthy();
+    expect(within(r!).getByText("结构验证通过")).toBeTruthy();
     expect(within(r!).getByText("模糊度")).toBeTruthy();
     expect(within(r!).getByText(/缺具體範例的情境/)).toBeTruthy();
   });
@@ -734,7 +734,7 @@ describe("詳情頁內分析結果呈現", () => {
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByText("MomoChen");
     const r = region();
-    expect(within(r!).getByText(/結構驗證 2 個錯誤/)).toBeTruthy();
+    expect(within(r!).getByText(/结构验证 2 个错误/)).toBeTruthy();
     expect(within(r!).getByText(/tasks\.md: missing/)).toBeTruthy();
     expect(within(r!).getByText(/second error/)).toBeTruthy();
   });
@@ -798,7 +798,7 @@ describe("詳情頁內分析結果呈現", () => {
     });
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByText("MomoChen");
-    fireEvent.click(screen.getByRole("button", { name: "關閉分析結果" }));
+    fireEvent.click(screen.getByRole("button", { name: "关闭分析结果" }));
     expect(props.onClearVerb).toHaveBeenCalledTimes(1);
   });
 });
@@ -823,7 +823,7 @@ describe("變更詳情頁閱讀欄置中", () => {
     // 包住分頁全部內容：提案分頁內文在欄內。
     expect(within(col).getByText(/doc for proposal.md/)).toBeTruthy();
     // 任務分頁：任務清單同欄（TaskList stub 在欄內）。
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     expect(within(col).getByTestId("tasklist-stub")).toBeTruthy();
   });
 });
@@ -833,7 +833,7 @@ describe("變更詳情頁閱讀欄置中", () => {
 // 抽屜面板關閉水平捲動。
 describe("變更抽屜來源討論標記（slug 直出）", () => {
   const LONG_TOPIC =
-    "目前前端專案的設計，是完全純文字的web服務，我希望可以設計一下，因為有好幾個端點都要自己打URL才能夠進去，完全不符合人性，所以請你幫我重新設計一下";
+    "目前前端项目的设计，是完全纯文本的web服務，我希望可以设计一下，因為有好幾個端點都要自己打URL才能夠進去，完全不符合人性，所以請你幫我重新设计一下";
 
   it("標記面為 slug 而非 topic：等寬字型、寬度上限、截斷", async () => {
     const props = makeProps({
@@ -907,17 +907,17 @@ describe("變更抽屜來源討論標記（slug 直出）", () => {
 // topic 副行）可跳討論；同源籤比照；單筆無 +N。
 describe("來源討論多值呈現（+N 浮層）", () => {
   const FOUR = [
-    { slug: "code-review-stage", topic: "審查站落地" },
+    { slug: "code-review-stage", topic: "审查站落地" },
     { slug: "tray-station-badges", topic: "系統匣站章" },
-    { slug: "code-review-convergence-boundary", topic: "審查收斂邊界" },
-    { slug: "apply-provenance-scope", topic: "apply 溯源範圍" },
+    { slug: "code-review-convergence-boundary", topic: "审查收斂邊界" },
+    { slug: "apply-provenance-scope", topic: "apply 溯源范围" },
   ];
 
   it("四筆來源討論：僅出身籤直出，+3 籤呈現溢出數，其餘 slug 不直出", async () => {
     const props = makeProps({ sourceDiscussions: FOUR, onOpenDiscussion: vi.fn() });
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByRole("button", { name: /code-review-stage/ });
-    const overflow = screen.getByRole("button", { name: /其餘 3 份/ });
+    const overflow = screen.getByRole("button", { name: /其余 3 份/ });
     expect(overflow.getAttribute("data-source-overflow")).not.toBeNull();
     expect(overflow.textContent).toBe("+3");
     // 其餘三筆不直接渲染於標頭。
@@ -931,7 +931,7 @@ describe("來源討論多值呈現（+N 浮層）", () => {
     const props = makeProps({ sourceDiscussions: FOUR, onOpenDiscussion });
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByRole("button", { name: /code-review-stage/ });
-    await user.click(screen.getByRole("button", { name: /其餘 3 份/ }));
+    await user.click(screen.getByRole("button", { name: /其余 3 份/ }));
     const popover = await waitFor(() => {
       const el = document.querySelector("[data-source-overflow-list]") as HTMLElement | null;
       expect(el).toBeTruthy();
@@ -969,7 +969,7 @@ describe("來源討論多值呈現（+N 浮層）", () => {
     render(<ChangeDetailPage {...(props as never)} />);
     await screen.findByRole("button", { name: /sib-one/ });
     expect(screen.queryByRole("button", { name: /sib-two/ })).toBeNull();
-    await user.click(screen.getByRole("button", { name: /其餘 2 份/ }));
+    await user.click(screen.getByRole("button", { name: /其余 2 份/ }));
     const popover = await waitFor(() => {
       const el = document.querySelector("[data-source-overflow-list]") as HTMLElement | null;
       expect(el).toBeTruthy();
@@ -993,17 +993,17 @@ describe("標頭與狀態卡", () => {
     render(<ChangeDetailPage {...(makeProps() as never)} />);
     await screen.findByText("MomoChen");
     const tree = document.querySelector("[data-detail-tree]") as HTMLElement;
-    const order = [identity(), within(tree).getByRole("tablist"), within(tree).getByText("狀態"), tree.querySelector("[data-status-card]")!];
+    const order = [identity(), within(tree).getByRole("tablist"), within(tree).getByText("状态"), tree.querySelector("[data-status-card]")!];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    expect(within(tree).getByText("文件")).toBeTruthy();
+    expect(within(tree).getByText("文档")).toBeTruthy();
     expect(flat(identity())).not.toMatch(/30\/30/);
     // 階段籤：已就緒。
-    expect(within(identity()).getByText("已就緒")).toBeTruthy();
+    expect(within(identity()).getByText("已就绪")).toBeTruthy();
     // 任務進度由「狀態」列與「任務」節點徽章承載。
     expect(flat(statusRow("tasks"))).toContain("30/30");
-    expect(screen.getByRole("tab", { name: /任務/ }).textContent).toContain("30/30");
+    expect(screen.getByRole("tab", { name: /任务/ }).textContent).toContain("30/30");
   });
 
   it("狀態列三列：任務進度 16/17、品質關卡兩枚帶日期章籤、排程第 2 波等 1 項", async () => {
@@ -1022,18 +1022,18 @@ describe("標頭與狀態卡", () => {
     };
     render(<ChangeDetailPage {...(makeProps({ change: c }) as never)} />);
     await screen.findByText("MomoChen");
-    expect(within(statusRow("tasks")).getByText("任務進度")).toBeTruthy();
+    expect(within(statusRow("tasks")).getByText("任务进度")).toBeTruthy();
     expect(flat(statusRow("tasks"))).toContain("16/17");
     expect(flat(statusRow("tasks"))).not.toContain("94%");
     expect(statusRow("tasks").querySelector("[data-progress-track]")).toBeTruthy();
     const quality = flat(statusRow("quality"));
-    expect(quality).toContain("品質關卡");
-    expect(quality).toMatch(/已審查.*2026-08-04.*已驗證.*2026-08-06/);
+    expect(quality).toContain("质量关卡");
+    expect(quality).toMatch(/已审查.*2026-08-04.*已验证.*2026-08-06/);
     expect(quality).not.toContain("momochenisme@gmail.com");
     const plan = flat(statusRow("plan"));
-    expect(plan).toContain("排程");
+    expect(plan).toContain("排期");
     expect(plan).toContain("第 2 波");
-    expect(plan).toContain("等 1 項");
+    expect(plan).toContain("等 1 项");
   });
 
   it("兩站皆 none：全頁無章籤、品質關卡列顯示「尚未經過品質關卡」；可以開工與缺 wave 的說明詞條", async () => {
@@ -1043,17 +1043,17 @@ describe("標頭與狀態卡", () => {
     await screen.findByText("MomoChen");
     expect(document.querySelector("[data-review-row]")).toBeNull();
     expect(document.querySelector("[data-verify-row]")).toBeNull();
-    expect(flat(statusRow("quality"))).toContain("尚未經過品質關卡");
-    expect(flat(statusRow("plan"))).toContain("可以開工");
+    expect(flat(statusRow("quality"))).toContain("尚未经过质量关卡");
+    expect(flat(statusRow("plan"))).toContain("可以开工");
     r.unmount();
     // wave 缺席：沿用排程分頁的說明詞條（remote 無 plan／成環兩種）。
     const r2 = render(<ChangeDetailPage {...(makeProps() as never)} />);
     await screen.findByText("MomoChen");
-    expect(flat(statusRow("plan"))).toContain("此模式尚未提供排程資訊");
+    expect(flat(statusRow("plan"))).toContain("当前模式暂不提供排期信息");
     r2.unmount();
     render(<ChangeDetailPage {...(makeProps({ change: { ...change, dependsOn: ["add-a"] } }) as never)} />);
     await screen.findByText("MomoChen");
-    expect(flat(statusRow("plan"))).toContain("依賴成環");
+    expect(flat(statusRow("plan"))).toContain("依赖成环");
   });
 
   // spec Scenario「章籤與品質關卡列」：身分區只有階段籤；章籤只在「品質關卡」列，
@@ -1073,14 +1073,14 @@ describe("標頭與狀態卡", () => {
     await screen.findByText("MomoChen");
     const row = identity();
     const text = row.textContent ?? "";
-    expect(within(row).getByText("已就緒")).toBeTruthy();
-    expect(text).not.toContain("已審查");
-    expect(text).not.toContain("已驗證");
+    expect(within(row).getByText("已就绪")).toBeTruthy();
+    expect(text).not.toContain("已审查");
+    expect(text).not.toContain("已验证");
     expect(row.querySelector("[data-review-row]")).toBeNull();
     expect(row.querySelector("[data-verify-row]")).toBeNull();
     expect(row.className).toContain("min-w-0");
 
-    await user.hover(within(statusRow("quality")).getByText("已審查"));
+    await user.hover(within(statusRow("quality")).getByText("已审查"));
     await waitFor(() => {
       const tip = document.querySelector("[data-radix-popper-content-wrapper]");
       expect(tip?.textContent).toContain("2026-08-04");
@@ -1101,7 +1101,7 @@ describe("標頭與狀態卡", () => {
     };
     render(<ChangeDetailPage {...(makeProps({ change: stamped }) as never)} />);
     await screen.findByText("MomoChen");
-    await user.hover(within(statusRow("quality")).getByText("已驗證"));
+    await user.hover(within(statusRow("quality")).getByText("已验证"));
     await waitFor(() => {
       const tip = document.querySelector("[data-radix-popper-content-wrapper]");
       expect(tip?.textContent).toContain("2026-08-06");
@@ -1138,11 +1138,11 @@ describe("標頭與狀態卡", () => {
     };
     render(<ChangeDetailPage {...(makeProps({ change: running }) as never)} />);
     await screen.findByText("MomoChen");
-    expect(identity().textContent).not.toContain("審查中");
-    expect(identity().textContent).not.toContain("驗證中");
+    expect(identity().textContent).not.toContain("审查中");
+    expect(identity().textContent).not.toContain("验证中");
     const quality = statusRow("quality");
-    expect(quality.textContent).toContain("審查中");
-    expect(quality.textContent).toContain("驗證中");
+    expect(quality.textContent).toContain("审查中");
+    expect(quality.textContent).toContain("验证中");
     expect(quality.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     // 進行中無戳記：兩站章籤都不是提示觸發點（無 data-state），也不進 Tab 序。
     for (const mark of ["[data-review-row]", "[data-verify-row]"]) {
@@ -1155,7 +1155,7 @@ describe("標頭與狀態卡", () => {
   it("已就緒時動作區有「封存」主要鈕；進行中為「退回提案中」", async () => {
     const r = render(<ChangeDetailPage {...(makeProps({ onRevert: vi.fn() }) as never)} />);
     await screen.findByText("MomoChen");
-    const archive = within(actions()).getByRole("button", { name: /^封存$/ });
+    const archive = within(actions()).getByRole("button", { name: /^归档$/ });
     expect(archive.className).toContain("bg-primary");
     expect(within(actions()).queryByRole("button", { name: /退回提案中/ })).toBeNull();
     r.unmount();
@@ -1169,7 +1169,7 @@ describe("標頭與狀態卡", () => {
     );
     await screen.findByText("MomoChen");
     expect(within(actions()).getByRole("button", { name: /退回提案中/ })).toBeTruthy();
-    expect(within(actions()).queryByRole("button", { name: /^封存$/ })).toBeNull();
+    expect(within(actions()).queryByRole("button", { name: /^归档$/ })).toBeNull();
   });
 
   // spec Scenario「標題列的變更層動作」：無宿主插槽時原地渲染；順序為分析、主要鈕、⋯，「⋯」為 outline。
@@ -1177,13 +1177,47 @@ describe("標頭與狀態卡", () => {
     render(<ChangeDetailPage {...(makeProps() as never)} />);
     await screen.findByText("MomoChen");
     const buttons = within(actions()).getAllByRole("button");
-    expect(buttons.map((b) => b.textContent?.trim() || b.getAttribute("aria-label"))).toEqual(["分析", "封存", "更多動作"]);
-    const more = within(actions()).getByRole("button", { name: "更多動作" });
+    expect(buttons.map((b) => b.textContent?.trim() || b.getAttribute("aria-label"))).toEqual(["分析", "归档", "更多操作"]);
+    const more = within(actions()).getByRole("button", { name: "更多操作" });
     expect(more.className).toContain("border");
     expect(more.className).not.toContain("bg-muted");
     // 動作鈕不在左欄與閱讀卡內。
     expect(document.querySelector("[data-detail-tree]")!.contains(more)).toBe(false);
     expect(document.querySelector("[data-doc-header]")!.contains(more)).toBe(false);
+  });
+
+  // add-herd-detail-pages design D1：宿主自己的主要動作與不提供封存。
+  const actionNames = () =>
+    within(actions())
+      .getAllByRole("button")
+      .map((b) => b.textContent?.trim() || b.getAttribute("aria-label"));
+  const primaryAction = <button type="button">開工</button>;
+
+  it("primaryAction 排在最右邊；進行中的「退回提案中」讓出主要鈕的樣式", async () => {
+    const wip = { ...change, completedTasks: 3, startedAt: "2026-07-30" };
+    render(<ChangeDetailPage {...(makeProps({ change: wip, onRevert: vi.fn(), primaryAction }) as never)} />);
+    await screen.findByText("MomoChen");
+    expect(actionNames()).toEqual(["分析", "退回提案中", "更多操作", "開工"]);
+    expect(within(actions()).getByRole("button", { name: "退回提案中" }).className).not.toContain("bg-primary");
+  });
+
+  it("沒有給 primaryAction：「退回提案中」是主要鈕，右邊沒有別的", async () => {
+    const wip = { ...change, completedTasks: 3, startedAt: "2026-07-30" };
+    render(<ChangeDetailPage {...(makeProps({ change: wip, onRevert: vi.fn() }) as never)} />);
+    await screen.findByText("MomoChen");
+    expect(actionNames()).toEqual(["分析", "退回提案中", "更多操作"]);
+    expect(within(actions()).getByRole("button", { name: "退回提案中" }).className).toContain("bg-primary");
+  });
+
+  it("hideArchive：已就緒的主要鈕與選單都沒有封存，選單只剩刪除、沒有分隔線", async () => {
+    render(<ChangeDetailPage {...(makeProps({ hideArchive: true }) as never)} />);
+    await screen.findByText("MomoChen");
+    expect(actionNames()).toEqual(["分析", "更多操作"]);
+    await openMoreMenu();
+    expect(screen.getAllByRole("menuitem").map((item) => item.querySelector("[data-menu-label]")?.textContent)).toEqual([
+      "删除",
+    ]);
+    expect(screen.getByRole("menu").querySelector('[role="separator"]')).toBeNull();
   });
 
   it("建立者 email 不直出，僅顯名字；提示保完整識別", async () => {
@@ -1255,20 +1289,20 @@ describe("標頭與狀態卡", () => {
 
     it("帶 readyAt 時就緒段緊接在開工段之後", async () => {
       const texts = await segments({ startedAt: "2026-11-24", readyAt: "2026-11-25" });
-      const started = texts.indexOf("開工 2026-11-24");
+      const started = texts.indexOf("开工 2026-11-24");
       expect(started).toBeGreaterThan(-1);
-      expect(texts[started + 1]).toBe("就緒 2026-11-25");
+      expect(texts[started + 1]).toBe("就绪 2026-11-25");
     });
 
     it("readyAt 缺席時沒有這一段，其餘各段與沒有這條需求時相同", async () => {
       const texts = await segments({ startedAt: "2026-11-24" });
       expect(texts.some((s) => s.startsWith("就緒"))).toBe(false);
-      expect(texts[texts.length - 1]).toBe("開工 2026-11-24");
+      expect(texts[texts.length - 1]).toBe("开工 2026-11-24");
     });
 
     it("沒有開工戳記但有 readyAt 時就緒段接在建立相對時間之後", async () => {
       const texts = await segments({ readyAt: "2026-11-25" });
-      const ready = texts.indexOf("就緒 2026-11-25");
+      const ready = texts.indexOf("就绪 2026-11-25");
       expect(ready).toBeGreaterThan(0);
       expect(texts[ready - 1]).toMatch(/今天|昨天|天前/);
     });
@@ -1284,10 +1318,10 @@ describe("標頭與狀態卡", () => {
         startedBy: "MomoChen <momochenisme@gmail.com>",
       })),
       sourceDiscussions: [
-        { slug: "code-review-stage", topic: "審查站落地" },
+        { slug: "code-review-stage", topic: "审查站落地" },
         { slug: "tray-station-badges", topic: "系統匣站章" },
-        { slug: "code-review-convergence-boundary", topic: "審查收斂邊界" },
-        { slug: "apply-provenance-scope", topic: "apply 溯源範圍" },
+        { slug: "code-review-convergence-boundary", topic: "审查收斂邊界" },
+        { slug: "apply-provenance-scope", topic: "apply 溯源范围" },
       ],
       siblingChanges: ["sib-one", "sib-two"],
     });
@@ -1300,12 +1334,12 @@ describe("標頭與狀態卡", () => {
     expect(row.className).toContain("overflow-hidden");
     expect(row.className).toContain("whitespace-nowrap");
     expect(within(row).getByText("MomoChen")).toBeTruthy();
-    expect(within(row).getByText(/開工 2026-08-03/)).toBeTruthy();
+    expect(within(row).getByText(/开工 2026-08-03/)).toBeTruthy();
     // 關聯列各自一行：「來自」首籤＋「+3」、「同源」首籤＋「+1」、「規格」能力籤。
     const from = baseElement.querySelector("[data-relation-from]") as HTMLElement;
-    expect(within(from).getByText("來自")).toBeTruthy();
+    expect(within(from).getByText("来自")).toBeTruthy();
     expect(within(from).getByRole("button", { name: /code-review-stage/ })).toBeTruthy();
-    expect(within(from).getByRole("button", { name: /其餘 3 份/ }).textContent).toBe("+3");
+    expect(within(from).getByRole("button", { name: /其余 3 份/ }).textContent).toBe("+3");
     const sibling = baseElement.querySelector("[data-relation-sibling]") as HTMLElement;
     expect(within(sibling).getByText("同源")).toBeTruthy();
     expect(within(sibling).getByRole("button", { name: /sib-one/ })).toBeTruthy();
@@ -1377,11 +1411,11 @@ describe("變更抽屜文件三態", () => {
     );
     // 提案分頁（預設）
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeTruthy());
-    expect(screen.queryByText("（此 change 尚無提案內容）")).toBeNull();
+    expect(screen.queryByText("（此变更暂无提案内容）")).toBeNull();
 
     for (const [tab, emptyText] of [
-      [/設計/, "（此 change 無設計文件）"],
-      [/規格/, "（此 change 無 delta 規格）"],
+      [/设计/, "（此变更无设计文档）"],
+      [/规范/, "（此变更无增量规范）"],
     ] as const) {
       await openTab(tab);
       expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
@@ -1398,14 +1432,14 @@ describe("變更抽屜文件三態", () => {
         }) as never)}
       />,
     );
-    await screen.findByText("（此 change 尚無提案內容）");
+    await screen.findByText("（此变更暂无提案内容）");
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
 
-    await openTab(/設計/);
-    expect(screen.getByText("（此 change 無設計文件）")).toBeTruthy();
+    await openTab(/设计/);
+    expect(screen.getByText("（此变更无设计文档）")).toBeTruthy();
 
-    await openTab(/規格/);
-    expect(screen.getByText("（此 change 無 delta 規格）")).toBeTruthy();
+    await openTab(/规范/);
+    expect(screen.getByText("（此变更无增量规范）")).toBeTruthy();
   });
 
   it("載入完成且有內容 → 顯示內容，無骨架", async () => {
@@ -1424,9 +1458,9 @@ describe("規格分頁載入失敗的收斂", () => {
         {...(makeProps({ loadCapabilities: vi.fn(async () => Promise.reject("讀不到")) }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /規格/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
-    await waitFor(() => expect(screen.getByText("（此 change 無 delta 規格）")).toBeTruthy());
+    await waitFor(() => screen.getByRole("tab", { name: /规范/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
+    await waitFor(() => expect(screen.getByText("（此变更无增量规范）")).toBeTruthy());
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
@@ -1436,7 +1470,7 @@ describe("規格分頁載入失敗的收斂", () => {
         {...(makeProps({ loadDocument: vi.fn().mockRejectedValue(new Error("offline")) }) as never)}
       />,
     );
-    await waitFor(() => expect(screen.getByText("（此 change 尚無提案內容）")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("（此变更暂无提案内容）")).toBeTruthy());
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
@@ -1448,8 +1482,8 @@ describe("規格分頁載入失敗的收斂", () => {
     });
     const props = makeProps({ loadCapabilities });
     const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
-    await waitFor(() => screen.getByRole("tab", { name: /規格/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /规范/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
     await waitFor(() => expect(requirementTitles(document.body)).toContain("a"));
 
     fail = true;
@@ -1457,7 +1491,94 @@ describe("規格分頁載入失敗的收斂", () => {
     await new Promise((r) => setTimeout(r, 25));
     // 抽屜開著時一次短暫失敗不得把已載好的內容抹成「無 delta 規格」。
     expect(requirementTitles(document.body)).toContain("a");
-    expect(screen.queryByText("（此 change 無 delta 規格）")).toBeNull();
+    expect(screen.queryByText("（此变更无增量规范）")).toBeNull();
+  });
+});
+
+// add-herd-detail-pages design D1：宿主給了說法時，讀不到的那一份寫出原因，不說它不存在。
+describe("宿主說明讀取失敗的原因", () => {
+  const failureText = (reason: unknown) => `讀不到：${String(reason)}`;
+  const select = (name: RegExp) => fireEvent.mouseDown(screen.getByRole("tab", { name }));
+  const body = () => within(document.querySelector("[data-doc-body]") as HTMLElement);
+
+  it("讀不到的那一份寫出原因，其他文件照常可看", async () => {
+    const loadDocument = vi.fn(async (_c: string, artifact: string) => {
+      if (artifact === "design.md") throw "權限不足";
+      return artifact === "proposal.md" ? "## Why\n\n動機內文。\n" : null;
+    });
+    const loadCapabilities = vi.fn(() => Promise.reject("設定檔讀不懂"));
+    render(<ChangeDetailPage {...(makeProps({ loadDocument, loadCapabilities, failureText }) as never)} />);
+    await waitFor(() => expect(body().getByText("動機內文。")).toBeTruthy());
+    select(/设计/);
+    expect(await body().findByText("讀不到：權限不足")).toBeTruthy();
+    select(/规范/);
+    expect(body().getByText("讀不到：設定檔讀不懂")).toBeTruthy();
+    // 沒有失敗的那一份：真的沒有內容，照原本的說法。
+    select(/任务/);
+    expect(body().queryByText(/讀不到/)).toBeNull();
+  });
+
+  it("任務讀不到時也寫出原因；重新讀到之後換成內容", async () => {
+    const loadDocument = vi.fn(async (_c: string, artifact: string) => {
+      if (artifact === "tasks.md") throw "權限不足";
+      return null;
+    });
+    const props = makeProps({ loadDocument, failureText });
+    const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
+    await screen.findByText("MomoChen");
+    select(/任务/);
+    expect(await body().findByText("讀不到：權限不足")).toBeTruthy();
+    loadDocument.mockImplementation(async () => "## 1. 匯出\n\n- [ ] 1.1 匯出\n");
+    rerender(<ChangeDetailPage {...(props as never)} refreshGen={1} />);
+    expect(await body().findByTestId("tasklist-stub")).toBeTruthy();
+    expect(body().queryByText(/讀不到/)).toBeNull();
+  });
+
+  it("一份規格讀不到：原因寫在那一份的位置，其他規格與計數照常", async () => {
+    const loadDocument = vi.fn(async (_c: string, artifact: string) => {
+      if (artifact === "specs/billing/spec.md") throw "權限不足";
+      return artifact === "specs/auth/spec.md" ? "## ADDED Requirements\n\n### Requirement: 登入\n\n內文\n" : null;
+    });
+    const props = makeProps({ loadDocument, loadCapabilities: vi.fn(async () => ["auth", "billing"]), failureText });
+    const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
+    await screen.findByText("MomoChen");
+    select(/规范/);
+    const spec = (cap: string) => within(document.querySelector(`[data-spec-cap="${cap}"]`) as HTMLElement);
+    await waitFor(() => expect(spec("billing").getByText("讀不到：權限不足")).toBeTruthy());
+    expect(spec("auth").getByText("登入")).toBeTruthy();
+    expect(spec("auth").queryByText(/讀不到/)).toBeNull();
+
+    // 換成另一份讀不到：讀得到的更新，已經讀到的那一份留著。
+    loadDocument.mockImplementation(async (_c: string, artifact: string) => {
+      if (artifact === "specs/auth/spec.md") throw "權限不足";
+      return artifact === "specs/billing/spec.md" ? "## ADDED Requirements\n\n### Requirement: 開發票\n\n內文\n" : null;
+    });
+    rerender(<ChangeDetailPage {...(props as never)} refreshGen={1} />);
+    await waitFor(() => expect(spec("billing").getByText("開發票")).toBeTruthy());
+    expect(spec("auth").getByText("登入")).toBeTruthy();
+    expect(body().queryByText(/讀不到/)).toBeNull();
+  });
+
+  it("品質關卡的紀錄讀不到：寫出原因；讀到之後又讀不到時留著紀錄", async () => {
+    const ticket = { rounds: [{ index: 1, phase: "discovery", scope: ["src/a.rs"], findings: [] }] };
+    const loadStationTicket = vi.fn((): Promise<unknown> => Promise.reject("權限不足"));
+    const reviewing = { name: "x", status: "in-progress", totalTasks: 2, completedTasks: 1, reviewStatus: "inReview" };
+    const props = makeProps({ change: reviewing, loadStationTicket, failureText });
+    const { rerender } = render(<ChangeDetailPage {...(props as never)} refreshGen={0} />);
+    await screen.findByText("MomoChen");
+    select(/审查/);
+    expect(await body().findByText("讀不到：權限不足")).toBeTruthy();
+
+    loadStationTicket.mockResolvedValue(ticket);
+    rerender(<ChangeDetailPage {...(props as never)} refreshGen={1} />);
+    await waitFor(() => expect(document.querySelector("[data-ticket-view]")).not.toBeNull());
+    expect(body().queryByText(/讀不到/)).toBeNull();
+
+    loadStationTicket.mockRejectedValue("權限不足");
+    rerender(<ChangeDetailPage {...(props as never)} refreshGen={2} />);
+    await waitFor(() => expect(loadStationTicket).toHaveBeenCalledTimes(3));
+    await act(async () => {});
+    expect(document.querySelector("[data-ticket-view]")).not.toBeNull();
   });
 });
 
@@ -1531,21 +1652,21 @@ describe("詳情抽屜的工單分頁", () => {
         {...(makeProps({ change: x({ reviewStatus: "inReview", verifyStatus: "none" }), loadStationTicket }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /審查/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /审查/ }));
     const names = tabNames();
     expect(names).toHaveLength(6);
-    expect(names[4]).toMatch(/排程/);
-    expect(names[5]).toMatch(/審查/);
-    expect(screen.queryByRole("tab", { name: /驗證/ })).toBeNull();
+    expect(names[4]).toMatch(/排期/);
+    expect(names[5]).toMatch(/审查/);
+    expect(screen.queryByRole("tab", { name: /验证/ })).toBeNull();
     // 分頁出現即載入（不必等使用者切過去）。
     await waitFor(() => expect(loadStationTicket).toHaveBeenCalledWith("x", "review"));
 
-    await openTab(/審查/);
+    await openTab(/审查/);
     await waitFor(() =>
       expect(docHead()).toEqual({
-        title: "審查",
-        badges: "第 2 輪複驗",
-        tiles: ["輪 2", "CRITICAL（末輪） 0", "WARNING（末輪） 1", "SUGGESTION（末輪） 1"],
+        title: "审查",
+        badges: "第 2 轮复验",
+        tiles: ["轮次 2", "CRITICAL（末轮） 0", "WARNING（末轮） 1", "SUGGESTION（末轮） 1"],
       }),
     );
     // 末輪仍有 WARNING：不出「可以蓋章」提示框。
@@ -1557,7 +1678,7 @@ describe("詳情抽屜的工單分頁", () => {
     const r1 = document.querySelector('[data-ticket-round="1"]') as HTMLElement;
     expect(r1.querySelector("[data-ticket-round-toggle]")?.getAttribute("aria-expanded")).toBe("false");
     expect((r1.querySelector("[data-ticket-round-header]")?.textContent ?? "").replace(/\s+/g, " ")).toContain(
-      "第 1 輪 · 首輪 · 範圍 3 檔 · 2 條",
+      "第 1 轮 · 首轮 · 范围 3 个文件 · 2 条",
     );
   });
 
@@ -1573,9 +1694,9 @@ describe("詳情抽屜的工單分頁", () => {
         }) as never)}
       />,
     );
-    await waitFor(() => expect(screen.getByRole("tab", { name: /審查/ }).textContent).toContain("第 2 輪"));
-    expect(screen.getByRole("tab", { name: /驗證/ }).textContent).toContain("第 1 輪");
-    expect(screen.getByRole("tab", { name: /排程/ }).textContent).toContain("第 3 波");
+    await waitFor(() => expect(screen.getByRole("tab", { name: /审查/ }).textContent).toContain("第 2 轮"));
+    expect(screen.getByRole("tab", { name: /验证/ }).textContent).toContain("第 1 轮");
+    expect(screen.getByRole("tab", { name: /排期/ }).textContent).toContain("第 3 波");
   });
 
   it("兩站皆進行中 → 「審查」「驗證」依序出現、各載各站、內容互不混入", async () => {
@@ -1587,27 +1708,27 @@ describe("詳情抽屜的工單分頁", () => {
         {...(makeProps({ change: x({ reviewStatus: "inReview", verifyStatus: "inVerify" }), loadStationTicket }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /驗證/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /验证/ }));
     const names = tabNames();
     expect(names).toHaveLength(7);
-    expect(names[4]).toMatch(/排程/);
-    expect(names[5]).toMatch(/審查/);
-    expect(names[6]).toMatch(/驗證/);
+    expect(names[4]).toMatch(/排期/);
+    expect(names[5]).toMatch(/审查/);
+    expect(names[6]).toMatch(/验证/);
     await waitFor(() => expect(loadStationTicket).toHaveBeenCalledTimes(2));
     expect(loadStationTicket).toHaveBeenCalledWith("x", "review");
     expect(loadStationTicket).toHaveBeenCalledWith("x", "verify");
 
-    await openTab(/驗證/);
+    await openTab(/验证/);
     await waitFor(() =>
       expect(docHead()).toEqual({
-        title: "驗證",
-        badges: "第 1 輪首輪",
-        tiles: ["輪 1", "CRITICAL（末輪） 1", "WARNING（末輪） 0", "SUGGESTION（末輪） 0"],
+        title: "验证",
+        badges: "第 1 轮首轮",
+        tiles: ["轮次 1", "CRITICAL（末轮） 1", "WARNING（末轮） 0", "SUGGESTION（末轮） 0"],
       }),
     );
     expect(document.querySelectorAll("[data-ticket-view]")).toHaveLength(1);
-    await openTab(/審查/);
-    await waitFor(() => expect(docHead()).toMatchObject({ title: "審查", badges: "第 2 輪複驗" }));
+    await openTab(/审查/);
+    await waitFor(() => expect(docHead()).toMatchObject({ title: "审查", badges: "第 2 轮复验" }));
   });
 
   it("reviewed／none → 兩分頁缺席，載入器未被呼叫", async () => {
@@ -1617,11 +1738,11 @@ describe("詳情抽屜的工單分頁", () => {
         {...(makeProps({ change: x({ reviewStatus: "reviewed", verifyStatus: "none" }), loadStationTicket }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /排程/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /排期/ }));
     await screen.findByText(/doc for proposal.md/);
     expect(tabNames()).toHaveLength(5);
-    expect(screen.queryByRole("tab", { name: /審查/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /驗證/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /审查/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /验证/ })).toBeNull();
     expect(loadStationTicket).not.toHaveBeenCalled();
   });
 
@@ -1629,9 +1750,9 @@ describe("詳情抽屜的工單分頁", () => {
     const loadStationTicket = vi.fn(async () => REVIEW_TICKET);
     const props = makeProps({ change: x({ reviewStatus: "inReview", verifyStatus: "none" }), loadStationTicket });
     const { rerender } = render(<ChangeDetailPage {...(props as never)} />);
-    await openTab(/審查/);
-    await waitFor(() => expect(docHead()).toMatchObject({ title: "審查", badges: "第 2 輪複驗" }));
-    expect(screen.getByRole("tab", { name: /審查/ }).getAttribute("data-state")).toBe("active");
+    await openTab(/审查/);
+    await waitFor(() => expect(docHead()).toMatchObject({ title: "审查", badges: "第 2 轮复验" }));
+    expect(screen.getByRole("tab", { name: /审查/ }).getAttribute("data-state")).toBe("active");
 
     rerender(
       <ChangeDetailPage
@@ -1639,12 +1760,12 @@ describe("詳情抽屜的工單分頁", () => {
         change={x({ reviewStatus: "reviewed", verifyStatus: "none", reviewedAt: "2026-09-22", reviewedBy: "Rev <r@example.com>" })}
       />,
     );
-    await waitFor(() => expect(screen.queryByRole("tab", { name: /審查/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /审查/ })).toBeNull());
     expect(screen.getByRole("tab", { name: /提案/ }).getAttribute("data-state")).toBe("active");
     await screen.findByText(/doc for proposal.md/);
     expect(document.querySelector("[data-ticket-view]")).toBeNull();
     // 「品質關卡」列的章籤改為「已審查」。
-    expect(document.querySelector("[data-status-quality] [data-review-row]")!.textContent).toContain("已審查");
+    expect(document.querySelector("[data-status-quality] [data-review-row]")!.textContent).toContain("已审查");
   });
 
   it("refreshGen 遞增 → 工單重載（追加輪後段標題更新）", async () => {
@@ -1652,14 +1773,14 @@ describe("詳情抽屜的工單分頁", () => {
     const loadStationTicket = vi.fn(async () => current);
     const props = makeProps({ change: x({ reviewStatus: "inReview", verifyStatus: "none" }), loadStationTicket });
     const { rerender } = render(<ChangeDetailPage {...(props as never)} />);
-    await openTab(/審查/);
-    await waitFor(() => expect(docHead().badges).toMatch(/^第 1 輪/));
+    await openTab(/审查/);
+    await waitFor(() => expect(docHead().badges).toMatch(/^第 1 轮/));
     expect(loadStationTicket).toHaveBeenCalledTimes(1);
 
     current = REVIEW_TICKET;
     rerender(<ChangeDetailPage {...(props as never)} refreshGen={1} />);
     await waitFor(() => expect(loadStationTicket).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(docHead()).toMatchObject({ badges: "第 2 輪複驗", tiles: expect.arrayContaining(["輪 2"]) }));
+    await waitFor(() => expect(docHead()).toMatchObject({ badges: "第 2 轮复验", tiles: expect.arrayContaining(["轮次 2"]) }));
     // spec Scenario「工單追加輪後分頁更新」THEN：新末輪展開、舊輪收合。
     const expanded = (index: number) =>
       document
@@ -1684,13 +1805,13 @@ describe("詳情抽屜的工單分頁", () => {
 
     // 切到沒有工單的 y，x 的回應才到——必須被丟棄。
     rerender(<ChangeDetailPage {...(props as never)} change={x({ name: "y", reviewStatus: "none" })} />);
-    await waitFor(() => expect(screen.queryByRole("tab", { name: /審查/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /审查/ })).toBeNull());
     settleX(REVIEW_TICKET);
     await screen.findByText(/doc for proposal.md/);
 
     // y 進入 inReview：載入在途，分頁該是骨架，不得先閃出 x 的工單。
     rerender(<ChangeDetailPage {...(props as never)} change={x({ name: "y", reviewStatus: "inReview" })} />);
-    await openTab(/審查/);
+    await openTab(/审查/);
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeTruthy());
     expect(document.querySelector("[data-ticket-view]")).toBeNull();
   });
@@ -1702,9 +1823,9 @@ describe("詳情抽屜的工單分頁", () => {
         {...(makeProps({ change: x({ reviewStatus: "inReview" }), loadStationTicket: vi.fn(pending) }) as never)}
       />,
     );
-    await openTab(/審查/);
+    await openTab(/审查/);
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeTruthy());
-    expect(screen.queryByText("工單尚未抵達或已被刪除")).toBeNull();
+    expect(screen.queryByText("工单尚未生成或已被移除")).toBeNull();
     first.unmount();
 
     const second = render(
@@ -1715,8 +1836,8 @@ describe("詳情抽屜的工單分頁", () => {
         }) as never)}
       />,
     );
-    await openTab(/審查/);
-    await screen.findByText("工單尚未抵達或已被刪除");
+    await openTab(/审查/);
+    await screen.findByText("工单尚未生成或已被移除");
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     second.unmount();
 
@@ -1725,8 +1846,8 @@ describe("詳情抽屜的工單分頁", () => {
         {...(makeProps({ change: x({ reviewStatus: "inReview" }), loadStationTicket: vi.fn(async () => null) }) as never)}
       />,
     );
-    await openTab(/審查/);
-    await screen.findByText("工單尚未抵達或已被刪除");
+    await openTab(/审查/);
+    await screen.findByText("工单尚未生成或已被移除");
   });
 });
 
@@ -1762,18 +1883,18 @@ describe("詳情頁的文件動作槽", () => {
     expect(within(docHeader()).getByRole("button", { name: "開啟 proposal.md" })).toBeTruthy();
     expect(within(document.querySelector("[data-detail-tree]") as HTMLElement).queryByRole("button", { name: /^開啟 / })).toBeNull();
 
-    await openTab(/設計/);
+    await openTab(/设计/);
     expect(lastCall(renderDocumentActions)).toEqual({ doc: doc("design.md"), content: "# doc for design.md" });
-    await openTab(/任務/);
+    await openTab(/任务/);
     expect(lastCall(renderDocumentActions)?.doc).toEqual(doc("tasks.md"));
-    await openTab(/規格/);
+    await openTab(/规范/);
     expect(lastCall(renderDocumentActions)).toEqual({ doc: doc("specs/desktop-app/spec.md"), content: SPEC_MD });
-    await openTab(/排程/);
+    await openTab(/排期/);
     expect(lastCall(renderDocumentActions)).toBeNull();
     expect(within(docHeader()).queryByRole("button", { name: /^開啟 / })).toBeNull();
-    await openTab(/審查/);
+    await openTab(/审查/);
     expect(lastCall(renderDocumentActions)).toEqual({ doc: doc("review.md") });
-    await openTab(/驗證/);
+    await openTab(/验证/);
     expect(lastCall(renderDocumentActions)).toEqual({ doc: doc("verify.md") });
   });
 
@@ -1814,8 +1935,8 @@ describe("文件樹與閱讀卡", () => {
       return el!;
     });
     fireEvent.click(within(specs).getByRole("button", { name: "desktop-app" }));
-    expect(screen.getByRole("tab", { name: /規格/ }).getAttribute("aria-selected")).toBe("true");
-    expect(within(document.querySelector("[data-doc-header]") as HTMLElement).getByRole("heading").textContent).toBe("規格");
+    expect(screen.getByRole("tab", { name: /规范/ }).getAttribute("aria-selected")).toBe("true");
+    expect(within(document.querySelector("[data-doc-header]") as HTMLElement).getByRole("heading").textContent).toBe("规范");
     const last = renderDocumentActions.mock.calls.at(-1)![0];
     expect(last?.doc).toEqual({ change: "desktop-shell-and-browser", artifact: "specs/desktop-app/spec.md" });
   });
@@ -1836,7 +1957,7 @@ describe("文件樹與閱讀卡", () => {
       fireEvent.click(within(specs).getByRole("button", { name: "desktop-app" }));
       await waitFor(() => expect(scrolled).toEqual(["desktop-app"]));
       fireEvent.mouseDown(screen.getByRole("tab", { name: /提案/ }));
-      fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
+      fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
       expect((document.querySelector("[data-detail-reading]") as HTMLElement).scrollTop).toBe(0);
       expect(scrolled).toEqual(["desktop-app"]);
       fireEvent.click(within(specs).getByRole("button", { name: "desktop-app" }));
@@ -1851,7 +1972,7 @@ describe("文件樹與閱讀卡", () => {
     await screen.findByText("MomoChen");
     const provenance = () => document.querySelector("[data-doc-header] [data-doc-provenance]")?.textContent;
     expect(provenance()).toBe("proposal.md");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /排程/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /排期/ }));
     expect(provenance()).toBe("由 speclink plan 推算");
   });
 
@@ -1878,8 +1999,8 @@ describe("文件樹與閱讀卡", () => {
     await screen.findByText("MomoChen");
     const tree = document.querySelector("[data-detail-tree]") as HTMLElement;
     tree.scrollTop = 120;
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /設計/ }));
-    expect(screen.getByRole("tab", { name: /設計/ }).getAttribute("data-state")).toBe("active");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /设计/ }));
+    expect(screen.getByRole("tab", { name: /设计/ }).getAttribute("data-state")).toBe("active");
     const body = document.querySelector("[data-doc-body]") as HTMLElement;
     expect(body.querySelector('[aria-busy="true"]')).toBeTruthy();
     expect(tree.scrollTop).toBe(120);
@@ -1892,9 +2013,9 @@ describe("文件樹與閱讀卡", () => {
     const heading = () => within(document.querySelector("[data-doc-header]") as HTMLElement).getByRole("heading");
     expect(heading().textContent).toBe("提案");
     reading.scrollTop = 240;
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /設計/ }));
-    expect(screen.getByRole("tab", { name: /設計/ }).getAttribute("data-state")).toBe("active");
-    expect(heading().textContent).toBe("設計");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /设计/ }));
+    expect(screen.getByRole("tab", { name: /设计/ }).getAttribute("data-state")).toBe("active");
+    expect(heading().textContent).toBe("设计");
     expect(reading.scrollTop).toBe(0);
   });
 });
@@ -1915,14 +2036,14 @@ describe("本頁目錄錨點", () => {
     await screen.findByText("因為。");
     const body = document.querySelector("[data-doc-body]") as HTMLElement;
     const heads = Array.from(body.querySelectorAll("[data-doc-heading]")).map((el) => el.textContent);
-    expect(heads).toEqual(["為什麼", "變更內容", "影響"]);
+    expect(heads).toEqual(["为什么", "变更内容", "影响"]);
     expect(body.querySelector("[data-doc-heading]")!.tagName).toBe("H2");
     const toc = document.querySelector("[data-detail-toc]") as HTMLElement;
     await waitFor(() =>
       expect(Array.from(toc.querySelectorAll("[data-manual-anchor]")).map((el) => el.textContent)).toEqual([
-        "為什麼",
-        "變更內容",
-        "影響",
+        "为什么",
+        "变更内容",
+        "影响",
       ]),
     );
   });
@@ -1941,12 +2062,12 @@ describe("本頁目錄錨點", () => {
     render(<ChangeDetailPage {...(props as never)} />);
     const anchors = () =>
       Array.from(document.querySelectorAll("[data-detail-toc] [data-manual-anchor]")).map((el) => el.textContent);
-    await waitFor(() => expect(anchors()).toEqual(["為什麼", "影響"]));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /設計/ }));
+    await waitFor(() => expect(anchors()).toEqual(["为什么", "影响"]));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /设计/ }));
     // 前提：設計文件在切換前已載入，切換當下內文即在畫面上（不等待）。若改成切到分頁才載入，載入完成時重掃鍵
     // 變動會強制重掃，拿掉內文監看也會綠——此斷言先紅，提醒本測試已失去守門作用。
     expect(screen.getByText("脈絡。")).toBeTruthy();
-    await waitFor(() => expect(anchors()).toEqual(["背景", "決策"]));
+    await waitFor(() => expect(anchors()).toEqual(["背景", "决策"]));
   });
 
   it("規格 delta 的色標區段標頭與排程四卡標題為錨點", async () => {
@@ -1956,10 +2077,10 @@ describe("本頁目錄錨點", () => {
       />,
     );
     await screen.findByText("MomoChen");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
     await waitFor(() => expect(document.querySelector('[data-delta-section="added"]')).toBeTruthy());
     expect(document.querySelector('[data-delta-section="added"]')!.hasAttribute("data-doc-heading")).toBe(true);
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /排程/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /排期/ }));
     const titles = Array.from(document.querySelectorAll("[data-plan-card-header] [data-doc-heading]"));
     expect(titles).toHaveLength(4);
   });
@@ -1983,11 +2104,11 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
     "",
     "## Proposed Solution",
     "",
-    ...[1, 2, 3, 4, 5, 6].map((n) => `${n}. 步驟 ${n}`),
+    ...[1, 2, 3, 4, 5, 6].map((n) => `${n}. 步骤 ${n}`),
     "",
     "## Non-Goals",
     "",
-    ...[1, 2, 3, 4, 5].map((n) => `- 非目標 ${n}`),
+    ...[1, 2, 3, 4, 5].map((n) => `- 非目标 ${n}`),
     "",
     "## Alternatives Considered",
     "",
@@ -2034,7 +2155,7 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
     "## 3. 丙",
     "",
     "- [x] 3.1 g",
-    "- [ ] [M] 3.2 手動驗收 `dev:desktop` 畫面",
+    "- [ ] [M] 3.2 手动驗收 `dev:desktop` 畫面",
     "- [ ] 3.3 h",
   ].join("\n");
   const docs: Record<string, string> = {
@@ -2052,10 +2173,10 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
   it("提案文件：籤槽為模板形狀、四格磚依序、能力段之下的改寫提示框", async () => {
     render(<ChangeDetailPage {...(props() as never)} />);
     await waitFor(() => expect(badges()).toBe("Refactor"));
-    expect(tiles()).toEqual(["解法步驟 6", "非目標 5", "能力 1", "影響的檔案 6"]);
+    expect(tiles()).toEqual(["解决步骤 6", "非目标 5", "能力 1", "影响的文件 6"]);
     await waitFor(() =>
       expect(flat(document.querySelector('[data-section="sections.capabilities"] [data-doc-callout]'))).toContain(
-        "desktop-app 有 3 條需求被改寫，其中 1 個 scenario 以 REMOVED-SCENARIO 宣告",
+        "desktop-app 有 3 条需求被重写，其中 1 个 scenario 以 REMOVED-SCENARIO 声明",
       ),
     );
   });
@@ -2069,17 +2190,17 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
       return el as HTMLElement;
     });
     fireEvent.click(chip);
-    await waitFor(() => expect(screen.getByRole("tab", { name: /規格/ }).getAttribute("data-state")).toBe("active"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /规范/ }).getAttribute("data-state")).toBe("active"));
     const target = renderDocumentActions.mock.calls.at(-1)![0];
     expect(target?.doc).toEqual({ change: change.name, artifact: "specs/desktop-app/spec.md" });
   });
 
   it("點任務的 D3 籤後設計節點作用中且 D3 決策卡展開", async () => {
     render(<ChangeDetailPage {...(props() as never)} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(taskListProps.at(-1)?.onJumpDecision).toBeTypeOf("function"));
     act(() => (taskListProps.at(-1)!.onJumpDecision as (id: string) => void)("D3"));
-    await waitFor(() => expect(screen.getByRole("tab", { name: /設計/ }).getAttribute("data-state")).toBe("active"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /设计/ }).getAttribute("data-state")).toBe("active"));
     await waitFor(() =>
       expect(document.querySelector('[data-decision="D3"] button')?.getAttribute("aria-expanded")).toBe("true"),
     );
@@ -2088,15 +2209,15 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
 
   it("任務文件：數字磚 9／7／1／3 與手動提示框列出 3.2；全部勾選後籤槽為「全部完成」", async () => {
     const first = render(<ChangeDetailPage {...(props() as never)} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任務/ }));
-    await waitFor(() => expect(tiles()).toEqual(["任務 9", "已完成 7", "手動 1", "群組 3"]));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任务/ }));
+    await waitFor(() => expect(tiles()).toEqual(["任务 9", "已完成 7", "手动 1", "分组 3"]));
     expect(badges()).toBe("7/9");
     const callout = document.querySelector("[data-doc-callout]")!;
-    expect(flat(callout)).toContain("1 個手動任務");
+    expect(flat(callout)).toContain("1 个手动任务");
     // spec「介面狀態語意色分層」：手動任務提示框取暖黃手動色（design D14）。
     expect(callout.firstElementChild!.className).toContain("bg-status-manual/10");
     const manualRow = callout.querySelector("[data-manual-task]") as HTMLElement;
-    expect(flat(manualRow)).toContain("3.2手動驗收 dev:desktop 畫面");
+    expect(flat(manualRow)).toContain("3.2手动驗收 dev:desktop 畫面");
     // 標題的行內程式碼為等寬籤（不直出反引號）。
     expect(manualRow.querySelector("code")?.textContent).toBe("dev:desktop");
     expect(flat(manualRow)).not.toContain("`");
@@ -2106,10 +2227,10 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
     first.unmount();
 
     render(<ChangeDetailPage {...(props({ loadDocument: withTasks(TASKS.replace(/- \[ \]/g, "- [x]")) }) as never)} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(badges()).toBe("全部完成"));
     // 手動任務全部勾完：「手動」數字磚仍計總數，提示框缺席。
-    expect(tiles()).toContain("手動 1");
+    expect(tiles()).toContain("手动 1");
     expect(manualCallout()).toBeNull();
   });
 
@@ -2120,7 +2241,7 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
   const manualTasks = (checked: string[]) =>
     ["4.3", "5.8", "6.9", "7.6"]
       .map((n) =>
-        [`## ${n[0]}. 群組`, "", `- [ ] ${n[0]}.1 一般`, `- [${checked.includes(n) ? "x" : " "}] [M] ${n} 手動`].join("\n"),
+        [`## ${n[0]}. 分组`, "", `- [ ] ${n[0]}.1 一般`, `- [${checked.includes(n) ? "x" : " "}] [M] ${n} 手动`].join("\n"),
       )
       .join("\n\n");
   const manualProps = (checked: string[], over: Record<string, unknown> = {}) =>
@@ -2133,13 +2254,13 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
 
   // spec Example「勾選狀態與提示框」：一列一題。
   it.each([
-    { checked: [], title: "4 個手動任務", rows: ["4.3", "5.8", "6.9", "7.6"] },
-    { checked: ["4.3"], title: "3 個手動任務", rows: ["5.8", "6.9", "7.6"] },
+    { checked: [], title: "4 个手动任务", rows: ["4.3", "5.8", "6.9", "7.6"] },
+    { checked: ["4.3"], title: "3 个手动任务", rows: ["5.8", "6.9", "7.6"] },
     { checked: ["4.3", "5.8", "6.9", "7.6"], title: null, rows: [] },
   ])("勾選狀態與提示框：已勾 $checked → $title", async ({ checked, title, rows }) => {
     render(<ChangeDetailPage {...(manualProps(checked) as never)} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任務/ }));
-    await waitFor(() => expect(tiles()).toContain("手動 4"));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任务/ }));
+    await waitFor(() => expect(tiles()).toContain("手动 4"));
     if (title) expect(flat(manualCallout())).toContain(title);
     else expect(manualCallout()).toBeNull();
     expect(manualRows()).toEqual(rows);
@@ -2147,21 +2268,21 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
 
   it("部分勾選時提示框只列未勾選的手動任務", async () => {
     render(<ChangeDetailPage {...(manualProps(["4.3"], { onToggleTask: vi.fn().mockResolvedValue(undefined) }) as never)} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任務/ }));
-    await waitFor(() => expect(tiles()).toContain("手動 4"));
-    expect(flat(manualCallout())).toContain("3 個手動任務");
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任务/ }));
+    await waitFor(() => expect(tiles()).toContain("手动 4"));
+    expect(flat(manualCallout())).toContain("3 个手动任务");
     expect(manualRows()).toEqual(["5.8", "6.9", "7.6"]);
 
     toggle(4, true);
     toggle(6, true);
     toggle(8, true);
     await waitFor(() => expect(manualCallout()).toBeNull());
-    expect(tiles()).toContain("手動 4");
+    expect(tiles()).toContain("手动 4");
 
     toggle(6, false);
     await waitFor(() => expect(manualRows()).toEqual(["6.9"]));
-    expect(flat(manualCallout())).toContain("1 個手動任務");
-    expect(tiles()).toContain("手動 4");
+    expect(flat(manualCallout())).toContain("1 个手动任务");
+    expect(tiles()).toContain("手动 4");
   });
 
   it("勾選寫回失敗時提示框跟著回滾", async () => {
@@ -2170,26 +2291,26 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
         {...(manualProps(["4.3"], { onToggleTask: vi.fn().mockRejectedValue(new Error("disk full")) }) as never)}
       />,
     );
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任務/ }));
-    await waitFor(() => expect(tiles()).toContain("手動 4"));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任务/ }));
+    await waitFor(() => expect(tiles()).toContain("手动 4"));
     toggle(4, true);
     // 樂觀勾選先生效（寫回的拒絕要到下一個 microtask 才回滾）。
     expect(manualRows()).toEqual(["6.9", "7.6"]);
-    await waitFor(() => expect(screen.getByText(/寫回失敗/)).toBeTruthy());
-    expect(flat(manualCallout())).toContain("3 個手動任務");
+    await waitFor(() => expect(screen.getByText(/写回失败/)).toBeTruthy());
+    expect(flat(manualCallout())).toContain("3 个手动任务");
     expect(manualRows()).toEqual(["5.8", "6.9", "7.6"]);
   });
 
   it("「全部已完成」「重置任務」與外部變更：世代重載後提示框跟著 tasks.md", async () => {
     const { rerender } = render(<ChangeDetailPage {...(manualProps(["4.3"]) as never)} refreshGen={0} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(manualRows()).toEqual(["5.8", "6.9", "7.6"]));
     // 三者都由宿主 refresh 遞增世代、重讀 tasks.md 收斂。
     rerender(<ChangeDetailPage {...(manualProps(["4.3", "5.8", "6.9", "7.6"]) as never)} refreshGen={1} />);
     await waitFor(() => expect(manualCallout()).toBeNull());
     rerender(<ChangeDetailPage {...(manualProps([]) as never)} refreshGen={2} />);
     await waitFor(() => expect(manualRows()).toEqual(["4.3", "5.8", "6.9", "7.6"]));
-    expect(tiles()).toContain("手動 4");
+    expect(tiles()).toContain("手动 4");
   });
 
   it("規格文件：籤槽為各操作計數、數字磚 2／5／2／「1 ／ 0」", async () => {
@@ -2211,8 +2332,8 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
         }) as never)}
       />,
     );
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /規格/ }));
-    await waitFor(() => expect(tiles()).toEqual(["觸及的能力 2", "修改的需求 5", "移除的 scenario 2", "新增／更名 1 ／ 0"]));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /规范/ }));
+    await waitFor(() => expect(tiles()).toEqual(["涉及的能力 2", "修改的需求 5", "移除的 scenario 2", "新增／重命名 1 ／ 0"]));
     expect(Array.from(document.querySelectorAll("[data-doc-badges] [data-delta-count]")).map((b) => flat(b))).toEqual([
       "修改 5",
       "新增 1",
@@ -2229,11 +2350,11 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
       "",
       "**Non-Goals:**",
       "",
-      ...["一", "二", "三"].map((n) => `- 非目標${n}`),
+      ...["一", "二", "三"].map((n) => `- 非目标${n}`),
       "",
       "## Decisions",
       "",
-      ...["面板底與卡片層", "二", "三", "四", "五", "六"].flatMap((title, i) => [`### D${i + 1} ${title}`, "", "- 點", ""]),
+      ...["面板底與卡片層", "二", "三", "四", "五", "六"].flatMap((title, i) => [`### D${i + 1} ${title}`, "", "- 点", ""]),
       "## Risks / Trade-offs",
       "",
       ...["一", "二", "三", "四"].map((n) => `- [風險${n}] → 對策`),
@@ -2244,8 +2365,8 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
     ].join("\n");
     const loadDocument = vi.fn(async (_c: string, artifact: string) => (artifact === "design.md" ? design : (docs[artifact] ?? null)));
     render(<ChangeDetailPage {...(props({ loadDocument }) as never)} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /設計/ }));
-    await waitFor(() => expect(tiles()).toEqual(["決策 6", "目標／非目標 5 ／ 3", "風險與取捨 4", "開放問題 0"]));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /设计/ }));
+    await waitFor(() => expect(tiles()).toEqual(["决策 6", "目标／非目标 5 ／ 3", "风险与权衡 4", "开放问题 0"]));
     expect(document.querySelectorAll("[data-risk]")).toHaveLength(4);
   });
 
@@ -2260,17 +2381,17 @@ describe("變更文件的籤、數字磚、提示框與跳轉", () => {
     );
     const loadCapabilities = vi.fn().mockResolvedValue(["desktop-app", "doc-views"]);
     render(<ChangeDetailPage {...(props({ loadDocument, loadCapabilities, onOpenSpec: vi.fn() }) as never)} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /規格/ }));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /规范/ }));
     await waitFor(() => expect(document.querySelector('[data-spec-cap="doc-views"]')).toBeTruthy());
-    expect(document.querySelector('[data-spec-cap="doc-views"]')!.textContent).not.toContain("看正式規格");
-    expect(within(document.querySelector('[data-spec-cap="desktop-app"]') as HTMLElement).getByRole("button", { name: "看正式規格" })).toBeTruthy();
+    expect(document.querySelector('[data-spec-cap="doc-views"]')!.textContent).not.toContain("查看正式规范");
+    expect(within(document.querySelector('[data-spec-cap="desktop-app"]') as HTMLElement).getByRole("button", { name: "查看正式规范" })).toBeTruthy();
   });
 
   it("規格文件能力頭的「看正式規格」交宿主開規格詳情頁", async () => {
     const onOpenSpec = vi.fn();
     render(<ChangeDetailPage {...(props({ onOpenSpec }) as never)} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /規格/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "看正式規格" }));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /规范/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看正式规范" }));
     expect(onOpenSpec).toHaveBeenCalledWith("desktop-app");
   });
 });

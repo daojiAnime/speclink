@@ -28,16 +28,24 @@ updated: 2026-08-04
 ---
 ### Requirement: worktree 環境的技能敘述
 
-內嵌 speclink-archive 技能（事實來源 crates/engine/speclink-core/assets/skills/archive.md，經 init 與 update 渲染至工具技能目錄）SHALL 敘明：封存於主 checkout 執行；於 linked worktree（speclink/ 分支）內執行封存會被引擎拒絕，應先以 worktree-merge 技能收尾合回主分支再封存。
+內嵌 speclink-archive 技能（事實來源 crates/engine/speclink-core/assets/skills/archive.md，經 init 與 update 渲染至工具技能目錄）在規格位於 checkout 的渲染裡 SHALL 敘明：封存於主 checkout 執行；於 linked worktree（speclink/ 分支）內執行封存會被引擎拒絕，應先以 worktree-merge 技能收尾合回主分支再封存。規格不位於 checkout 的渲染（連到遠端的專案、內嵌宿主）SHALL NOT 含這一段：那裡沒有本機的規格資料夾，worktree 的守門不適用。
+
+批次封存的段落（一次給多個名稱、`speclink archive --all`）SHALL 同樣只出現在規格位於 checkout 的渲染；規格不位於 checkout 的渲染 SHALL NOT 含 `speclink archive --all`，因為批次封存在那兩種形態不支援。兩段 SHALL 用原稿既有的條件區塊控制，SHALL NOT 新增渲染選項。這是刻意的變更：變更前兩段出現在每一種渲染；變更後規格位於 checkout 的渲染在這兩段上逐位元不變，規格不位於 checkout 的渲染少了這兩段。
 
 #### Scenario: 技能檔含主 checkout 限定敘述
 
-- **WHEN** 檢視渲染產出的 speclink-archive 技能檔全文
-- **THEN** 內文含「封存於主 checkout 執行」與「worktree 內封存會被引擎拒絕」的敘述，且指路 worktree-merge 技能
+- **WHEN** 檢視規格位於 checkout 時渲染產出的 speclink-archive 技能檔全文
+- **THEN** 內文含「封存於主 checkout 執行」與「worktree 內封存會被引擎拒絕」的敘述，且指路 worktree-merge 技能；批次封存的段落也在
+
+#### Scenario: 規格不位於 checkout 的渲染沒有這兩段
+
+- **WHEN** 以規格不位於 checkout 的設定渲染 speclink-archive 技能（例如內嵌宿主以 `specInCheckout: false` 呼叫 `skills.render('archive', …)`）
+- **THEN** 輸出不含主 checkout 與 worktree 的那一段，不含批次封存的段落，也不含字串 `speclink archive --all`
+
 
 <!-- @trace
-source: worktree-flow-guards-and-guidance
-updated: 2026-08-06
+source: archive-skill-refusal-and-required-docs
+updated: 2026-11-30T14:14:13+08:00
 -->
 
 ---
@@ -127,4 +135,138 @@ archive 技能在封存前的每一個讀取 SHALL 指名動詞：任務的完�
 <!-- @trace
 source: skills-verbs-second-wave
 updated: 2026-11-12T16:54:51+08:00
+-->
+
+---
+### Requirement: 封存被拒絕時的技能敘述
+
+speclink-archive 技能的每一種渲染（每一個工具、規格是否位於 checkout、命令列或工具呼叫）SHALL 在執行封存的步驟裡敘明：封存被拒絕，而且原因不是技能已經寫明處理方式的兩種（封存名稱已存在、合併檢查拒絕）時，Agent SHALL 把拒絕的訊息逐字完整放在回答的本文，以引用區塊呈現；只把訊息放進問使用者的問題裡 SHALL NOT 算完成這一步。Agent SHALL 照訊息說的去做，SHALL NOT 自己加上旗標（`--skip-specs`、`--no-validate`、`--mark-tasks-complete`、`--carry-review`、`--carry-verify`）重試來繞過拒絕；旗標只在使用者選了它的時候使用。技能 SHALL NOT 要求分辨拒絕來自引擎的守門還是執行它的宿主的規則：兩者的處理相同。技能的 Guardrails 清單 SHALL 有一條對應的檢查項。這一段的文字 SHALL NOT 使原稿超過既有的強調詞上限。
+
+#### Scenario: 每一種渲染都有這一段
+
+- **WHEN** 檢視 claude、codex 與工具呼叫（規格不位於 checkout）三種渲染產出的 speclink-archive 技能全文
+- **THEN** 三者在執行封存的步驟裡都敘明：訊息逐字放在回答本文的引用區塊、照訊息去做、不自己加旗標重試
+
+#### Scenario: 宿主的掛鉤拒絕封存
+
+- **WHEN** Agent 照技能執行封存，工具回 `speclink refused: <一段含檔案路徑、分支與 commit 的原因，以及要先執行的指令>`
+- **THEN** Agent 的回答本文以引用區塊逐字列出那段原因，接著照原因裡的指示去做；它沒有改用其他旗標再封存一次
+
+#### Scenario: 引擎的守門拒絕封存
+
+- **WHEN** Agent 照技能執行封存，引擎因為還有未蓋章的工單而拒絕
+- **THEN** Agent 以同樣的方式原文轉述訊息並照訊息處理，沒有自己加上 `--carry-review` 或 `--carry-verify`
+
+<!-- @trace
+source: archive-skill-refusal-and-required-docs
+updated: 2026-11-30T14:14:13+08:00
+-->
+
+---
+### Requirement: 文件完成度的確認只看必要的文件
+
+speclink-archive 技能檢查文件完成度的步驟 SHALL 讀 `speclink status --change <name> --json` 每份文件的 `required`（見 verb-contract「status 標示必要的文件」）：`required` 為 `true` 的文件不是 `done` 時，技能 SHALL 列出它們、顯示警告並請使用者確認後才繼續；`required` 為 `false` 的文件不是 `done` 時，技能 SHALL NOT 顯示警告，SHALL NOT 提問。輸出的文件都沒有 `required` 時（連到舊版 Server），技能 SHALL 把每份文件當成必要，行為與變更前相同。完成摘要裡未完成文件的警告 SHALL 只數必要的文件。Guardrails 清單的對應項 SHALL 同步改寫。這是刻意的變更：變更前任何一份不是 `done` 的文件都會觸發確認。
+
+#### Scenario: 沒有 design 的變更不多問
+
+- **WHEN** spec-driven 的變更 add-demo 沒有 design，`status --json` 列 design 為 `status` `ready`、`required` `false`，其餘文件都是 `done`，Agent 照技能封存它
+- **THEN** Agent 沒有顯示關於 design 的警告，也沒有問「design 還沒完成，仍要封存嗎？」，直接進到下一步
+
+#### Scenario: 必要的文件沒寫完時照舊確認
+
+- **WHEN** 變更的 `specs` 是 `status` `ready`、`required` `true`
+- **THEN** Agent 列出 specs、顯示警告並請使用者確認
+
+##### Example: 各種文件狀態下技能的行為
+
+| 文件 | `status` | `required` | 技能的行為 |
+| --- | --- | --- | --- |
+| design | `ready` | `false` | 不警告、不問 |
+| design | `done` | `false` | 不警告、不問 |
+| specs | `ready` | `true` | 警告並請使用者確認 |
+| tasks | `blocked` | `true` | 警告並請使用者確認 |
+| design | `ready` | 沒有這個鍵 | 警告並請使用者確認（舊版 Server） |
+
+#### Scenario: 舊版 Server 沒有 required
+
+- **WHEN** `status --json` 的文件都沒有 `required`，design 是 `ready`
+- **THEN** Agent 照變更前的行為，為 design 顯示警告並請使用者確認
+
+<!-- @trace
+source: archive-skill-refusal-and-required-docs
+updated: 2026-11-30T14:14:13+08:00
+-->
+
+---
+### Requirement: 收尾摘要列出成為正式規格的行為
+
+渲染產出的 speclink-archive 技能檔 SHALL 規定：封存成功的摘要除了既有的項目（變更名稱、schema、封存後的名稱、規格同步狀態、警告），再回報「從現在起是正式規格的行為」。對話用語是 plain 或 technical 都 SHALL 回報；差別只在說法。
+
+- 內容 SHALL 依規格分組，一條需求一行，並標出它是新增、修改、移除或改名。
+- 資料 SHALL 取自封存前已讀過的規格差異（speclink artifact cat specs/<capability> --change <name>），SHALL NOT 在封存後重新掃描規格目錄。讀過之後又改寫的規格差異（寫回的修正，或封存被擋下後的修正）SHALL 以封存當時的內容為準。
+- plain 時每一行 SHALL 用一句話講行為；technical 時可以只列需求名稱。
+- 變更沒有規格差異時，這一項 SHALL 寫明「這次封存沒有改變正式規格」。
+- 使用者選擇略過規格同步時，這一項 SHALL 寫明規格沒有被更新，SHALL NOT 列出行為。
+- 技能檔裡三個成功的輸出範本（有規格差異、沒有規格差異、帶警告）SHALL 各自含這一項的位置。
+- 封存失敗的輸出 SHALL NOT 含這一項。
+- 技能檔的文字 SHALL NOT 隨 locale 是 tw、ja、en 或未設定而改變；摘要本身用對話的語言。
+- 此為刻意變更：成功的摘要多一項；封存的步驟與既有的收尾提醒維持既有位元級輸出。
+
+#### Scenario: 成功的範本含正式規格的行為
+
+- **WHEN** 渲染 claude 工具的 speclink-archive 技能檔，檢視顯示摘要的步驟與三個成功的輸出範本
+- **THEN** 步驟寫明回報從現在起是正式規格的行為、依規格分組、一條需求一行並標出新增、修改、移除或改名、資料取自封存前讀過的規格差異；三個範本各有這一項
+
+#### Scenario: 沒有規格差異或略過同步
+
+- **WHEN** 檢視同一步驟對沒有規格差異的變更，以及使用者略過規格同步的規定
+- **THEN** 前者寫明這次封存沒有改變正式規格；後者寫明規格沒有被更新且不列行為
+
+#### Scenario: 失敗的輸出不含這一項
+
+- **WHEN** 檢視技能檔的封存失敗輸出範本
+- **THEN** 範本不含正式規格的行為清單
+
+<!-- @trace
+source: skill-plain-conversation-examples
+updated: 2026-12-04T09:04:55+08:00
+-->
+
+---
+### Requirement: 詢問的選項附後果與建議
+
+渲染產出的 speclink-archive 技能檔 SHALL 規定：技能在下列四處向使用者提出選擇時，每個選項附一句「選了之後會發生什麼」，並標出一個建議的選項：
+
+| 詢問的時機 | 選項 | 建議的選項 |
+| ---------- | ---- | ---------- |
+| 必要的文件還沒完成 | 先停下來補完；照樣封存 | 先停下來補完 |
+| 還有任務沒完成 | 先停下來做完；照樣封存 | 先停下來做完 |
+| 封存順序的提示（前置變更還沒封存、與其他變更改到同一條需求） | 先停下來處理；照樣封存 | 先停下來處理 |
+| 規格差異不完整 | 修好規格差異再封存；從程式現況重新整理；取消 | 修好規格差異再封存 |
+
+- 後果 SHALL 講使用者看得到的結果：會不會封存、哪些文件會被改、之後還能不能補。例如任務沒完成時，「照樣封存」的後果要講明：封存會因任務沒做完而停下，使用者另外同意把全部任務標成完成之後才會封存，這些任務在封存裡顯示為已完成。
+- 建議的選項 SHALL 排在第一個並標明是建議。
+- 選項的數量與各選項之後執行的步驟 SHALL 維持不變；本需求只增加說明文字。選了不封存的選項（先停下來、從程式現況重新整理、取消）時，技能檔 SHALL 寫明這次執行到此結束。
+- 其他的詢問（未指名變更時的候選清單、封存被拒絕後的詢問）SHALL 維持既有的規定，不受本需求影響。
+- 沒有詢問工具可用、改用文字詢問時，SHALL 同樣帶出後果與建議。
+- plain 時後果 SHALL NOT 出現程式內部的名稱；指令名稱（例如使用者之後要自己執行的技能指令）照樣講。
+
+#### Scenario: 四處詢問都附後果與建議
+
+- **WHEN** 渲染 claude 與 codex 工具的 speclink-archive 技能檔，檢視必要文件未完成、任務未完成、封存順序提示、規格差異不完整四處的詢問
+- **THEN** 每一處的每個選項都有一句後果，每一處恰有一個選項標為建議且排在第一個；四處建議的選項與上表相同
+
+#### Scenario: 選項之後的步驟不變
+
+- **WHEN** 比對本次修訂前後技能檔在四處詢問之後的處理
+- **THEN** 選項的數量相同，使用者選了之後技能執行的步驟相同
+
+#### Scenario: 文字詢問同樣帶後果
+
+- **WHEN** 檢視技能檔對沒有詢問工具時的規定
+- **THEN** 技能檔規定改用文字詢問時列出同樣的選項、後果與建議，並等使用者回覆
+
+<!-- @trace
+source: skill-plain-conversation-examples
+updated: 2026-12-04T09:04:55+08:00
 -->

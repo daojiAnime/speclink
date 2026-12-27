@@ -15,7 +15,7 @@ vi.mock("@tauri-apps/api/menu", () => ({ Menu: { new: vi.fn() } }));
 
 const tOf = (locale: "zh-TW" | "en") => (key: string): string => APP_MESSAGES[locale][key] ?? key;
 
-/** 項目的識別：自訂項取動作 id、預設項取系統項名、分隔線為 "-"。 */
+/** 項目的識別：自定义項取動作 id、預設項取系統項名、分隔線為 "-"。 */
 const entryId = (e: AppMenuEntry): string =>
   e.kind === "item" ? e.id : e.kind === "predefined" ? e.item : "-";
 
@@ -140,7 +140,7 @@ describe("buildAppMenuModel（design D2）", () => {
     const en = buildAppMenuModel({ t: tOf("en"), hasProject: true });
     expect(texts(zh).some((text) => text.startsWith("menu."))).toBe(false);
     expect(texts(en).some((text) => text.startsWith("menu."))).toBe(false);
-    expect(zh.map((g) => g.text)).toEqual(["Speclink", "檔案", "編輯", "檢視", "視窗", "說明"]);
+    expect(zh.map((g) => g.text)).toEqual(["Speclink", "文件", "编辑", "视图", "窗口", "帮助"]);
     expect(en.map((g) => g.text)).toEqual(["Speclink", "File", "Edit", "View", "Window", "Help"]);
     expect(texts(zh)).not.toEqual(texts(en));
   });
@@ -219,8 +219,8 @@ describe("installAppMenu（design D3）", () => {
     const { built } = fakeMenus();
     const { dispatch } = install();
     await vi.waitFor(() => expect(built).toHaveLength(1));
-    findItem(built[0], "規格")?.action?.();
-    findItem(built[0], "回報問題")?.action?.();
+    findItem(built[0], "规范")?.action?.();
+    findItem(built[0], "反馈问题")?.action?.();
     expect(dispatch.mock.calls).toEqual([["viewSpecs"], ["reportIssue"]]);
   });
 
@@ -253,17 +253,17 @@ describe("buildShortcutList（design D5）", () => {
 
   it("macOS 回 11 列，逐列等於 spec Example「macOS 的卡片內容」", () => {
     expect(rows("macos")).toEqual([
-      ["設定…", "⌘,"],
-      ["開啟專案…", "⌘O"],
-      ["關閉專案", "⌘W"],
-      ["變更", "⌘1"],
-      ["已封存", "⌘2"],
-      ["規格", "⌘3"],
-      ["手冊", "⌘4"],
-      ["搜尋看板", "⌘F"],
-      ["重新整理", "⌘R"],
-      ["下一個專案", "⌃Tab"],
-      ["跳到第 1–9 個專案", "⌃1–9"],
+      ["设置…", "⌘,"],
+      ["打开项目…", "⌘O"],
+      ["关闭项目", "⌘W"],
+      ["变更", "⌘1"],
+      ["已归档", "⌘2"],
+      ["规范", "⌘3"],
+      ["手册", "⌘4"],
+      ["搜索看板", "⌘F"],
+      ["刷新", "⌘R"],
+      ["下一个项目", "⌃Tab"],
+      ["跳到第 1–9 个项目", "⌃1–9"],
     ]);
   });
 
@@ -271,11 +271,11 @@ describe("buildShortcutList（design D5）", () => {
     "%s 回 5 列，逐列等於 spec Example「Windows 與 Linux 的卡片內容」",
     (platform) => {
       expect(rows(platform)).toEqual([
-        ["關閉專案", "Ctrl+W"],
-        ["搜尋看板", "Ctrl+F"],
-        ["重新整理", "Ctrl+R"],
-        ["下一個專案", "Ctrl+Tab"],
-        ["跳到第 1–9 個專案", "Ctrl+1–9"],
+        ["关闭项目", "Ctrl+W"],
+        ["搜索看板", "Ctrl+F"],
+        ["刷新", "Ctrl+R"],
+        ["下一个项目", "Ctrl+Tab"],
+        ["跳到第 1–9 个项目", "Ctrl+1–9"],
       ]);
     },
   );

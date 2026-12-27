@@ -24,6 +24,28 @@ class Engine {
     return unwrap(await this.#native.dispatch(argv, options?.stdin))
   }
 
+  /** The skills for this engine's environment: `{ version, source, skills }`. */
+  async skills(options = {}) {
+    const refuse = (message) => {
+      throw Object.assign(new TypeError(`engine.skills: ${message}`), { code: 'invalid_argv' })
+    }
+    if (!isPlainObject(options)) refuse(`options must be a plain object ({ ${SKILLS_OPTIONS.join(', ')} })`)
+    const checked = {}
+    for (const key of Reflect.ownKeys(options)) {
+      if (!SKILLS_OPTIONS.includes(key)) refuse(`unknown option: ${String(key)} (the options are ${SKILLS_OPTIONS.join(', ')})`)
+      checked[key] = options[key]
+      // A key that holds `undefined` is refused too: it is often a setting that is missing.
+      if (typeof checked[key] !== 'string') refuse(`${key} must be a string (leave the key out for its default)`)
+    }
+    return unwrap(await this.#native.skills(checked))
+  }
+
+  /** The `speclink` tool for an Agent whose calls go to `dispatch` of this engine. */
+  agentTool(options) {
+    const description = this.#native.agentToolDescription(excludeOf(options, 'engine.agentTool'))
+    return { name: agentTool.name, description, inputSchema: agentTool.inputSchema }
+  }
+
   /** Every document of the local project as a bundle by key, for host.importScope. */
   async exportScope() {
     return JSON.parse(unwrap(await this.#native.exportScope()))
@@ -39,6 +61,14 @@ function checkArgv(argv, caller) {
 /** The keys of `object` that are not in `known`: a misspelled key must fail, not read as left out. */
 const unknownKeys = (object, known) => Object.keys(object).filter((key) => !known.includes(key))
 
+const SKILLS_OPTIONS = ['target', 'invocation', 'toolName']
+
+/** Whether `value` is an object made with `{}`: a Map or a class instance has no key of its own to check. */
+function isPlainObject(value) {
+  const proto = value !== null && typeof value === 'object' ? Object.getPrototypeOf(value) : undefined
+  return proto === Object.prototype || proto === null
+}
+
 /** The native envelope as a value, or an Error carrying its `code`. */
 function unwrap(envelope) {
   if (envelope.ok) return envelope.value
@@ -51,6 +81,10 @@ function unwrap(envelope) {
   // folder name and its data file's path from the project root.
   if ('change' in envelope) err.change = envelope.change
   if ('path' in envelope) err.path = envelope.path
+  // Only a bulk archive that failed has these two: the text it had put out by
+  // then, and the notes to stderr that go with it, when there are any.
+  if ('output' in envelope) err.output = envelope.output
+  if ('stderr' in envelope) err.stderr = envelope.stderr
   throw err
 }
 
@@ -99,31 +133,53 @@ function thrownFields(e) {
   }
 }
 
+/** The three forms of `options.store`, for the messages of `createEngine`. */
+const STORES =
+  "{ type: 'fs', root }, { type: 'remote', root, project, send } or { type: 'remote', root, url, token }"
+
 /**
- * Build an engine over a local project folder:
- * `{ store: { type: 'fs', root, specDir? } }`. A store of your own goes to
- * `createHost`, as three functions (list, read, commit).
+ * Build an engine over the code in `store.root`, with the specs in that
+ * folder or on a Server:
  *
- * `options.actor` ("Name <email>") is the operator every stamp this engine
- * writes is attributed to; without it the engine uses the project's git
- * identity.
+ * - `{ type: 'fs', root, specDir? }`: the folder's own spec folder;
+ * - `{ type: 'remote', root, project, repo?, send }`: a Server your function
+ *   `send` reaches;
+ * - `{ type: 'remote', root, url, repo?, token }`: a Server the engine
+ *   connects to.
+ *
+ * A store of your own goes to `createHost`, as three functions (list, read,
+ * commit). Nothing connects, and no function is called, before the first
+ * `dispatch`.
+ *
+ * `options.actor` ("Name <email>") is the operator every stamp an engine over
+ * a local folder writes is attributed to; without it the engine uses the
+ * project's git identity. A Server records the user it verified.
  */
 function createEngine(options) {
   const store = options?.store
   if (!store || typeof store !== 'object') {
     throw new TypeError(
-      "createEngine: options.store must be an object — pass { type: 'fs', root }, or use createHost for a custom store (list, read, commit)",
+      `createEngine: options.store must be an object — pass ${STORES}, or use createHost for a custom store (list, read, commit)`,
     )
   }
   // `type` is the only property read before this check, so an object of
   // another shape gets none of its methods called.
-  if (store.type !== 'fs') {
+  const { type } = store
+  if (type !== 'fs' && type !== 'remote') {
     throw new TypeError(
-      "createEngine: only { type: 'fs', root } is accepted — use createHost for a custom store (list, read, commit)",
+      `createEngine: a store is ${STORES} — use createHost for a custom store (list, read, commit)`,
     )
   }
-  // The operator identity is bound here, once — dispatch never takes one.
   const actor = options?.actor
+  if (type === 'remote') {
+    if (actor !== undefined) {
+      throw new TypeError(
+        "createEngine: options.actor is for a store of type 'fs' — a Server records the user it verified, so leave actor out",
+      )
+    }
+    return new Engine(remoteEngine(store))
+  }
+  // The operator identity is bound here, once — dispatch never takes one.
   if (actor !== undefined && typeof actor !== 'string') {
     throw new TypeError("createEngine: options.actor must be a string (\"Name <email>\")")
   }
@@ -133,6 +189,108 @@ function createEngine(options) {
     throw new TypeError("createEngine: fs store requires a string 'root'")
   }
   return new Engine(binding.engineFromFs(root, specDir, actor))
+}
+
+const REMOTE_FIELDS = ['type', 'root', 'project', 'repo', 'send', 'url', 'token']
+
+/**
+ * The native engine of a remote store. A wrong field throws here: at the first
+ * dispatch it would look like a failure of the Server. No message shows a
+ * value, which can be a token or a URL with one.
+ */
+function remoteEngine(store) {
+  const refuse = (message) => {
+    throw new TypeError(`createEngine: ${message}`)
+  }
+  const unknown = unknownKeys(store, REMOTE_FIELDS)
+  if (unknown.length > 0) {
+    refuse(`unknown '${unknown.join("', '")}' in a remote store — its fields are ${REMOTE_FIELDS.join(', ')}`)
+  }
+  // Each property is read once: the value that was checked is the value used.
+  const { root, project, repo, send, url, token } = store
+  if (!isLine(root)) refuse("a remote store requires 'root', the path of the folder with the code")
+  if (repo !== undefined && !isLine(repo)) refuse("'repo' must be the key of a repo of the project")
+
+  if (send !== undefined) {
+    if (url !== undefined) refuse("'send' and 'url' are two ways to one Server — pass one of them")
+    if (token !== undefined) refuse("'token' goes with 'url' — with 'send', your function adds the login")
+    if (typeof send !== 'function') refuse("'send' must be a function that takes a request and gives the response")
+    if (!isLine(project) || project === '.' || project === '..') refuse("'send' requires 'project', the key of the project")
+    return binding.engineFromSend(root, encodeURIComponent(project), repo, makeInvoker({ send: sendOf(store, send) }))
+  }
+
+  if (url === undefined && token === undefined) {
+    refuse(
+      project === undefined
+        ? "a remote store requires 'project' and 'send', or 'url' and 'token'"
+        : "'project' requires 'send', the function that takes a request to the Server",
+    )
+  }
+  if (project !== undefined) refuse("'project' goes with 'send' — with 'url', the project is in the URL")
+  // It goes into a header. The connection refuses other text as a Server that
+  // cannot be reached.
+  if (repo !== undefined && !/^[\x20-\x7e]+$/.test(repo)) refuse("'repo' must be ASCII text with 'url'")
+  if (!isProjectUrl(url)) {
+    refuse(
+      "'url' must be the URL of a project: http:// or https://, ending in /api/speclink/v1/projects/<key>, with no user, query or #",
+    )
+  }
+  if (typeof token === 'function') {
+    const ask = asJson((refresh) => token.call(store, { refresh }))
+    return binding.engineFromUrl(root, url, repo, makeInvoker({ token: ask }))
+  }
+  if (typeof token !== 'string' || !binding.isToken(token)) {
+    refuse("'url' requires 'token': a text of visible ASCII characters with no space, or a function that gives one")
+  }
+  return binding.engineFromUrl(root, url, repo, token)
+}
+
+/** Whether `value` is text with something in it, and no control character or half of a pair. */
+const isLine = (value) => typeof value === 'string' && value.trim() !== '' && !/[\p{Cc}\p{Cs}]/u.test(value)
+
+/**
+ * Whether `value` is the URL of one project on a Server. The native side has
+ * the rule, which the CLI and Speclink Desktop share. `new URL` adds what
+ * would fail at the first dispatch only, a host that is none, and a user.
+ */
+function isProjectUrl(value) {
+  if (!isLine(value) || value !== value.trim() || !binding.isProjectUrl(value)) return false
+  try {
+    const { username, password } = new URL(value)
+    return !username && !password
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The caller's `send` as the native side calls it. The content crosses as
+ * text, and is bytes for the function, as for `host.handleRequest`. An answer
+ * that is no response goes back as `{ malformed }`, which says what is wrong:
+ * it is a mistake in the function, not a Server that cannot be reached.
+ */
+function sendOf(store, send) {
+  return asJson(async ({ body, ...request }) => {
+    const answer = await send.call(store, body === undefined ? request : { ...request, body: new TextEncoder().encode(body) })
+    return responseOf(answer)
+  })
+}
+
+function responseOf(answer) {
+  if (answer === null || typeof answer !== 'object') {
+    return { malformed: `it gave ${answer === null ? 'null' : `a value of type ${typeof answer}`}` }
+  }
+  const { status, headers, body } = answer
+  if (!Number.isInteger(status) || status < 100 || status > 599) {
+    return { malformed: "'status' was not an integer from 100 to 599" }
+  }
+  if (headers === null || typeof headers !== 'object') return { malformed: "'headers' was not an object" }
+  if (!(body instanceof Uint8Array)) return { malformed: "'body' was not a Uint8Array" }
+  try {
+    return { status, body: new TextDecoder('utf-8', { fatal: true }).decode(body) }
+  } catch {
+    return { malformed: "'body' was not UTF-8 text" }
+  }
 }
 
 /**
@@ -186,21 +344,27 @@ class StoreUnavailableError extends Error {
 const HOOK_NAMES = ['beforeCommand', 'afterCommit']
 
 /**
+ * Whether `fields` is a plain object whose values are all strings, the one
+ * shape of free fields from JS. The check is here because JSON would hide the
+ * mistake: it drops a key whose value is `undefined`, a function or a symbol
+ * key, and writes a Date as text.
+ */
+function isFieldObject(fields) {
+  return (
+    isPlainObject(fields) &&
+    Object.getOwnPropertySymbols(fields).length === 0 &&
+    Object.values(fields).every((value) => typeof value === 'string')
+  )
+}
+
+/**
  * The free fields a host attaches to one call, as JSON text for the native
  * side. Absent or null is no field. Anything but a plain object whose values
- * are all strings crosses as `null`, which the native side refuses. The check
- * is here because JSON would hide the mistake: it drops a key whose value is
- * `undefined`, a function or a symbol key, and writes a Date as text.
+ * are all strings crosses as `null`, which the native side refuses.
  */
 function fieldsText(fields) {
   if (fields === undefined || fields === null) return undefined
-  const proto = typeof fields === 'object' ? Object.getPrototypeOf(fields) : undefined
-  const plain = proto === Object.prototype || proto === null
-  const strings =
-    plain &&
-    Object.getOwnPropertySymbols(fields).length === 0 &&
-    Object.values(fields).every((value) => typeof value === 'string')
-  return strings ? JSON.stringify(fields) : 'null'
+  return isFieldObject(fields) ? JSON.stringify(fields) : 'null'
 }
 
 class Host {
@@ -374,13 +538,17 @@ function checkLimits(limits) {
 
 /**
  * The before-command answer as one of three plain shapes, so only these
- * cross to the native side: `{ allow: true }`, `{ allow: false, reason }`,
- * or `{ invalid }` naming what came back.
+ * cross to the native side: `{ allow: true, fields? }`, `{ allow: false,
+ * reason }`, or `{ invalid }` naming what came back. Fields of any other
+ * shape than free fields cross as `null`, which the native side refuses.
  */
 function decisionOf(answer) {
   if (answer === undefined) return { allow: true }
   if (answer !== null && typeof answer === 'object') {
-    if (answer.allow === true) return { allow: true }
+    if (answer.allow === true) {
+      if (answer.fields === undefined) return { allow: true }
+      return { allow: true, fields: isFieldObject(answer.fields) ? answer.fields : null }
+    }
     if (answer.allow === false && (answer.reason === undefined || typeof answer.reason === 'string')) {
       return { allow: false, reason: answer.reason ?? '' }
     }
@@ -502,22 +670,21 @@ const agentTool = deepFreeze(binding.agentToolDefinition())
  * `agentTool.description`. An `exclude` key that is there must hold an array
  * of strings: a value read from a missing setting does not list every verb.
  */
-function agentToolDescription(options) {
-  if (options === undefined) return binding.agentToolDescription([])
-  // A Map or a class instance has no key of its own to check: it would list every verb.
-  const proto = options !== null && typeof options === 'object' ? Object.getPrototypeOf(options) : undefined
-  if (proto !== Object.prototype && proto !== null) {
-    throw new TypeError('agentToolDescription: options must be a plain object ({ exclude })')
-  }
+const agentToolDescription = (options) => binding.agentToolDescription(excludeOf(options, 'agentToolDescription'))
+
+/** The verbs that the options of a tool description leave out. */
+function excludeOf(options, caller) {
+  if (options === undefined) return []
+  if (!isPlainObject(options)) throw new TypeError(`${caller}: options must be a plain object ({ exclude })`)
   const unknown = unknownKeys(options, ['exclude'])
   if (unknown.length > 0) {
-    throw new TypeError(`agentToolDescription: unknown options: ${unknown.join(', ')} (the only one is exclude)`)
+    throw new TypeError(`${caller}: unknown options: ${unknown.join(', ')} (the only one is exclude)`)
   }
   const exclude = 'exclude' in options ? options.exclude : []
   if (!Array.isArray(exclude) || exclude.some((verb) => typeof verb !== 'string')) {
-    throw new TypeError("agentToolDescription: exclude must be an array of verbs (['archive', 'discuss archive'])")
+    throw new TypeError(`${caller}: exclude must be an array of verbs (['archive', 'discuss archive'])`)
   }
-  return binding.agentToolDescription(exclude)
+  return exclude
 }
 
 /**

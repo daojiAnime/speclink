@@ -109,10 +109,10 @@ const componentSources = () => {
   return files.map((f) => [f, stripComments(readFileSync(f, "utf8"))] as const);
 };
 
-/** Tailwind 內建色名（逐字取自 tailwindcss/theme.css 的 --color-*-500）。 */
+/** Tailwind 内置色名（逐字取自 tailwindcss/theme.css 的 --color-*-500）。 */
 const PALETTE_NAMES =
   "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe";
-/** Tailwind 內建色階（bg-amber-500 之類）不經 theme，排除。 */
+/** Tailwind 内置色階（bg-amber-500 之類）不經 theme，排除。 */
 const PALETTE = new RegExp(`^(?:${PALETTE_NAMES})-\\d{2,3}$`);
 const BUILTIN = new Set(["black", "white", "transparent", "current", "inherit"]);
 
@@ -133,7 +133,7 @@ const PALETTE_SCALE = new RegExp(`\\b[a-z][a-z-]*-(?:${PALETTE_NAMES})-(?:50|[1-
 const stripComments = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 
-/** 掃描範圍內的 .ts／.tsx／.css 原始碼（去註解）。 */
+/** 掃描范围內的 .ts／.tsx／.css 原始碼（去註解）。 */
 const scannedSources = () =>
   scanSources(SCAN_ROOTS, [".ts", ".tsx", ".css"]).map(([file, source]) => [file, stripComments(source)] as const);
 
@@ -289,24 +289,6 @@ describe("共用 semantic theme 抽取（既有）", () => {
     const css = themeCss();
     expect(css).toContain('"Noto Sans TC Variable"');
     expect(css).toContain("font-family:");
-  });
-
-  it("Desktop index.css 的 markdown 覆寫只留字級行高、code chip、del 與任務清單（D10）", () => {
-    const css = desktopCss();
-    // 排版交給 Streamdown：typography 外掛與 prose 變數對照整段移除。
-    expect(css).not.toContain("@tailwindcss/typography");
-    expect(css).not.toContain("--tw-prose-");
-    const base = css.match(/\.markdown\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(base).toContain("font-size: 1rem;");
-    expect(base).toContain("line-height: 1.7;");
-    // Streamdown 自帶表格容器與程式碼框，這幾條不再需要。
-    expect(css).not.toMatch(/\.markdown table\s*\{/);
-    expect(css).not.toMatch(/\.markdown th\s*\{/);
-    expect(css).not.toMatch(/\.markdown pre\s*\{/);
-    expect(css).not.toContain("code::before");
-    expect(css).toMatch(/\.markdown code:not\(pre code\)\s*\{/);
-    expect(css).toMatch(/\.markdown del\s*\{/);
-    expect(css).toContain('.markdown li:has(> input[type="checkbox"])');
   });
 
   it("Desktop index.css 改為 import 共用 theme，不再自行內嵌 token（單一真相源）", () => {

@@ -5,6 +5,8 @@
 //! These concerns live here and nowhere else:
 //! - `client`: a single request layer plus the per-verb path mapping, all
 //!   speclink-protocol DTOs — no raw JSON travels through this crate.
+//! - `transport`: how a request reaches the Server, with its login — over
+//!   HTTP, or through the caller's own function.
 //! - `credentials`: the OS keyring store, keyed by origin and kind.
 //! - `auth`: credentials-file read/write and the resolution ladder.
 //! - `refresh`: bearer acquisition and rotation, serialized across processes.
@@ -35,6 +37,9 @@ mod loopback;
 mod oauth;
 pub mod refresh;
 pub mod skills;
+pub mod transport;
+
+use speclink_protocol::error::{ErrorReason, ErrorResponse};
 
 /// A translated remote failure: one semantic line for the user/agent, plus
 /// the machine-readable `reason` when the server provided one.
@@ -62,6 +67,49 @@ impl std::fmt::Display for RemoteError {
 
 impl std::error::Error for RemoteError {}
 
+impl RemoteError {
+    /// No answer came back from the Server, for the reason in `detail`.
+    pub fn unreachable(detail: impl std::fmt::Display) -> RemoteError {
+        RemoteError { message: format!("{UNREACHABLE_BEFORE}{detail}"), reason: None, status: None, evidence: None }
+    }
+
+    /// What kind of failure this is, for a caller that hands it on as a code:
+    /// the word of the registry for it, or `None` when no word fits.
+    /// `Unavailable` is a Server that gave no answer or cannot serve now.
+    pub fn kind(&self) -> Option<ErrorReason> {
+        use ErrorReason::*;
+        // The status decides before the reason: a 500 can carry any reason.
+        match (self.status, self.reason.as_deref()) {
+            (Some(401 | 403), _) => Some(PermissionDenied),
+            (Some(500..), _) => Some(Unavailable),
+            (_, Some(API_VERSION_UNSUPPORTED)) => Some(Refused),
+            (_, Some(said)) => [NotFound, InvalidArgument, InvalidConfig, Refused, RevisionConflict]
+                .into_iter()
+                .find(|reason| reason.as_str() == said),
+            // This client's own words, for a server without the endpoint.
+            (_, None) if self.message.starts_with(UNSUPPORTED_BEFORE) => Some(Refused),
+            (Some(404), None) => Some(NotFound),
+            (None, None) if self.message.starts_with(UNREACHABLE_BEFORE) => Some(Unavailable),
+            _ => None,
+        }
+    }
+}
+
+/// The reason of a handshake whose API version this client does not speak.
+pub(crate) const API_VERSION_UNSUPPORTED: &str = "api_version_unsupported";
+
+/// The start of every sentence about something this server is too old for.
+const UNSUPPORTED_BEFORE: &str = "this server does not support ";
+
+/// The start of every sentence for a server that gave no answer.
+const UNREACHABLE_BEFORE: &str = "server unreachable — ";
+
+/// The three sentences of this crate that name a fix only a user of the CLI
+/// has. Another front end finds them in a message and puts its own there.
+pub const LOG_IN: &str = "authentication failed — run `speclink auth login`";
+pub const CHECK_URL: &str = "check the connection url (`remote.url` in .speclink.yaml or SPECLINK_STORE_URL)";
+pub const UPGRADE: &str = "server does not support this CLI's API version — upgrade the CLI or the server";
+
 /// The client's frame around a server's reason for a 403: the sentence is
 /// [`DENIED_BEFORE`], the reason, [`DENIED_AFTER`]. [`server_reason`] takes it
 /// apart with the same two, so the wording has one place.
@@ -71,7 +119,6 @@ const DENIED_AFTER: &str = "; ask a project admin";
 /// The start of every sentence for a 500 or above. A server's reason follows
 /// it; with no reason, [`CHECK_URL`] does.
 const UNAVAILABLE_BEFORE: &str = "server unavailable — ";
-const CHECK_URL: &str = "check the connection url (`remote.url` in .speclink.yaml or SPECLINK_STORE_URL)";
 
 /// The sentence for a server that answered and cannot serve, when it gave no
 /// reason to show.
@@ -96,12 +143,7 @@ pub fn server_reason(error: &RemoteError) -> Option<&str> {
 /// cache fallback, no retry loop. This crate's request paths go through
 /// `http::translate_transport_error`, which also names a rejected certificate.
 pub fn translate_transport() -> RemoteError {
-    RemoteError {
-        message: "server unreachable — check the connection url (`remote.url` in .speclink.yaml or SPECLINK_STORE_URL)".into(),
-        reason: None,
-        status: None,
-        evidence: None,
-    }
+    RemoteError::unreachable(CHECK_URL)
 }
 
 /// Translate a non-2xx protocol response — the registry mapping table
@@ -111,8 +153,6 @@ pub fn translate_transport() -> RemoteError {
 /// prints engine messages. An unknown reason or an unparseable envelope is a
 /// generic error — never a panic, never a bare status as the primary line.
 pub fn translate_protocol_error(status: u16, body: &str) -> RemoteError {
-    use speclink_protocol::error::{ErrorReason, ErrorResponse};
-
     // A server-side failure is translated on its status first. Its envelope
     // gives one thing only: the reason of a server that says it is
     // unavailable. The `reason` field stays empty, as it always was here.
@@ -130,7 +170,7 @@ pub fn translate_protocol_error(status: u16, body: &str) -> RemoteError {
     let Ok(err) = serde_json::from_str::<ErrorResponse>(body) else {
         // No parseable envelope: keep the existing reason-less fallbacks.
         let message = match status {
-            401 => "authentication failed — run `speclink auth login`".to_string(),
+            401 => LOG_IN.to_string(),
             404 => "resource not found — run `speclink list` to check the name".to_string(),
             _ => format!(
                 "unexpected server response — update speclink or report a bug (HTTP {status})"
@@ -149,7 +189,7 @@ pub fn translate_protocol_error(status: u16, body: &str) -> RemoteError {
             "internal speclink error — update speclink or report a bug".to_string()
         }
         ErrorReason::PermissionDenied if status == 401 => {
-            "authentication failed — run `speclink auth login`".to_string()
+            LOG_IN.to_string()
         }
         // 403 relays the server's reason inside the client-owned frame: a
         // non-member and a reader write need different fixes.

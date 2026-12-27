@@ -43,7 +43,20 @@ In a remote project, the Server runs `trace`, `change rank`, and `plan --strict-
 
 With an older Server that does not have these routes, all three stop with a non-zero exit code. `trace` and `change rank` get 404. The response to `plan --strict-overlap` has no `strictOverlap` mark, so the CLI says that this Server does not support it. It does not print the plain plan as the strict-overlap plan.
 
-Four subcommands read git and the working tree on your machine: `drift`, `review prepare`, `review scope`, and `verify scope`. The CLI runs them in the checkout of a remote project as usual. A host without a checkout refuses them when a call comes through the call entry point (`host.dispatch`). `instructions` with `--skill` prints skill text that is built into the CLI, and the call entry point refuses it too. Thus the entry point refuses five in total. See [Known gaps](product-status.md#known-gaps) in Product status.
+Five subcommands read git and the working tree on your machine: `drift`, `review prepare`, `review scope`, `verify scope`, and `review carry`. In the checkout of a remote project, the CLI runs all five. `review carry` needs a Server that supports it: see [in a remote project](#review-carry-remote). A host without a checkout refuses them when a call comes through the call entry point (`host.dispatch`). `instructions` with `--skill` prints skill text that is built into the engine, and the call entry point refuses it too. Thus the entry point refuses six in total. `createEngine` of the Node SDK works in a folder that has code. It runs all six as the CLI does, with the specs in that folder or on a Server. Thus a host whose specs are on a Server can use `createEngine` on the machine that has the code: see [Specs on a Server, code on this machine](sdk-node.md#remote-specs). For its results, see [What `createEngine` does in the project folder](sdk-node.md#checkout-verbs). See [Known gaps](product-status.md#known-gaps) in Product status.
+
+**Behavior change in the CLI and in `createEngine`:** these verbs refuse a name that is not the name of a change. The exit code is 1, and nothing is written.
+
+- `review prepare`, `review scope`, `verify scope`, `task done`, `task undone`, `discuss link`, and `discuss seal` refuse a path, that is, a name with `/`, `\`, `:`, or `..`. The message is `invalid change name: <name>`. `review add-round`, `review stamp`, and the other ticket verbs already did this. Before, the CLI ran them when the path pointed to an existing folder: `review prepare` could write its snapshot outside the project, and `task done` could change an archived change. When the path points to nothing, the message is the same as before, for example `change not found: <name>`.
+- All `review` and `verify` verbs refuse an empty name, `.`, and `archive`. The message is `change not found: <name>`. Before, these names pointed to the folder of all changes or to the archive.
+
+In a remote project these rules change nothing: the Server has no folders. For names with special characters there, see below.
+
+**Behavior change in a remote project (breaking):** when no change is active, `artifact cat`, `new artifact`, `task done`, and `task undone` without a change name now do the same as in a local project: they print `Error: No active changes. …` to stderr and exit with 1. Before, they printed that line to stdout and exited with 0, so a script took it for the content of the document, or for a checked task. The verbs that only look, for example `status`, do not change: they print the line and exit with 0.
+
+When no change is active and the kind of document is wrong too, for example `artifact cat notes`, the message is now the one above, as in a local project. `new artifact spec` without the name of a capability now prints the same message as in a local project.
+
+**Behavior change in a remote project (breaking):** a name with `/`, `?`, `#`, or `%` now stands only for itself. The Server gets the name as you wrote it, finds nothing, and the CLI exits with 1, as in a local project. Before, such a name became a part of the URL and could point to something else: `speclink discard "demo#x"` discarded the change `demo` and reported success. The usual names of changes, discussions, and capabilities have none of these characters.
 
 The `worktree` command group (`speclink worktree status` and `speclink worktree preflight`) inspects local git state, active sibling worktrees, `160000` submodule pointers, and local `.meta.yaml` cleanliness on your machine. It runs in both local projects and local checkouts of remote projects, has no HTTP endpoint, and is not dispatched through `host.dispatch`.
 
@@ -58,12 +71,40 @@ For verbs that work in both modes, the human-readable output (also with `--no-co
 | 3 | `status --schema` | It refuses. The Server's workflow config decides the schema. |
 | 4 | `workflow-config` | The document label is always `config.yaml`. |
 | 5 | `discuss promote` | It does not print the `Path:` line or the hint line after it. |
-| 6 | `list` | Local mode sorts by last modification by default. Remote mode sorts by name. `--sort created` and `--sort modified` also give name order in remote mode. |
-| 7 | `validate` (several changes) | Local mode orders the results by last modification. Remote mode orders them by name. Remote mode never validates changes in strict mode; `--strict` applies to `--specs` only. |
-| 8 | `instructions --schema` | It refuses, for the same reason as item 3. |
-| 9 | `archive` | It archives one named change at a time. It refuses `--all` and several names. `--skip-specs`, `--no-validate`, and `--mark-tasks-complete` have no effect. |
+| 6 | `instructions --schema` | It refuses, for the same reason as item 3. |
+| 7 | `archive` | It archives one change at a time. It refuses `--all` and several names. In a worktree on a `speclink/<change>` branch, both modes refuse to archive, but the messages give different reasons. In local mode, the unarchive backup would go away with the worktree. In remote mode, the change would be finished on the Server before its code is on the main branch. An archive on the Server keeps no local backup, so it does not print `Snapshot created for unarchive support.`. `--skip-specs`, `--no-validate`, and `--mark-tasks-complete` do the same as in a local project, except with an older Server: see [the note below](#remote-archive-flags). Before it archives, the CLI compares the stamped files with your checkout: see [stamps in a remote archive](#remote-archive-stamps). |
+| 8 | `new artifact` without `--force` when the document exists | It says that the content changed since you read it, and asks you to read it again. Local mode says that the file exists, and tells you to add `--force`. Both modes exit with 1 and write nothing. |
+| 9 | `new artifact` and `discuss new`, when they succeed | They print the name of the document on the Server, for example `specs/auth`. Local mode prints the path of the file on your machine. |
+| 10 | `new change` with a name that exists or is not valid | It says that the server is unavailable and tells you to check the connection URL, but the name is the cause. Local mode gives the real cause. Both modes exit with 1 and create nothing. |
 
-Items 1–5 are the differences that the canonical spec declares. Items 6–9 show the current code; the canonical spec does not list them yet.
+The list of differences in the canonical spec has six items: items 1–5, and the local backup line of item 7. The canonical spec also states the rest of item 7. Items 6, 8, 9, and 10 show the current code; the canonical spec does not list them yet.
+
+<a id="remote-order"></a>**Lists have the same order.** `list`, `validate` (several changes), and the message that asks you to choose one of several changes use the last modification by default in both modes. All three values of `list --sort` work. In remote mode, the modification time is the time when the Server received the write, not the time of a file. An older Server does not report this time; the order is then by name.
+
+<a id="remote-preflight"></a>**The check before the first task is the same.** When the state in `instructions apply --json` is `ready`, both modes give `preflight`: the files that the proposal lists and this checkout does not have, and the age of the change in days. Remote mode also looks at the files of the checkout where you run the command. If the proposal has a network path (for example `//host/folder/file.md`), remote mode does not look on that host. It counts the file as missing.
+
+<a id="remote-worktree-policy"></a>**A change of the worktree policy has the same steps.** In both modes, `workflow-config set worktree <value>` first checks, then writes, and then updates the skill files of this checkout. For remote mode, know these two points:
+
+- It sees only the worktrees of this checkout. An open worktree of another person's checkout does not stop `false`. The skill files of that checkout change only when `speclink update` runs there.
+- If an older Server supplies no skills, the CLI uses its own templates and says so on stderr. These templates do not make the two worktree skills.
+
+<a id="remote-archive-flags"></a>Two verbs have flags that need a Server that knows them. With an older Server:
+
+- **`archive` with `--skip-specs`, `--no-validate`, or `--mark-tasks-complete`**: the CLI does not send the archive. It stops with exit code 1, and the message names your flags and says that this Server does not support them. The change and the canonical specs stay as they are. An archive without these three flags still works.
+- **`new artifact spec` without `--new`**: an older Server does not check the capability name and creates the spec. A newer Server refuses an unlisted name, as a local project does. `speclink validate` still warns about a similar name.
+
+<a id="remote-archive-stamps"></a>**Stamps in a remote archive.** The Server has no code, so it cannot see that a file changed after the stamp. The CLI has the checkout. It compares the files before it sends the archive:
+
+- When a file that a stamp covers has different content or is gone, `archive` stops with exit code 1. It sends no archive to the Server. The text on stderr is the same as in a local project. It names the file and the station to run again.
+- The order of the checks is the same as in a local project: open tickets, then open tasks, then stale stamps. `--carry-review` and `--carry-verify` archive with an open ticket, as before. `--mark-tasks-complete` does not skip the check of the stamps.
+- When the stamp names a commit that is not in the history of your checkout, stderr has one more line with that commit. A usual reason is that a colleague stamped the change, and you do not have the code yet. Update your checkout to the latest code, and archive again.
+- When neither station has a stamp, the CLI compares nothing.
+- In a folder without the code, the archive of a stamped change is refused: the stamped files are not there. A person without the code archives with Speclink Desktop or in a host that embeds the engine.
+- An older Server can give no state for the stations. Then the CLI archives and says on stderr that it did not compare the code.
+- When the Server does not know the schema of a stamped change, it cannot say what the stamp covers. `archive` stops with exit code 1 and sends no archive. Switch the change to a schema that the Server knows with `speclink change schema`, and archive again.
+- An entry point without a checkout checks only the tasks: `host.dispatch`, `host.handleRequest`, and Speclink Desktop. It has no files to compare.
+
+**Behavior change:** before, a remote archive did not compare the files, so a change could finish with code that nobody checked.
 
 The `--json` field set and its names are a frozen contract. Fields do not change names and do not disappear. Most names are camelCase. A few fields that were there before this rule have snake_case names: the [table below](#snake-case-fields) lists all of them. No `--json` output without `--detail` contains ticket text: only `review show --json --detail` and `verify show --json --detail` give it, as `content` (see [the ticket text](#ticket-detail)). A new field is always optional, and its name is camelCase. See [the next section](#verb-reference).
 
@@ -142,6 +183,20 @@ Brings an archived discussion back as a live record. Use it when a discussion wa
 - The verb does not change the content of the record, and it does not put the hold flag back. After the restore, do the step that was blocked: spin out the next change, or continue the discussion.
 - When a verb that continues a discussion, spins out a change, `discuss link`, or `discuss seal` finds an archived discussion, its error message points at this verb.
 - The hook gets the command name `discuss-restore`, with the slug in `params.slug`. The event after a restore is `discussion-restored`.
+- With an older Server that does not have this endpoint, the verb ends non-zero, and the message says that the Server does not support the verb.
+
+### `speclink discuss set-cut <slug> <cut> <change>...`
+
+Writes the change names of one cut of the conclusion. Use it when a cut was spun out under other names: a change got another name at propose time, or one cut became several changes. `speclink plan`, the `cuts` of a discussion response, and the cut cards of Speclink Desktop count a cut as spun out only when the names in the bold of its item (``**cut 3 `name-a`**``) are in `promoted_to`. Until the bold has the real names, the cut stays in the list of cuts that are not spun out.
+
+- Arguments: the discussion slug, the cut number as the conclusion writes it (for example `"cut 3"`, `"第 2 刀"`, or `刀二`; case and spaces do not matter, so `cut3` is the same cut), and one or more change names. Flags: `--json`. The verb does not read stdin. A call with no change name is a usage error.
+- The verb removes the change names from the bold of that cut, and writes the given names at the end of the bold, in the given order. When a name repeats, the verb keeps the first one. The cut number, the scope sentence, and the text after the bold do not change. When a cut had its names after the bold, the names go into the bold. When the text between two removed names has only punctuation and spaces, the verb removes that text too: ``**cut 2 `a`、`b`**`` with the names x and y becomes ``**cut 2 `x` `y`**``. The verb keeps that text when its removal would change the cut number, the scope sentence, or the note of the cut.
+- The rest of the record does not change: the frontmatter (`status`, `hold`, and `promoted_to` included), the Context, the rounds, and the other lines of the conclusion. The verb writes no change metadata, so no change gets the flag for a refresh. Do not conclude the discussion again to change a name: a new conclusion gives the flag to every change in progress that the discussion spun out.
+- The names do not have to be in `promoted_to` yet. You can set the list first and create the changes one by one: `speclink plan` lists the names that are not spun out yet.
+- A write prints two lines: `✓ Set cut 3 of discussion talk-a: b, c, d` and `  Was: name-a`. When the bold had no names, the second line is `  Was: (none)`. When the bold has the same names in the same order already, the verb writes nothing and prints one line: `✓ cut 3 of discussion talk-a already lists: b, c, d`. The output does not change with the `locale`.
+- `--json` prints `{"slug":"talk-a","cut":"cut 3","changes":["b","c","d"],"previousChanges":["name-a"],"unpromoted":["c","d"],"changed":true}`. `cut` is the cut number as the conclusion writes it. `previousChanges` has the names that were in the bold (empty when there were none). `unpromoted` has the names of `changes` that are not in `promoted_to`. `changed` tells if the verb wrote the record.
+- The verb refuses, writes nothing, and ends non-zero in these cases: a change name is not kebab-case; the discussion does not exist; the discussion is archived (the message points at `speclink discuss restore <slug>`); the conclusion has no cut with that number (the message lists the cuts that it has); two cuts have that number; the line of the cut occurs more than one time in the conclusion (a copy in a fenced block or in an HTML comment counts); the item of the cut is not a top-level `- ` line that the verb can change in place (for example, the cut is on the `**Decision**:` line, or the line has an HTML comment in it). The message goes to stderr.
+- The hook gets the command name `discuss-set-cut`, with `slug`, `cut`, and `changes` in `params`. The event after a write is `discussion-cut-set`, with `slug` and `cut` in its payload.
 - With an older Server that does not have this endpoint, the verb ends non-zero, and the message says that the Server does not support the verb.
 
 ### `speclink change landed <change>`
@@ -285,6 +340,48 @@ Example `speclink worktree preflight <change> --json` output (after committing o
 - `review.state` and `verify.state` take `"none"`, `"open"`, `"stamped"`, or `"stale"`.
 - `submoduleConflicts` lists `160000` gitlink paths that diverged on both branches without source conflicts in `fileConflicts`; `worktree-merge` resolves them submodule-first instead of aborting on gitlink divergence.
 
+### <a id="review-carry"></a>`speclink review carry <change>`
+
+After a branch catches up with the main branch (a rebase), it checks whether the stamps of the two quality stations still hold. If they can carry over, it updates them. The review station and the verify station share this one command.
+
+- Usage: `speclink review carry <change> --base <rev> --stamped <rev> [--json]`. It does not read stdin. `--base` is the commit of the main branch before the merge. `--stamped` is the commit of the branch before the rebase. Both are required.
+- Run it on the branch after the rebase. `--base` must be an ancestor of HEAD, and the files that the stamps cover must be committed.
+- Each file that a stamp covers gets one of four results:
+
+  | `status` | Meaning |
+  | --- | --- |
+  | `unchanged` | The content is the same as at the stamp |
+  | `rechecked` | The content changed, and the open ticket of this station checked the file |
+  | `sameEdit` | The main branch changed the file too, and each line that this change adds or removes in it is the same as at the stamp. Only the part of the main branch is different |
+  | `changed` | The content changed in another way. Check the file again first |
+
+  The list also has files that no stamp covers: a file that this change edits after the rebase and did not edit at the stamp, for example because the main branch renamed it. Such a file is `changed` for each station with a stamp, until the ticket of that station has checked it. Files in the spec folder and files that `task done` never records are not in the list.
+
+- `state` gives the result:
+
+  | `state` | Exit code | What it writes |
+  | --- | --- | --- |
+  | `unchanged` | 0 | Nothing |
+  | `carried` | 0 | One write updates each station with a stamp: the stamp records the current content, the commit, and the time. The open ticket is used up, and its rounds are added to the stamp. The time of the stamp and the person who stamped stay the same |
+  | `needsRecheck` | 1 | Nothing. stderr lists the files to check again, station by station |
+
+- `--json` prints the object below. `stations` has only the stations with a stamp, review first. With `needsRecheck`, the same JSON still goes to stdout:
+
+  ```json
+  { "change": "add-login", "state": "carried", "stations": [{ "station": "review", "files": [{ "path": "src/login.rs", "status": "sameEdit" }] }] }
+  ```
+
+- The verb refuses, writes nothing, and ends non-zero in these cases: the change does not exist; neither station has a stamp; a code task is not done, or the number of tasks is not the same as at the stamp; the last round of an open ticket still has a must-fix finding; the content at the `--stamped` commit is not the stamped content; a file that a stamp covers is not committed; `--base` or `--stamped` names no commit or starts with `-`; `--base` is not an ancestor of HEAD; the project root is not a git checkout; something else changed the metadata or a ticket of the change while this verb compared the files (run it again). The message goes to stderr. **Behavior change:** the last case is new. Before, this verb could overwrite that change.
+
+<a id="review-carry-remote"></a>In a remote project:
+
+- The stamps and the tickets are on the Server. The files and the commits come from your checkout. The result, the output, and the exit code are the same as in a local project.
+- With `unchanged` and `needsRecheck`, the CLI sends no write.
+- When somebody changes a stamp or a ticket while the verb compares the files, the Server refuses the write, and nothing changes. The message asks you to run the verb again. Another change to the metadata, for example a free field, does not stop the verb, and it is kept.
+- When the connection breaks during the write, the CLI cannot know if the write is done, and stderr says so. When the Server answers again, run the verb with `--stamped HEAD`. The result `unchanged` or `carried` means that the stamps are carried over. If the verb refuses, run it with the first `--stamped` commit again.
+- An older Server does not support it. The CLI says so and stops with exit code 1 before it reads git. After the merge, run the stamped stations again.
+
+The `worktree-merge` skill runs it for you before the merge. See [the stamps after a merge](workflow.md#stamps-after-merge).
 ### Free fields: `change field` and `discuss field`
 
 Free fields are your own key/value data, for example the number of the related ticket. Speclink stores them and never reads them: no verb changes its behavior because of a field. Do not put a password or a key in a field.
@@ -327,9 +424,62 @@ Without a flag, `speclink auth login` first asks the Server which login methods 
 
 For the full login steps, see [Remote Getting Started](remote-getting-started.md#cli).
 
+### <a id="status-json"></a>`speclink status --change <change> --json`
+
+The report has `changeName`, `schemaName`, `isComplete`, `applyRequires`, and `artifacts`. Each artifact has `id`, `outputPath`, `status`, and `required`, in this order, plus `missingDeps` at the end when it is blocked. The keys come in the order of the report, not in alphabetical order.
+
+`required` is a boolean. It is `true` when the artifact is in `applyRequires` of the schema, or when it is a prerequisite of one of those artifacts (follow the `requires` of the schema back, however deep). It is `false` in all other cases. Only the schema decides it: the value does not change when you write the artifact. In the two built-in schemas, `design` is `false`:
+
+| Schema | `true` | `false` |
+| --- | --- | --- |
+| `spec-driven` | `proposal`, `specs`, `tasks` | `design` |
+| `no-spec-change` | `proposal`, `tasks` | `design` |
+| A custom schema | `applyRequires` and all their prerequisites | All other artifacts |
+
+If `applyRequires` of a custom schema is empty, every artifact is `false`.
+
+A local project, the CLI in remote mode, and the host kit (`host.dispatch`, the `read` function of the hook, and `engine.dispatch` of Node) give the same `required` for the same data. An older Server does not send `required`. Then the artifacts have no `required` key, and the command does not fail. The human output (without `--json`) does not show `required`.
+
+```json
+{
+  "changeName": "add-demo",
+  "schemaName": "spec-driven",
+  "isComplete": false,
+  "applyRequires": [
+    "tasks"
+  ],
+  "artifacts": [
+    {
+      "id": "proposal",
+      "outputPath": "proposal.md",
+      "status": "done",
+      "required": true
+    },
+    {
+      "id": "design",
+      "outputPath": "design.md",
+      "status": "ready",
+      "required": false
+    },
+    {
+      "id": "specs",
+      "outputPath": "specs/**/*.md",
+      "status": "done",
+      "required": true
+    },
+    {
+      "id": "tasks",
+      "outputPath": "tasks.md",
+      "status": "done",
+      "required": true
+    }
+  ]
+}
+```
+
 ### New fields of `list --json` and `show --json`
 
-All fields below are optional. When a field has no value, its key does not appear. Thus a project that does not use these features gets the same output as before, byte for byte.
+All fields below are optional, except `completedTasks` and `totalTasks` of `show --json`: a change always has those two. When an optional field has no value, its key does not appear. Thus a project that does not use these features gets the same output as before, byte for byte, apart from those two keys.
 
 Each change in `speclink list --json` always has `completedTasks`, `name`, `status`, and `totalTasks`. It has `summary` only when the summary is not an empty string. The new fields of each change:
 
@@ -346,11 +496,11 @@ Without `--detail`, `list --json` has no quality station fields, also in a remot
 
 #### <a id="list-detail"></a>`speclink list --json --detail`
 
-`--detail` adds what each change has on record: the two quality stations, the claim, the branch, the landing, the creator, and the source discussions, and also the stage, the first line of the proposal's Why, the start date, the creator's identifier, and the ready date. One call then answers questions such as "which changes passed review" and "which changes do I hold".
+`--detail` adds what each change has on record: the two quality stations, the claim, the branch, the landing, the creator, and the source discussions, and also the stage, the first line of the proposal's Why, the start date, the creator's identifier, the ready date, and the number of open questions in the design. One call then answers questions such as "which changes passed review" and "which changes do I hold".
 
-- `--detail` works only with `--json`, and it does not go with `--specs`. `speclink list --detail` and `speclink list --specs --json --detail` stop with a usage error: a non-zero exit code, a message on stderr, and nothing on stdout. Through the call entry point (`host.dispatch`), the error code is `invalid_argv`.
+- `--detail` works only with `--json`, and it does not go with `--archived`. `speclink list --detail` stops with a usage error: a non-zero exit code, a message on stderr, and nothing on stdout. Through the call entry point (`host.dispatch`), the error code is `invalid_argv`.
 - Without `--detail`, the output of `list --json` is the same as before, byte for byte.
-- `--detail` does not change the fields that were there before, the order of the items, or the `specs` section.
+- `--detail` does not change the fields that were there before or the order of the items. With `--specs`, it adds keys to each item of the `specs` section: see [`speclink list --specs --json --detail`](#list-specs-detail).
 
 Each key below except `stage` appears only when the change has that record:
 
@@ -361,12 +511,13 @@ Each key below except `stage` appears only when the change has that record:
 | `startedAt` | The metadata recorded the start | The start date, `YYYY-MM-DD` |
 | `createdById` | The metadata recorded the creator's identifier | As recorded. A change created through the host kit records the caller's identifier; a change created by the local CLI has none. Each person who can read the project can see it, so a host must not use a secret value as the identifier. |
 | `readyAt` | The metadata recorded a ready time, and the change now has at least one task and every task is checked | The date every task got checked, `YYYY-MM-DD`. `task done` records it when it checks the last task, and it records the time before it writes the task list back: when the time cannot be recorded, the task stays unchecked, and a retry records it again. Unchecking a task does not remove the record, but the key then does not appear. Checking every task by editing tasks.md records nothing. |
-| `review`, `verify` | The station has an open ticket or a stamp | The same object as in `show --json` below. An open station (`inProgress`) also has `rounds`: the number of rounds in its ticket. |
+| `review`, `verify` | The station has an open ticket or a stamp | The same object as in `show --json` below: a stamped station has `outstanding`, `stampedAtTime`, and `carriedAt` when the stamp recorded them, and it has no `scope` and no `missing`. An open station (`inProgress`) also has `rounds`: the number of rounds in its ticket. |
 | `claimed` | A person holds the change | The same object as in `show --json` below: `by`, plus `byId` and `at` when the claim recorded them |
 | `branch` | The start marker or the landing report recorded a branch | The branch name |
 | `landed` | A landing report exists | `commit` only. For the report time and the reporter, use `show --json`. |
 | `createdBy` | The metadata recorded a creator | The creator, as the metadata records it |
 | `fromDiscussions` | The change came from a discussion | The slugs of the source discussions, in the order of `fromDiscussions` in `show --json` |
+| `openQuestions` | The design has an `## Open Questions` section | The number of questions that the design leaves open: the top-level list items in the first `## Open Questions` section. A top-level item is a line with no space or tab at its start that starts with `- `, `* `, `+ `, or one to nine digits, then `.` or `)`, then a space. Nested items, lines in a fenced code block, and lines in an HTML comment do not count. A heading in a fenced code block or in an HTML comment does not start the section. The next line that starts with `## ` ends the section. The engine does not read the text of an item: the list item `- None.` counts as 1, and the sentence `None.` gives 0. So 0 means that the section has no list item, and a missing key means that the change has no design, the design has no such section, or the metadata is corrupt. The heading must be in English as written, and it must start at the start of its line: a translated heading or an indented heading is not found. The key gives the number only: read the questions from the `design` key of `show --json`. |
 
 ```json
 {
@@ -377,7 +528,7 @@ Each key below except `stage` appears only when the change has that record:
       "status": "done",
       "totalTasks": 5,
       "created": "2026-11-01",
-      "review": { "state": "stamped", "stampedAt": "2026-11-02T14:03:44+08:00", "rounds": 2, "tasksTotal": 5, "commit": "0123456789ab" },
+      "review": { "state": "stamped", "stampedAt": "2026-11-02", "stampedAtTime": "2026-11-02T14:03:44+08:00", "outstanding": 0, "rounds": 2, "tasksTotal": 5, "commit": "0123456789ab" },
       "verify": { "state": "inProgress", "rounds": 1 },
       "claimed": { "by": "Demo <demo@example.com>", "byId": "u_42", "at": "2026-11-18T10:00:00+08:00" },
       "branch": "speclink/add-login",
@@ -388,9 +539,10 @@ Each key below except `stage` appears only when the change has that record:
       "stage": "ready",
       "startedAt": "2026-11-01",
       "createdById": "u_42",
-      "readyAt": "2026-11-02"
+      "readyAt": "2026-11-02",
+      "openQuestions": 0
     },
-    { "completedTasks": 0, "name": "add-search", "status": "in-progress", "totalTasks": 3, "created": "2026-11-10", "stage": "proposed" }
+    { "completedTasks": 0, "name": "add-search", "status": "in-progress", "totalTasks": 3, "created": "2026-11-10", "stage": "proposed", "openQuestions": 2 }
   ]
 }
 ```
@@ -401,9 +553,52 @@ Each key below except `stage` appears only when the change has that record:
 - A change with corrupt metadata has `metaError` and none of these keys.
 - The list does not tell whether files changed after a stamp. `review` and `verify` show the recorded state only, as in `show --json`.
 - `claimed.byId` and `createdById` are the identifiers that the host gives for the person. Each person who can read the project can see them.
-- An older Server does not send `stage`, `whyExcerpt`, `createdById`, or `readyAt`. The keys are then missing, and the command does not fail.
+- An older Server does not send `stage`, `whyExcerpt`, `createdById`, `readyAt`, or `openQuestions`. The keys are then missing, and the command does not fail. `show --json` counts `openQuestions` from the design that it already reads, so it does not need a newer Server.
 - A station whose ticket does not parse has no `rounds`, and the list does not fail. An older Server that does not send `rounds` gives `{ "state": "inProgress" }`.
-- Through `host.dispatch`, `--detail` reads the open tickets to count their rounds: one more store read for all of them, and no read more when no ticket is open.
+- Through `host.dispatch`, `--detail` reads the open tickets to count their rounds and the designs to count their open questions: one more store read for all of them, and no read more when no change has an open ticket or a design.
+
+#### <a id="list-specs-detail"></a>`speclink list --specs --json --detail`
+
+With `--specs`, `--detail` adds a summary to each canonical spec:
+
+- the purpose of the spec
+- the number of its requirements
+- the change that changed it last
+
+A host screen that lists the specs can then show these facts, and it does not read each spec document.
+
+| Field | Type | It appears when | Content |
+| --- | --- | --- | --- |
+| `requirementCount` | Integer | For each spec | The number of lines of the spec that start with `### Requirement:`. It is 0 when the spec document cannot be read. |
+| `purposeExcerpt` | String | The `## Purpose` section has a line with content | The first non-empty line of the `## Purpose` section as written (outer whitespace removed), not cut. The section ends at the next line that starts with `## `. The placeholder text that an archive writes into a new spec appears as it is, and no other key marks it. |
+| `lastChange` | String | The spec has a `@trace` block with a `source` and an `updated` that starts with a date | The name of the change that last added or modified a requirement of this spec |
+| `lastChangeDate` | String | `lastChange` appears | The date of that update, `YYYY-MM-DD` |
+
+```json
+{
+  "specs": [
+    {
+      "id": "auth",
+      "lastChange": "add-sso",
+      "lastChangeDate": "2026-11-20",
+      "path": "specs/auth",
+      "purposeExcerpt": "The contract for sign-in and sessions.",
+      "requirementCount": 2
+    }
+  ]
+}
+```
+
+- `lastChange` and `lastChangeDate` come from the `@trace` comments in the text of the spec. An archive writes one `@trace` block after each requirement that it adds or modifies. The command takes the block with the latest `updated` value. The two keys appear together, or the two do not appear.
+- These two keys do not come from the modification time of a file or of the store. An import, a copy, or a clone does not change them.
+- A change that only removes requirements leaves no `@trace` block. Such a change is never the `lastChange`.
+- An `updated` value is a date or a full time. The command compares the calendar day first (the first 10 characters), then the full value. When two blocks have the same value, the first one in the document stays. `lastChangeDate` is the first 10 characters as written, with no time zone conversion.
+- A key with no value does not appear. No key is `null` or an empty string.
+- Without `--detail`, each item has `id` and `path` only. The output of `list --specs --json` and of `list --specs` is the same as before, byte for byte.
+- `--changes` can go with it. `speclink list --specs --changes --json --detail` has the two sections, each with its detail.
+- `id`, `path`, and the order of the items are the same with and without `--detail`.
+- In a remote project, the CLI makes these keys from the one response of `GET /specs`. It sends no request for each spec. An older Server does not send these fields: the four keys are then missing, `requirementCount` too, and the command does not fail.
+- Through `host.dispatch`, the command gets all the spec documents in one store read.
 
 #### <a id="list-archived"></a>`speclink list --archived --json`
 
@@ -426,6 +621,7 @@ Each key below except `stage` appears only when the change has that record:
 | `fromDiscussions` | The change came from a discussion | The slugs of the source discussions |
 | `deltaCapabilities` | The archived change has delta specs | The capability names, in ascending order |
 | `fields` | The change has free fields | The free fields |
+| `whyExcerpt` | The first `## Why` section of the archived proposal has a line with content | That line as written (outer whitespace removed), not cut. The rule is the same as for the key of [`list --json --detail`](#list-detail), so a change has the same value before and after its archive. |
 
 ```json
 {
@@ -440,23 +636,25 @@ Each key below except `stage` appears only when the change has that record:
       "reviewOutcome": "stamped",
       "tasksDone": 3,
       "tasksTotal": 3,
-      "verifyOutcome": "stamped"
+      "verifyOutcome": "stamped",
+      "whyExcerpt": "The board has no search bar, and you must look in each column to find a card."
     },
     { "date": "2026-11-10", "datedName": "2026-11-10-old-one", "name": "old-one", "reviewOutcome": "none", "verifyOutcome": "none" }
   ]
 }
 ```
 
-- An archived change whose metadata does not parse is still listed. It has no `createdBy`, `createdById`, `fromDiscussions`, or `fields`, and its two outcomes are judged as if it had no stamp.
+- An archived change whose metadata does not parse is still listed. It has no `createdBy`, `createdById`, `fromDiscussions`, or `fields`, and its two outcomes are judged as if it had no stamp. It still has `whyExcerpt`, because this key comes from the proposal only. In `list --json --detail`, a change with corrupt metadata has no `whyExcerpt`.
+- `whyExcerpt` does not appear when the archived change has no proposal, when the proposal has no `## Why` section, or when the first Why section has no content. The value is the text of the proposal as written. It does not change with the `locale` setting.
 - To read a document of an archived change, use `speclink artifact cat <artifact> --change <datedName>`, for example `speclink artifact cat specs/auth --change 2026-11-22-add-two`.
-- The same data gives the same items in a local project, in a remote project, and through `host.dispatch`. In a remote project, the CLI makes the output from the one response of `GET /archived`. An older Server that does not send `deltaCapabilities` gives items without that key, and the command does not fail. When the Server cannot be reached or the login is not valid, the command fails as `list --json` does.
-- Through `host.dispatch`, `beforeCommand` gets the command name `list`, with `archived: true` in its parameters. The list costs the store one list of the archive and one read.
+- The same data gives the same items in a local project, in a remote project, and through `host.dispatch`. In a remote project, the CLI makes the output from the one response of `GET /archived`. An older Server that does not send `deltaCapabilities` or `whyExcerpt` gives items without that key, and the command does not fail. When the Server cannot be reached or the login is not valid, the command fails as `list --json` does.
+- Through `host.dispatch`, `beforeCommand` gets the command name `list`, with `archived: true` in its parameters. The list costs the store one list of the archive and one read. The proposals of all the archived changes come in that one read.
 
 `speclink show <change> --json`:
 
 | Field | Content |
 | --- | --- |
-| `review`, `verify` | The state of the review station and of the verify station. `state` is `inProgress` (an open ticket) or `stamped`. A stamped station also has `stampedAt`, `rounds`, and `tasksTotal`. `stampedBy`, `stampedWith`, and `commit` (the HEAD of the checkout at the stamp) appear only when they have a value. A station with no ticket and no stamp has no key. |
+| `review`, `verify` | The state of the review station and of the verify station. `state` is `inProgress` (an open ticket) or `stamped`. A stamped station also has `stampedAt` (the date of the stamp, `YYYY-MM-DD`), `rounds`, and `tasksTotal`. `stampedBy`, `stampedWith`, `commit`, `outstanding`, `stampedAtTime`, and `carriedAt` appear only when the stamp recorded them. `outstanding` is the number of must-fix findings (CRITICAL or WARNING) that the last round still had at the stamp: above 0 means that the stamp was made with `--accept`. `stampedAtTime` is the time of the stamp, RFC 3339 with the time zone, to the second. `carriedAt` is the time when a merge carried the stamp over (see [`review carry`](#review-carry)), RFC 3339 with the time zone. It does not appear when no merge did that, and `stampedAt` and `stampedAtTime` keep the time of the stamp. `commit` is the HEAD of the checkout at the stamp, or at the carry-over when there was one. The CLI records it only when each file in the Scope union of the ticket has the same content on HEAD as in the working tree, so a stamp made before its files were committed has no `commit`. A stamp from before these records has no `outstanding`, and a stamp time recorded as a date only gives no `stampedAtTime`. `missing` (the files that were gone at the stamp) appears only with `--detail`: see [below](#show-detail). A station with no ticket and no stamp has no key. |
 | `branch` | The branch that the start marker recorded, or the branch from the landing report |
 | `landed` | The landing record: `commit` and `at` (the report time, RFC 3339). `by` appears only when the report has a reporter. |
 | `claimed` | The claim record: `by` (the holder). `byId` (the identifier of the holder) and `at` (the time of the claim, as the change data records it) appear only when the claim recorded them. A change with no claim has no key. An older Server that does not send the identifier and the time gives `by` only. |
@@ -464,11 +662,13 @@ Each key below except `stage` appears only when the change has that record:
 | `stage`, `whyExcerpt`, `startedAt`, `readyAt` | The same rules and the same values as the keys of [`list --json --detail`](#list-detail). `stage`, `whyExcerpt`, and `readyAt` come from the full text of `proposal` and `tasks` in the output, so a change with no task list has the `stage` `proposed`. When the metadata is corrupt, these three keys do not appear. |
 | `createdBy` | The creator that the metadata recorded. It does not appear without a record. |
 | `createdById` | The creator's identifier, with the same rules as in `list --json --detail` |
+| `openQuestions` | The same rule and the same value as the key of [`list --json --detail`](#list-detail), counted from the full text of `design` in the output, with or without `--detail`. An archived change that `show` reads by its name has it by the same rule. A spec has no such key. It does not appear when the metadata is corrupt. In a remote project, the CLI counts it from the design that it already reads: it sends no other request, and it does not need a newer Server. |
+| `completedTasks`, `totalTasks` | The number of checked tasks and the number of all tasks, counted as `list --json` counts them for the same change. A change always has both keys, with or without `--detail`, and also when its metadata is corrupt. A change with no task list has 0 and 0. A spec has neither key. In a remote project, the CLI counts them from the task list that it already reads, and sends no other request. |
 
 ```json
 {
   "name": "add-login",
-  "review": { "state": "stamped", "stampedAt": "2026-11-02T14:03:44+08:00", "rounds": 2, "tasksTotal": 5, "commit": "0123456789ab" },
+  "review": { "state": "stamped", "stampedAt": "2026-11-02", "stampedAtTime": "2026-11-02T14:03:44+08:00", "outstanding": 0, "rounds": 2, "tasksTotal": 5, "commit": "0123456789ab" },
   "verify": { "state": "inProgress" },
   "branch": "speclink/add-login",
   "landed": { "commit": "0123456789ab", "at": "2026-11-03T10:10:00+08:00", "by": "Demo <demo@example.com>" },
@@ -478,12 +678,15 @@ Each key below except `stage` appears only when the change has that record:
   "whyExcerpt": "Sign-in needs a second rule to stop requests that are sent twice.",
   "startedAt": "2026-11-01",
   "readyAt": "2026-11-02",
+  "openQuestions": 0,
+  "completedTasks": 5,
+  "totalTasks": 5,
   "createdBy": "Demo <demo@example.com>",
   "createdById": "u_42"
 }
 ```
 
-This is a deliberate change of the output: each `show --json` has `stage`, and the other keys when the change has the records. The human `show` does not change.
+This is a deliberate change of the output: each `show --json` has `stage`, and the other keys when the change has the records. Each `show --json` of a change also has `completedTasks` and `totalTasks`: this is a deliberate change too, and the keys and the values that were there before do not change. The human `show` does not change.
 
 The example leaves out the fields that existed before, such as `schema`, `proposal`, and `tasks`. `tasks` is the full text of tasks.md; for how to cut a task line into a title, a body, and a verification, see [The shape of a task line](#task-line-shape). The free fields also appear in the discussion data of `discuss list --json`, `discuss show --json`, and `discuss search --json`.
 
@@ -493,26 +696,57 @@ The example leaves out the fields that existed before, such as `schema`, `propos
 
 - `--detail` works only with `--json`. `speclink show <change> --detail` stops with a usage error: a non-zero exit code, a message on stderr that names `--json`, and nothing on stdout. Through `host.dispatch`, the `read` of a hook, and `engine.dispatch`, the error code is `invalid_argv`.
 - A stamped station (`review` or `verify` with `state` `stamped`) also has `scope`: an array with one `{ "path", "hash" }` for each file, in the order of the record. `path` is the path from the repo root, with forward slashes. `hash` is the fingerprint at the stamp, in lowercase hexadecimal. A stamp that recorded no fingerprint has `"scope": []`.
+- A stamped station also has `missing` when the stamp recorded at least one file that was gone from the working tree at the stamp: an array of paths from the repo root, with forward slashes, in the order of the record. Without such a file, the key does not appear: the output never has an empty `missing`. `show --json` without `--detail` and `list --json --detail` have no `missing`, as for `scope`.
 - `scope` appears only in a stamped station. A station with an open ticket has `rounds` instead: the number of rounds in its ticket, as in `{ "state": "inProgress", "rounds": 2 }`. The key does not appear when the ticket does not parse, or when an older Server does not send it. A station with no record has no key, as without `--detail`.
-- Without `--detail`, the output of `show --json` is the same as before, byte for byte. `list --json --detail` has no `scope`. For a spec (`--item-type spec`, or a name that is a spec), the output is the same with and without `--detail`.
-- The same data gives the same `review` and `verify` in a local project, in a remote project, and through `host.dispatch`. In a remote project, the CLI takes `scope` and `rounds` from the one response of `GET /changes/{name}` and sends no other request. An older Server that does not send the stations gives no `review` and no `verify`, and the command does not fail.
-- `scope` is what the stamp recorded. The output does not tell whether a file changed after the stamp, and a file that was deleted before the stamp is not in it. For the fingerprint function and a hook that compares the files, see [the Node SDK](sdk-node.md#stamp-scope).
+- Without `--detail`, `show --json` has none of the keys above: `--detail` adds only `scope`, `missing`, and the `rounds` of an open ticket. `list --json --detail` has no `scope`. For a spec (`--item-type spec`, or a name that is a spec), the output is the same with and without `--detail`.
+- The same data gives the same `review` and `verify` in a local project, in a remote project, and through `host.dispatch`. In a remote project, the CLI takes `scope`, `missing`, and `rounds` from the one response of `GET /changes/{name}` and sends no other request. An older Server that does not send the stations gives no `review` and no `verify`, and the command does not fail. An older Server that does not send `outstanding`, `stampedAtTime`, `carriedAt`, or `missing` gives a station without that key, and the command does not fail.
+- `scope` is what the stamp recorded. The output does not tell whether a file changed after the stamp. A file that was gone at the stamp is not in `scope`: it is in `missing`. For the fingerprint function and a hook that compares the files, see [the Node SDK](sdk-node.md#stamp-scope).
 
 ```json
 {
   "name": "add-login",
   "review": {
     "state": "stamped",
-    "stampedAt": "2026-11-02T14:03:44+08:00",
+    "stampedAt": "2026-11-02",
+    "stampedAtTime": "2026-11-02T14:03:44+08:00",
+    "outstanding": 0,
     "rounds": 2,
     "tasksTotal": 5,
     "commit": "0123456789ab",
     "scope": [
       { "path": "src/auth.ts", "hash": "42c1e65b2c948bb754efb6ac171319d6e97ecb3d9afd4f20bd91b3ded25183c0" },
       { "path": "src/login.ts", "hash": "e9024f1a07d29d52ad3aa5e1a18e94db1f3a9fd32b89e39d47c472cd99071e13" }
-    ]
+    ],
+    "missing": ["src/session.ts"]
   },
   "verify": { "state": "inProgress", "rounds": 2 }
+}
+```
+
+#### <a id="show-archived"></a>`speclink show <archived change>`
+
+`show` also reads an archived change. A host can then check the result of an archive with the verb that it uses before the archive.
+
+- `show <name>` looks for the name in this order: an active change, then a spec (not with `--item-type change`), then an archived change. `--item-type spec` looks for a spec only. A name that an earlier step finds gives the same result as before.
+- An archived change is found by its archived name (`2026-11-30-add-login`), or by its own name (`add-login`): its own name gives the newest archive of that name. This is the rule of `artifact cat --change` and `evidence show`. A name that is not one path segment is not found.
+- When a change and a spec have the same name, `show <name>` reads the spec. Add `--item-type change` to read the archived change.
+- When no step finds the name, the error code, the message, and the exit code are the same as before: `Item '<name>' not found as a change or spec.`, or `Change '<name>' not found.` with `--item-type change`, or `Spec '<name>' not found.` with `--item-type spec`.
+- The `--json` output has the keys of an active change, with the same rules. `name` is the change's own name, without the date. The output also has `archivedAs` (the archived name), `archivedAt`, and `archivedBy` (who archived it; only when the metadata recorded it). `archivedAt` is the archive time as the metadata recorded it. An older archive without this record gives the date at the start of the archived name, and an empty string when the name has no date, as `date` in `list --archived --json`. The output has no `stage`: an archived change is in no stage. An active change has none of the three archive keys.
+- `review` and `verify` show how the station ended at the archive. The stamp is not judged again. When the archive took an open ticket of the station, the station is `{ "state": "notPassed" }`. With `--detail` it also has `rounds` when the ticket parses. Otherwise, when the metadata has a stamp, the station is `stamped` with all the keys of the stamp, and with `--detail` also its `scope`. A station with neither record has no key. `notPassed` has the spelling of `reviewOutcome` in `list --archived --json`. An active change never has it.
+- The human `show` has the layout of an active change, with the text of the archived documents.
+- The same data gives the same result in a local project, in a remote project, and through `host.dispatch`, the `read` of a hook, and `engine.dispatch`. In a remote project, the CLI asks [`GET /archived/{name}`](#archived-change) when `GET /changes/{name}` answers 404 and the name is not a spec. It reads the documents from `GET /archived/{datedName}/artifacts/{path}`. An older Server without that route gives the same not-found message as before.
+
+```json
+{
+  "name": "add-login",
+  "archivedAs": "2026-11-30-add-login",
+  "archivedAt": "2026-11-30T10:20:00+08:00",
+  "archivedBy": "Demo <demo@example.com>",
+  "completedTasks": 5,
+  "totalTasks": 5,
+  "fields": { "archive-reason": "the code is in another repo" },
+  "review": { "state": "stamped", "stampedAt": "2026-11-29", "outstanding": 0, "rounds": 2, "tasksTotal": 5 },
+  "verify": { "state": "notPassed" }
 }
 ```
 
@@ -649,7 +883,7 @@ Call `GET /binding` first. It tells you who you are, which project and repo you 
   "project": { "id": "prj_acme", "key": "acme", "name": "acme" },
   "repo": { "id": "repo_backend", "key": "backend", "name": "backend" },
   "apiVersion": "1",
-  "engineVersion": "0.8.0",
+  "engineVersion": "0.25.0",
   "capabilities": {
     "contextSnapshots": true,
     "policyWrite": true,
@@ -662,8 +896,10 @@ Call `GET /binding` first. It tells you who you are, which project and repo you 
       "transports": [{ "type": "sse", "url": "/events", "resume": true }],
       "polling": { "url": "/sync-state", "etag": true }
     },
-    "skills": { "version": "v1.58.0" },
-    "fields": true
+    "skills": { "version": "v1.76.0" },
+    "fields": true,
+    "archiveFlags": true,
+    "stampCarry": true
   }
 }
 ```
@@ -671,7 +907,7 @@ Call `GET /binding` first. It tells you who you are, which project and repo you 
 - If `apiVersion` is not the version that you sent, stop. Do not call other endpoints.
 - `policyWrite`, `deleteChange`, and `moveTask` are `true` only for editors. `validate` and `analyze` are `true` for all roles.
 - `events.transports` lists the push streams of the Server. The example above is the response of the demonstration server. A host that has no stream of its own sends an empty array. The client then polls `GET /sync-state`, which `polling` names.
-- `skills.version` is the version of the skills that the Server provides. `POST /skills` gives the skills. `fields` is `true` when the Server stores free fields. An older Server does not send these two keys.
+- `skills.version` is the version of the skills that the Server provides. `POST /skills` gives the skills. `fields` is `true` when the Server stores free fields. `archiveFlags` is `true` when the archive endpoint knows `skipSpecs`, `noValidate`, and `markTasksComplete`. `stampCarry` is `true` when the Server has the two endpoints that carry stamps over (`/changes/{name}/stamps`). An older Server does not send these four keys. A Server without `archiveFlags` ignores those three parameters and does a plain archive: it changes the canonical specs even with `skipSpecs=true`. A client must look at this key before it uses them.
 - `capabilities` is only a hint for disabling buttons in a UI. The Server checks permissions on each request.
 
 ### ETag and write preconditions
@@ -732,7 +968,7 @@ All paths follow the [project URL](#request-rules). `{name}` is a change name, a
 
 The routes below are in the HTTP entry point of the host kit, except where a row says something different. A host that embeds the engine and the demonstration server both have them.
 
-In a host that embeds the engine, each route that reads or writes the documents of the scope asks the host's before-command hook first. This includes the reads that run no engine command: `GET /config`, `GET /board-order`, `GET /specs/{capability}/document`, `GET /search`, `GET /archived` and its two sub-routes, `POST /context`, and `GET /changes/{name}/drift`. When the hook refuses, the answer is 409 `refused` with the host's reason. The demonstration server has no hook. For the command names that the hook gets, see [Serve the CLI and Speclink Desktop](sdk-node.md#http-entry) in the Node SDK.
+In a host that embeds the engine, each route that reads or writes the documents of the scope asks the host's before-command hook first. This includes the reads that run no engine command: `GET /config`, `GET /board-order`, `GET /specs/{capability}/document`, `GET /search`, `GET /archived` and its two sub-routes, `POST /context`, `GET /changes/{name}/drift`, and `GET /changes/{name}/stamps`. When the hook refuses, the answer is 409 `refused` with the host's reason. The demonstration server has no hook. For the command names that the hook gets, see [Serve the CLI and Speclink Desktop](sdk-node.md#http-entry) in the Node SDK.
 
 ### Connection and sync
 
@@ -769,7 +1005,7 @@ In a host that embeds the engine, each route that reads or writes the documents 
 | POST | `/changes/{name}/rank` | editor | Put the change before or after another change in the same column (`speclink change rank`) |
 | POST | `/changes/{name}/landed` | editor | Report the commit that the code landed on (`speclink change landed`) |
 | PUT | `/changes/{name}/fields` | editor | Set and remove free fields of the change (`speclink change field set`, `unset`) |
-| POST | `/changes/{name}/archive?carryReview=<bool>&carryVerify=<bool>` | editor | Archive (`speclink archive`) |
+| POST | `/changes/{name}/archive?carryReview=<bool>&carryVerify=<bool>&skipSpecs=<bool>&noValidate=<bool>&markTasksComplete=<bool>` | editor | Archive (`speclink archive`). All five parameters are optional |
 
 ### Tasks
 
@@ -789,6 +1025,8 @@ In a host that embeds the engine, each route that reads or writes the documents 
 | POST | `/changes/{name}/{station}/rounds` | editor | Add a round (`speclink review add-round`) |
 | POST | `/changes/{name}/{station}/stamp` | editor | Stamp (`speclink review stamp`) |
 | DELETE | `/changes/{name}/{station}` | editor | Discard the ticket (`speclink review discard`) |
+| GET | `/changes/{name}/stamps` | reader | Read what the stamps of both stations cover (`speclink review carry`) |
+| POST | `/changes/{name}/stamps/carry` | editor | Carry the stamps over (`speclink review carry`) |
 
 ### Discussions
 
@@ -805,6 +1043,7 @@ In a host that embeds the engine, each route that reads or writes the documents 
 | POST | `/discussions/{slug}/conclude` | editor | Write the conclusion (`speclink discuss conclude`) |
 | POST | `/discussions/{slug}/archive` | editor | Archive the discussion (`speclink discuss archive`) |
 | POST | `/discussions/{slug}/restore` | editor | Bring an archived discussion back as a live record (`speclink discuss restore`) |
+| POST | `/discussions/{slug}/set-cut` | editor | Write the change names of one cut of the conclusion (`speclink discuss set-cut`) |
 | POST | `/discussions/{slug}/promote` | editor | Turn the discussion into a change (`speclink discuss promote`) |
 | POST | `/discussions/{slug}/link` | editor | Link an existing change to the discussion (`speclink discuss link`) |
 | POST | `/discussions/{slug}/seal` | editor | Mark the discussion as promoted after its content lands (`speclink discuss seal`) |
@@ -816,15 +1055,16 @@ In a host that embeds the engine, each route that reads or writes the documents 
 | GET | `/plan` | reader | Execution order of the changes (`speclink plan`) |
 | GET | `/plan?strictOverlap=true` | reader | Execution order with strict overlap (`speclink plan --strict-overlap`). The response also has `strictOverlap: true`. |
 | GET | `/trace/{capability}` | reader | Provenance chain of one capability (`speclink trace`) |
-| GET | `/specs` | reader | List of canonical specs |
+| GET | `/specs` | reader | List of canonical specs. Each item always has the summary keys of [`list --specs --json --detail`](#list-specs-detail), with the same values. In a host that embeds the engine, the before-command hook gets the command `list` with the params `specs` and `detail` both `true`. |
 | GET | `/specs/{capability}/document` | reader | Full text of one canonical spec |
 | GET | `/archived` | reader | List of archived changes |
+| GET | `/archived/{name}` | reader | The metadata of one archived change (`speclink show` of an archived change). `{name}` is the archived name, or the change's own name for its newest archive. See [the response](#archived-change). |
 | GET | `/archived/{datedName}/artifacts/{path}` | reader | One document of an archived change. `{path}` is, for example, `proposal.md`. |
 | GET | `/archived/{datedName}/capabilities` | reader | Capability names that the archive changed |
 | GET | `/search?q=<text>` | reader | Full-text search of the desktop app (live changes and discussions only) |
 | GET | `/language` | reader | Shared vocabulary document (`speclink language show`) |
 | PUT | `/language` | editor | Write the full shared vocabulary document (`speclink language replace`) |
-| GET | `/config` | reader | Workflow config text and revision |
+| GET | `/config` | reader | Workflow config text and revision (`speclink workflow-config show` and `speclink workflow-config conversation`; for `conversation`, the CLI applies `SPECLINK_CONVERSATION` on its own computer) |
 | PUT | `/config` | editor | Write the workflow config (`speclink workflow-config set`) |
 | GET | `/board-order` | reader | Board order |
 | PUT | `/board-order` | editor | Replace the full board order. It needs `If-Match`. |
@@ -871,7 +1111,7 @@ An event only tells you which resource changed. It does not carry the new conten
 
 The `url` of an `sse` transport has one of two forms:
 
-- A path that starts with `/`, such as `/events`. It is relative to the project URL, the same as the `polling` url: `/events` is `{origin}/api/speclink/v1/projects/{project}/events`.
+- A path that starts with `/`, such as `/events`. It is relative to the project URL, the same as the `polling` url: `/events` is `{server root}/api/speclink/v1/projects/{project}/events`. The server root is the part of the connection URL before `/api/speclink/v1`. When the Server is below a path prefix, the server root has that prefix.
 - A full URL that starts with `http://` or `https://`. It must have the same origin as the Server: the same scheme, host, and port.
 
 Speclink Desktop uses the first `sse` transport. It does not connect to a URL of another origin, and it does not send your credential there. It polls `GET /sync-state` instead, and it shows no error. It also polls when the handshake declares no `sse` transport, for example only `websocket`.
@@ -887,13 +1127,14 @@ The kind of the event decides `scope` and `resourceId`. A host that pushes event
 | Event kind | `scope` | `resourceId` |
 | --- | --- | --- |
 | `change-created`, `artifact-created`, `task-completed`, `task-uncompleted`, `task-moved`, `change-claimed`, `change-claim-released`, `change-marked-in-progress`, `change-in-progress-removed`, `change-depends-changed`, `change-schema-changed`, `change-ranked`, `change-fields-changed`, `change-landed`, `change-discarded`, `change-provenance-changed` | `change` | The change name |
-| `review-round-added`, `review-stamped`, `review-discarded`, `verify-round-added`, `verify-stamped`, `verify-discarded` | `change` | The change name |
+| `review-round-added`, `review-stamped`, `review-discarded`, `verify-round-added`, `verify-stamped`, `verify-discarded`, `stamps-carried` | `change` | The change name |
 | `change-archived` | `spec` | The change name |
-| `discussion-created`, `discussion-context-set`, `discussion-round-added`, `discussion-concluded`, `discussion-promoted`, `discussion-linked`, `discussion-sealed`, `discussion-unlinked`, `discussion-archived`, `discussion-restored`, `discussion-fields-changed`, `discussion-discarded` | `discussion` | The discussion slug |
+| `discussion-created`, `discussion-context-set`, `discussion-round-added`, `discussion-concluded`, `discussion-promoted`, `discussion-linked`, `discussion-sealed`, `discussion-unlinked`, `discussion-archived`, `discussion-restored`, `discussion-cut-set`, `discussion-fields-changed`, `discussion-discarded` | `discussion` | The discussion slug |
 | All others (for example `scope-imported` of an import, `board-order-updated` of a board order write, `language-replaced` of a write of the shared vocabulary document, and `workflow-config-changed` of a workflow-config write) | `unknown` | An empty string |
 
-- The six events of the review station and the verify station belong to the change: a new round, a stamp, and a discarded ticket. `resourceId` is the change name. A client that reads the change again gets the new station state.
+- The seven events of the review station and the verify station belong to the change: a new round, a stamp, a discarded ticket, and the carry-over of the stamps after a merge. `resourceId` is the change name. A client that reads the change again gets the new station state.
 - The payload of `review-stamped` and `verify-stamped` has `change`. It also has `commit` when the stamp recorded a commit, that is, when the stamp request gave `headCommit`. The value is the commit in the change's metadata.
+- `stamps-carried` comes from `POST /changes/{name}/stamps/carry` when it wrote new stamps. One request gives one event, also for two stations. Its payload has `change`, `commit`, and `stations` (`review`, `verify`, or both). It is not a new check of the code, so it is not a `review-stamped` or a `verify-stamped`.
 - The payload of `change-landed` has `change` and `commit`. It has `branch` only when the report gave a branch.
 - The payload of the two free-field events has only the name and the changed keys (`keys`). It has no values.
 - `workflow-config-changed` comes from a workflow-config write that wrote the document. A dry run, a write of the same content, and a refused write have no event. Its payload is `{"keys": [...]}`: the keys whose value changed, in the order of the write. The list is empty when only layout or comments changed. The payload has no values. The event belongs to `unknown`, so a client reads all data again.
@@ -956,7 +1197,9 @@ Notes:
 - `PUT /changes/{name}/fields`: `set` holds the fields to set, and `unset` holds the keys to remove. One of the two must not be empty, or the Server answers 400. In the response, `fields` holds all fields after the write, and `changed` holds the keys that this write changed. When nothing changed, the Server writes nothing and the `ETag` stays the same. `PUT /discussions/{slug}/fields` uses the same request and response.
 - `POST /changes/{name}/in-progress`: a repeat call, or an unknown change name, also gives 200 `{}`. The Server writes nothing. The body can have `branch`, the current branch of the checkout, and the Server records it.
 - `DELETE /changes/{name}/in-progress`: checked tasks or recorded files give 409 `refused`. The envelope then also has `"checkedTasks":1,"touchedFiles":["src/login.rs"]`.
-- `POST /changes/{name}/archive`: each `specs` item has `capability` and four requirement counts: `added`, `modified`, `removed`, and `renamed`. `carryReview=true` and `carryVerify=true` archive the change with an open ticket of that station. The ticket moves into the archive with the change.
+- `POST /changes/{name}/archive`: each `specs` item has `capability` and four requirement counts: `added`, `modified`, `removed`, and `renamed`. `carryReview=true` and `carryVerify=true` archive the change with an open ticket of that station. The ticket moves into the archive with the change. The other three parameters do the same as the CLI flags of the same name. `skipSpecs=true` does not merge the delta specs, so the canonical specs do not change. `noValidate=true` skips the structure check, but not the merge check. `markTasksComplete=true` checks all tasks first and then archives. All five parameters are optional, and a missing one is `false`. A value other than `true` or `false` gets 400 `invalid_argument`. When the archive is refused, the Server writes nothing and checks no task. The Server has no code, so it checks a stamp against the tasks only. A client with a checkout compares the files first: see [stamps in a remote archive](#remote-archive-stamps).
+- An archive gets 409 `refused` when the structure check fails, when a delta spec has no operation, or when a change with the same name was already archived on that day. The `message` is the engine's text.
+- Each person who can write can use `skipSpecs`, `noValidate`, and `markTasksComplete` to skip the archive checks. To limit this, a host looks at the `archive` params `skipSpecs`, `noValidate`, and `markTasksComplete` in its [before-command hook](sdk-node.md#four-steps) and refuses when a value is `true`. The demonstration server has no hook, so all editors can use them.
 - `tasks/{taskId}/done`: `touchedFiles` lists the files of the task. `headCommit` is the commit that you saw them on. Both are optional, but send at least `{}`. A task that is already checked gives 200 with `alreadyDone` set to `true`.
 - `tasks/move`: `from` and `to` are task numbers that start at 1. The optional `before` puts the task before the target when `true`, and after it when `false`. Without `before`, the move direction decides. A number out of range gives 409 `refused`.
 
@@ -979,6 +1222,7 @@ If-Match: 2
 ```
 
 - To create an artifact that does not exist yet, use `If-Match: 0`.
+- When you write `specs/<capability>`, the body can have the optional boolean `newCapability`, for example `{"content":"…","newCapability":false}`. `false` says that this is not a new capability. When the name is not in the canonical specs and the change does not have this delta spec yet, the Server answers 409 `refused`, lists similar existing names in `message`, and writes nothing. `true` says that the capability is new. Without the field, the Server does not check the name. The CLI always sends the field with `new artifact spec`, and its value says whether you gave `--new`. A value that is not a boolean (`null` included) gets 400 `invalid_argument`. The other artifacts ignore the field.
 - When you write `tasks.md`, the Server adds a stable ID comment (`<!-- speclink-task:tsk_… -->`) to the end of each task line.
 
 ### Quality gates
@@ -988,13 +1232,23 @@ If-Match: 2
 | `POST /changes/{name}/review/rounds` | `{"content":"<Markdown of one ticket round>"}` | `{"round":1}` |
 | `POST /changes/{name}/review/stamp` | `{"accept":false,"agent":"claude-code","scope":[{"path":"src/login.rs","hash":"<64 characters>"}],"missing":[]}` | `{"change":"add-login"}` |
 | `DELETE /changes/{name}/review` | None | `{"change":"add-login"}` |
+| `GET /changes/{name}/stamps` | None | `{"change":"add-login","stations":[{"station":"review","scope":[{"path":"src/login.rs","hash":"<64 characters>"}],"ticket":{"rounds":1,"paths":["src/login.rs"]}}]}` |
+| `POST /changes/{name}/stamps/carry` | `{"headCommit":"<commit>","stations":[{"station":"review","ticketRounds":1,"files":[{"path":"src/login.rs","status":"rechecked","hash":"<64 characters>","recorded":"<64 characters>"}]}]}` | `{"change":"add-login","state":"carried"}` |
 
 - A round uses the same format as the stdin of `speclink review add-round`. It must have a `**Scope**:` line.
+- `GET /changes/{name}/stamps` lists only the stations with a stamp, review first. It gives the stamp also when the station has an open ticket. `ticket` is the open ticket: the number of its rounds, and the files that its rounds cover. Without an open ticket, the key is absent. The Server answers 404 `not_found` for an unknown change. It answers 409 `refused` when no station has a stamp, a code task is open, the number of tasks is not the same as at the stamp, or the last round of the ticket has a must-fix finding.
+- `POST /changes/{name}/stamps/carry` sends the result of the comparison in your checkout, for every station with a stamp and every file:
+  - `headCommit` is the commit at which you compared the files.
+  - `status` is `unchanged`, `rechecked`, `sameEdit`, or `changed`, as in [`review carry`](#review-carry). `hash` is the fingerprint of the file now, and it is absent when the file is gone. `recorded` is the fingerprint that you read in the stamp, and it is absent when the stamp does not cover the file. `ticketRounds` is the number of rounds that you read, and it is absent when there was no open ticket.
+  - In the response, `state` is `carried`, `unchanged`, or `needsRecheck`. Only `carried` writes. One commit updates both stamps and removes the tickets.
+  - The Server compares `recorded`, `ticketRounds`, the list of stations, and the list of files with what it has now. When they are different, somebody changed the stamps or the tickets after you read them. It answers 409 `refused` and writes nothing. Read again, and compare again. The files must be the ones that the stamp and the open ticket cover. A file that they do not cover is accepted only with the status `changed`.
+  - It answers 400 `invalid_argument` for a wrong request: a commit or a fingerprint that is not one, a `station` or a `status` that it does not know, a station or a file that is there twice, a `status` that the two fingerprints contradict, or a `rechecked` file that the open ticket does not cover.
+  - The Server has no code, so it does not check that the comparison is true. An editor who sends false results can also stamp without a check.
 - `GET /changes/{name}/review` gives `change`, `rounds`, `lastRound`, and `content` (the ticket text). Each round has `index`, `phase`, `patchHash`, `rules`, `scope`, and `findings`. Each finding has `severity`, `path`, and `text`. `rules` is null, or an object with `baseline` (`extend` or `replace`) and the lists `critical`, `warning`, and `suggestion`; only a discovery round that recorded its applied rules has the object.
 - The `scope` of a stamp holds content fingerprints from your working tree. It covers the files that the Scope lines of the ticket list. `hash` is the SHA-256 of the file content in lowercase hex. For UTF-8 text files, change CRLF to LF before you hash.
 - Put files that no longer exist in your working tree into `missing`. `scope` plus `missing` must be exactly the files that the ticket lists. The Server does not hash files again; it only compares the file sets.
 - All code tasks of the change must be done before a stamp. `accept: true` stamps even with must-fix findings (CRITICAL or WARNING) in the last round.
-- The stamp body can have the optional `headCommit`: the current commit of your checkout. The Server checks only its shape and records it on the stamp. It then appears as `review.commit` (or `verify.commit`) in the change responses.
+- The stamp body can have the optional `headCommit`: the current commit of your checkout. The Server checks only its shape and records it on the stamp. It then appears as `review.commit` (or `verify.commit`) in the change responses. Send it only when that commit has the content that you stamp: each file of `scope` has the same content on it, and no file of `missing` is on it. The `speclink` CLI sends it only in that case. The Server records `missing` on the stamp too, and its engine counts the must-fix findings that the last round still has (`outstanding`).
 
 ### Discussions
 
@@ -1009,6 +1263,7 @@ If-Match: 2
 | `POST /discussions/{slug}/seal` | `{"change":"add-auth"}` | `{"slug":"auth-scope","change":"add-auth"}` |
 | `POST /discussions/{slug}/archive` | None | `{"archivedTo":"discussions/archive/<file name>"}` |
 | `POST /discussions/{slug}/restore` | None | `{"slug":"board-search-bar","restoredFrom":"2026-11-10-board-search-bar.md"}` |
+| `POST /discussions/{slug}/set-cut` | `{"cut":"cut 3","changes":["b","c"]}` | `{"slug":"talk-a","cut":"cut 3","changes":["b","c"],"previousChanges":["name-a"],"unpromoted":["c"],"changed":true}` |
 | `DELETE /discussions/{slug}?force=true` | None | `{"slug":"board-search-bar"}` |
 
 - `POST /discussions`: `slug` is optional; without it, the Server makes one from `topic`. A slug uses lowercase letters and digits with single hyphens. A bad slug gives 400 `invalid_argument`. The optional `kind` accepts only `improve` today. The optional `fields` holds the free fields that the discussion starts with.
@@ -1016,6 +1271,7 @@ If-Match: 2
 - `promote`: `name` is optional. The optional `fields` holds the free fields that the new change starts with. `promote` and `seal` accept an optional `last: true`. It marks the final change that the conclusion plans, and it clears the hold flag of the record.
 - `seal`: first link the change to the discussion with `link`. Without the link, the Server answers 409 `refused`.
 - `POST /discussions/{slug}/restore`: brings back the newest archived record of the slug, with its content unchanged. `restoredFrom` is the file name that the record had in the archive. When the slug has a live record, the Server answers 409 `refused`. When the slug has no archived record, the Server answers 404 `not_found`.
+- `POST /discussions/{slug}/set-cut`: `cut` is the cut number, and `changes` has one or more names. The response has the same six keys as `speclink discuss set-cut --json`. An empty `changes` or a name that is not kebab-case gives 400 `invalid_argument`. When the discussion does not exist or the conclusion has no cut with that number, the Server answers 404 `not_found`. When the discussion is archived, two cuts have that number, or the line of the cut cannot be changed in place, the Server answers 409 `refused`. When the names are the same as in the bold, the Server answers 200 with `changed: false`, writes nothing, and sends no event. After a write, `GET /discussions/{slug}` gives the new names in `content` and `cuts`.
 - `DELETE /discussions/{slug}`: `force` is `false` by default. A discussion with rounds needs `force=true`; without it, the Server answers 409 `refused`. The Server does not delete an archived discussion; it also answers 409 `refused`.
 
 ### Project data
@@ -1027,7 +1283,7 @@ If-Match: 2
 | `PUT /board-order` (with `If-Match: "16"`) | `{"content":"{\"changes\":{\"add-logout\":\"a\"}}"}` | `{"revision":17}` |
 
 - `PUT /language` takes the full shared vocabulary document and replaces the stored one. `created` tells if this call created a document that did not exist. When `content` is empty or has only whitespace, the Server answers 400 `invalid_argument`, and the document does not change. Write access is sufficient: the endpoint does not need the permission to change workflow policy.
-- `PUT /config` takes the full config document. The Server parses it first and answers 422 `invalid_config` when it cannot.
+- `PUT /config` takes the full config document. The Server parses it first and answers 422 `invalid_config` when it cannot. It also answers 422 `invalid_config` when `locale`, `spec_locale`, or `conversation` has a value outside its set (for example `conversation: casual`), before it compares the revision.
 - `POST /context` can take `change` in the body to get only the documents of that change. Send `{}` to get all documents. The response has `snapshotId`, `digest`, and `documents`. Each document has `path`, `content`, `revision`, and `digest`. The CLI uses it to mirror the documents of the Server into the read-only local folder `.speclink/context/`.
 - The board-order `content` is JSON text in the form `{"changes":{"<change>":"<rank key>"},"discussions":{…}}`. `PUT /board-order` stores the content as it is. `GET /plan` and `POST /changes/{name}/rank` read it, and they treat an unreadable section as "no order". When `rank` writes it back, it keeps only the rank keys of active changes, and it returns the discussions section unchanged.
 
@@ -1091,7 +1347,7 @@ The response of `GET /changes/{name}/evidence`:
 ```text
 POST /skills
 {"targets":[{"tool":"claude"},{"tool":"my-agent","custom":{"invocation":"tool-call"}}],"contents":true}
-→ {"version":"v1.58.0","targets":[{"tool":"claude","skills":[{"name":"apply","digest":"<digest>","content":"…"}]},{"tool":"my-agent","skills":[…]}]}
+→ {"version":"v1.76.0","targets":[{"tool":"claude","skills":[{"name":"apply","digest":"<digest>","content":"…"}]},{"tool":"my-agent","skills":[…]}]}
 ```
 
 - `targets` lists the tools that you want skills for: one at least, and 32 at most. A built-in tool has only `tool`. A custom tool also has `custom.invocation`. An unknown tool gives 400 `invalid_argument`.
@@ -1176,7 +1432,7 @@ Optional:
 | `restaleFrom` | Source discussions with a new conclusion that this change must take in again |
 | `metaError` | The cause, when the metadata is corrupt |
 | `modifiedAt` | The time of the last modification of a document of the change, as an RFC 3339 UTC time. It does not appear when the store cannot tell. |
-| `review`, `verify` | The state of the review station and of the verify station. See [The station state object](#station-state) below. A list item has no `scope`. |
+| `review`, `verify` | The state of the review station and of the verify station. See [The station state object](#station-state) below. A list item has no `scope` and no `missing`. |
 | `branch` | The branch that the start marker recorded, or the branch from the landing report |
 | `landedCommit` | The commit of the landing report |
 | `fields` | The free fields. It does not appear when the change has none. |
@@ -1184,23 +1440,24 @@ Optional:
 | `stage` | `proposed`, `in-progress`, or `ready`, by the same stage rule as the engine. It does not appear when the metadata is corrupt. |
 | `createdById` | The creator's identifier, as the metadata records it. As with `claimedById`, a host must not use a secret value as the identifier. |
 | `readyAt` | The date every task got checked, `YYYY-MM-DD`. It appears only while the change has at least one task and every task is checked. |
+| `openQuestions` | The number of questions that the design leaves open. The rule is the same as for the key of [`list --json --detail`](#list-detail). It does not appear when the change has no design, the design has no `## Open Questions` section, or the metadata is corrupt. An older Server does not send it. |
 
 ```json
 { "name": "add-login", "summary": "", "status": "in-progress", "completedTasks": 0, "totalTasks": 2, "startedAt": "2026-10-07", "createdBy": "Demo <demo@example.com>", "createdById": "u_42", "created": "2026-10-07", "modifiedAt": "2026-10-07T03:12:45Z", "review": { "state": "inProgress" }, "verify": { "state": "none" }, "branch": "speclink/add-login", "whyExcerpt": "Sign-in needs a second rule.", "stage": "in-progress" }
 ```
 
-Of these fields, `speclink list --json` prints only `restaleFrom`, `metaError`, `deltaCapabilities`, `created`, `modifiedAt`, and `fields`. It does not print `review`, `verify`, `branch`, or `landedCommit`. With `--detail`, it also prints `review`, `verify`, `branch`, `createdBy`, `fromDiscussions`, `whyExcerpt`, `stage`, `startedAt`, `createdById`, and `readyAt`, makes `landed` from `landedCommit`, and makes `claimed` from `claimedBy`, `claimedById`, and `claimedAt`. See [`speclink list --json --detail`](#list-detail). `GET /changes` always has `summary`, also when it is an empty string. `list --json` leaves out `summary` when it is empty.
+Of these fields, `speclink list --json` prints only `restaleFrom`, `metaError`, `deltaCapabilities`, `created`, `modifiedAt`, and `fields`. It does not print `review`, `verify`, `branch`, or `landedCommit`. With `--detail`, it also prints `review`, `verify`, `branch`, `createdBy`, `fromDiscussions`, `whyExcerpt`, `stage`, `startedAt`, `createdById`, `readyAt`, and `openQuestions`, makes `landed` from `landedCommit`, and makes `claimed` from `claimedBy`, `claimedById`, and `claimedAt`. See [`speclink list --json --detail`](#list-detail). `GET /changes` always has `summary`, also when it is an empty string. `list --json` leaves out `summary` when it is empty.
 
 ### `GET /changes/{name}`
 
-Always present: `changeName`, `schemaName`, `isComplete`, `applyRequires`, and `artifacts`. Each artifact has `id`, `outputPath`, and `status`, plus `missingDeps` when it is blocked.
+Always present: `changeName`, `schemaName`, `isComplete`, `applyRequires`, and `artifacts`. Each artifact has `id`, `outputPath`, and `status`, plus `missingDeps` when it is blocked. Each artifact also has `required`, with the same meaning as in [`speclink status --change <change> --json`](#status-json). An older Server does not send it: read a missing `required` as "no data", not as `false`.
 
 Optional fields:
 
 - `created`, `fromDiscussions`, `deltaCapabilities`, `createdBy`, `createdWith`, `startedAt`, `startedBy`, and `claimedBy`. `created` appears only when the metadata holds both the schema and the creation date.
 - `claimedById` and `claimedAt`: the identifier of the claim holder and the time of the claim. They follow the same rules as in the change list above.
 - `createdById` and `readyAt`: the creator's identifier and the ready date. They follow the same rules as in the change list above.
-- `review` and `verify`: the station state objects. A stamped station also has `scope` here.
+- `review` and `verify`: the station state objects. A stamped station also has `scope` here, and `missing` when the stamp recorded it.
 - `branch`: the branch that the start marker recorded, or the branch from the landing report.
 - `landedCommit`, `landedAt`, and `landedBy`: the commit of the landing report, the report time (RFC 3339), and the reporter.
 - `fields`: the free fields.
@@ -1208,7 +1465,7 @@ Optional fields:
 CLI `show` in remote mode and the detail page of the desktop app use these fields.
 
 ```json
-{ "changeName": "add-login", "schemaName": "spec-driven", "isComplete": false, "applyRequires": ["tasks"], "artifacts": [{ "id": "tasks", "outputPath": "tasks.md", "status": "done" }], "created": "2026-10-07", "createdBy": "Demo <demo@example.com>", "createdById": "u_42", "createdWith": "claude", "startedAt": "2026-10-07", "startedBy": "Demo <demo@example.com>", "branch": "speclink/add-login", "landedCommit": "0123456789ab", "landedAt": "2026-10-08T10:10:00+08:00", "landedBy": "Demo <demo@example.com>", "fields": { "ticket": "PROJ-1" } }
+{ "changeName": "add-login", "schemaName": "spec-driven", "isComplete": false, "applyRequires": ["tasks"], "artifacts": [{ "id": "tasks", "outputPath": "tasks.md", "status": "done", "required": true }], "created": "2026-10-07", "createdBy": "Demo <demo@example.com>", "createdById": "u_42", "createdWith": "claude", "startedAt": "2026-10-07", "startedBy": "Demo <demo@example.com>", "branch": "speclink/add-login", "landedCommit": "0123456789ab", "landedAt": "2026-10-08T10:10:00+08:00", "landedBy": "Demo <demo@example.com>", "fields": { "ticket": "PROJ-1" } }
 ```
 
 ### <a id="station-state"></a>The station state object
@@ -1218,24 +1475,41 @@ CLI `show` in remote mode and the detail page of the desktop app use these field
 | Field | Content |
 | --- | --- |
 | `state` | `none` (no ticket and no stamp), `inProgress` (an open ticket), or `stamped`. Treat an unknown value as "no data". |
-| `stampedAt`, `stampedBy`, `stampedWith` | The time of the stamp, the person, and the agent. They appear only for a stamped station. |
+| `stampedAt`, `stampedBy`, `stampedWith` | The date of the stamp (`YYYY-MM-DD`), the person, and the agent. They appear only for a stamped station. |
+| `stampedAtTime` | The time of the stamp as the change data records it: RFC 3339 with the time zone, to the second. It does not appear when the data records a date only. |
+| `carriedAt` | The time when a merge carried the stamp over, as the change data records it: RFC 3339 with the time zone. It does not appear when no merge did that. |
 | `rounds` | For a stamped station, the number of ticket rounds before the stamp. For an open ticket, the number of rounds in the ticket; it does not appear when the ticket does not parse. |
 | `tasksTotal` | The total number of tasks at the stamp |
-| `commit` | The commit that the stamping client reported. The Server does not check it. |
+| `outstanding` | The number of must-fix findings (CRITICAL or WARNING) that the last round still had at the stamp. Above 0 means a stamp with `accept: true`. A stamp from before this record has none. |
+| `commit` | The commit that the stamping client reported. The Server does not check it. The `speclink` CLI reports HEAD only when the files of the stamp have the same content on HEAD as in its working tree. |
 | `scope` | The `path` and `hash` of each file that the stamp covers. It appears only in the response for one change. |
+| `missing` | The paths that were gone from the working tree at the stamp: the `missing` of the stamp request. It appears only in the response for one change, and only when it has at least one path. |
 
 ```json
-{ "state": "stamped", "stampedAt": "2026-11-02T14:03:44+08:00", "stampedBy": "Demo <demo@example.com>", "stampedWith": "claude-code", "rounds": 2, "tasksTotal": 5, "commit": "0123456789ab", "scope": [{ "path": "src/login.rs", "hash": "<64 characters>" }] }
+{ "state": "stamped", "stampedAt": "2026-11-02", "stampedAtTime": "2026-11-02T14:03:44+08:00", "stampedBy": "Demo <demo@example.com>", "stampedWith": "claude-code", "outstanding": 0, "rounds": 2, "tasksTotal": 5, "commit": "0123456789ab", "scope": [{ "path": "src/login.rs", "hash": "<64 characters>" }] }
 ```
 
 - The Server reports facts only. A client with a checkout decides whether files changed after the stamp: it compares the fingerprints in `scope` with the working tree, and `tasksTotal` with the current number of tasks.
 - When the metadata of the change is corrupt, or when the Server does not report station states yet, the `review` and `verify` keys do not appear. A client treats both cases as "no data".
+- An older Server does not send `outstanding`, `stampedAtTime`, `carriedAt`, and `missing`. A client reads an absent key as "no record".
 
 ### <a id="archived-items"></a>Each item of `GET /archived`
 
 Always present: `datedName`, `date`, `name`, `specCount`, `fromDiscussions`.
 
-Optional: `tasksTotal`, `tasksDone`, `createdBy`, `createdById`, `fields`, `deltaCapabilities` (the capabilities of the delta specs, in ascending order; as many as `specCount`), and the two station outcomes `reviewOutcome` and `verifyOutcome`. An outcome is `none` (the station did not run), `stamped`, or `notPassed` (the archive took an open ticket). If the archived documents hold a ticket, the outcome is `notPassed`, also when the metadata still has a stamp.
+Optional: `tasksTotal`, `tasksDone`, `createdBy`, `createdById`, `fields`, `deltaCapabilities` (the capabilities of the delta specs, in ascending order; as many as `specCount`), `whyExcerpt` (the first line with content in the first Why section of the archived proposal, not cut; the same value as the key of [`list --archived --json`](#list-archived)), and the two station outcomes `reviewOutcome` and `verifyOutcome`. An outcome is `none` (the station did not run), `stamped`, or `notPassed` (the archive took an open ticket). If the archived documents hold a ticket, the outcome is `notPassed`, also when the metadata still has a stamp.
+
+### <a id="archived-change"></a>The response of `GET /archived/{name}`
+
+`{name}` is found with the rule of `artifact cat --change`: the archived name gives that archive, and the change's own name gives its newest archive. An active change with the same name does not hide its archive: the route never answers with an active change. When no archived change has the name, the Server answers 404 `not_found`. `GET /changes/{name}` still answers 404 for an archived name. The route only reads. In a host that embeds the engine, the route asks the before-command hook as `show` first.
+
+Always present: `name` (the change's own name), `archivedAs`, and `archivedAt` (the same value as in `show --json`).
+
+Optional: `archivedBy`, `schemaName` and `created` (both or neither), `fromDiscussions`, `restaleFrom`, `deltaCapabilities`, `review`, `verify`, `branch`, `landedCommit`, `landedAt`, `landedBy`, `fields`, `createdBy`, `createdById`, `claimedBy`, `claimedById`, `claimedAt`, `startedAt`, `readyAt`, and `metaUnreadable`. These keys have the names and the meanings that they have in `GET /changes/{name}` and in the change list. The `state` of a station is `stamped` or `notPassed`, and a stamped station has its `scope`. `metaUnreadable` is `true` only when the archived metadata does not parse: the response then has no `review`, no `verify`, and no `readyAt`. The response has no document text: read the documents from `GET /archived/{datedName}/artifacts/{path}`. A client that does not know `notPassed` reads the station as unknown.
+
+```json
+{ "name": "add-login", "archivedAs": "2026-11-30-add-login", "archivedAt": "2026-11-30T10:20:00+08:00", "schemaName": "spec-driven", "created": "2026-11-01", "deltaCapabilities": ["auth"], "fields": { "archive-reason": "the code is in another repo" }, "review": { "state": "stamped", "stampedAt": "2026-11-29", "rounds": 2, "tasksTotal": 5, "scope": [{ "path": "src/login.rs", "hash": "<64 characters>" }] }, "verify": { "state": "notPassed" } }
+```
 
 ### Each item of `GET /discussions`
 

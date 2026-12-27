@@ -70,20 +70,24 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
 
    If there are no artifact files AND no tracked source files, inform the user that there is nothing to commit and STOP.
 
-   Run `speclink artifact cat proposal --change "<name>"`. Extract the first sentence from the Why section (or Problem/Summary section if Why is absent).
+   Run `speclink artifact cat proposal --change "<name>"` to read the proposal.
 
-   Generate a message in this format:
+   **Subject**: {{COMMIT_SUBJECT}}
+
+   **Body**: {{COMMIT_BODY}}
+
+   The whole message (the templates below write this subject as `<subject from step 5>`):
 
    ```
-   speclink(<change-name>): <summary>
+   <subject>
+
+   <body by the project's convention, when it asks for one>
 
    Change: <change-name>
    Tasks: <completed>/<total> complete
    ```
 
-   Task progress is the change's `completedTasks` and `totalTasks` in `speclink list --json`.
-
-   If the archive sub-flow runs later (step 7a), the commit message gains an `Archived: yes` line — see step 7a.
+   If step 7a archives the change, the commit message gains an `Archived: yes` line — see step 7a.
 
 6. **Display commit plan and message**
 
@@ -114,7 +118,9 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
    - ??  tmp/scratch.js
 
    ### Commit Message
-   speclink(<change-name>): <summary>
+   <subject from step 5>
+
+   <body by the project's convention, when it asks for one>
 
    Change: <change-name>
    Tasks: <completed>/<total> complete
@@ -152,9 +158,12 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
    - Show a numbered list of all dirty files (included and excluded)
    - Ask which files to add or remove, and whether to adjust the commit message
    - Re-display the updated commit plan and message (step 6), then ask for confirmation again
+   - Leave a message the user changed exactly as the user wrote it through the remaining steps: do not add the fixed lines of step 5 or, after an archive, `Archived: yes`
 
    If the user selects "Archive first, then commit together":
    - Proceed to step 7a (Archive sub-flow) before continuing to step 8
+
+   **A confirmation handed over by `/speclink:quality`.** Its closing options show the full plan and message before the question, so the user's choice of **Stamp, archive and commit** or **Stamp and commit** is the confirmation of this step. Do not ask again. Keep the message shown there word for word. **Stamp, archive and commit** counts as "Archive first, then commit together": go to step 7a. **Stamp and commit** goes to step 8. Compare once, before anything is staged: after the archive in step 7a-iii, else right here. Set the uncommitted files (`git -c core.quotepath=false status --porcelain --untracked-files=all`) beside the files shown there. A file more or a file less → display the updated plan and message (step 6) and ask for confirmation; change the message only when the different files make it wrong. After the answer, do not ask about the same content again. The user started this skill directly → nothing was handed over, and the question above is asked.
 
 7a. **Archive sub-flow** (only when the user selected "Archive first, then commit together")
 
@@ -169,7 +178,7 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
       - Display the list of incomplete tasks — the `- [ ]` lines of `speclink artifact cat tasks --change "<name>"`
       - Use the **AskUserQuestion tool** to ask: "These tasks are still incomplete. Mark all as complete before archiving?"
         - **Yes**: set a flag to pass `--mark-tasks-complete` to `speclink archive`
-        - **No**: proceed without the flag (archive will continue with a warning)
+        - **No**: skip the archive and only commit — give the reason in the option: `speclink archive` refuses a change with incomplete tasks. Do not run `speclink archive`; continue to step 8 with the files and the message the user already confirmed
 
     **7a-ii. Delta spec completeness check**
 
@@ -223,7 +232,7 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
     1. The archive ran on the Server and moved no file in this checkout
     2. The commit set stays as it was: the source files
     {{/SPEC_IN_CHECKOUT}}
-    3. Regenerate the commit message with an `Archived: yes` line appended to the body
+    3. Generate the commit message again by step 5, now for a commit that archives the change: the project's convention can set another subject for such a commit. The archive took the change out of `speclink list --json` and every task is complete now, so the `Tasks:` line is `<total>/<total> complete`, with the `totalTasks` from before the archive. Append an `Archived: yes` line to the body. A message the user changed stays as it is (step 7), and so does a message handed over by `/speclink:quality`, the latter unless the different files make it wrong (step 7)
     4. Display an **updated commit plan and message** as one visible message, showing all sections:
 
     ```
@@ -256,14 +265,16 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
 
     {{/SPEC_IN_CHECKOUT}}
     ### Commit Message
-    speclink(<change-name>): <summary>
+    <subject from step 5>
+
+    <body by the project's convention, when it asks for one>
 
     Change: <change-name>
     Tasks: <completed>/<total> complete
     Archived: yes
     ```
 
-    5. Use the **AskUserQuestion tool** again to confirm the updated plan and message (the archive option is no longer offered). Only continue to step 8 after this re-confirmation.
+    5. Use the **AskUserQuestion tool** again to confirm the updated plan and message (the archive option is no longer offered). Only continue to step 8 after this re-confirmation. A confirmation handed over by `/speclink:quality` (step 7) stands in for this question when the comparison of step 7 finds no difference; when it finds one, ask.
 
     {{#SPEC_IN_CHECKOUT}}
     6. Close the sub-flow with the reminders below. Print them once, wherever the flow ends: after the step 10 result, or right where the user stops at the re-confirmation above — the archive has already run either way, and after a stop its file moves are still uncommitted, so also remind the user to commit them with a plain git commit:
@@ -290,7 +301,7 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
 
          Policy off, or only one such change → name `next` alone. A null `next`, or a `plan` failure (a dependency cycle) → say nothing about ordering. This too is a reminder only — never run apply yourself.
 
-8. **Selective staging (and submodule commits first, if any)**
+8. **Selective staging**
 
    When confirmed changes include files inside a git submodule:
    - Check the submodule's branch (`git -C "<submodule-path>" branch --show-current`). Inside a linked worktree (when the superproject branch is `speclink/<change-name>`) if the submodule is on a detached HEAD, create or check out branch `speclink/<change-name>` inside the submodule first so its commit is reachable by branch name.
@@ -306,11 +317,14 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
 
    **NEVER use `git add .` or `git add -A`.** Each file must be staged explicitly.
 
+   A renamed file (`old -> new`) is confirmed under both paths. `git add` finds no file under a path that is already gone from the index, such as the old path of a `git mv` → its removal is already staged: go on with the next file.
+
 9. **Commit**
 
-   ```bash
-   git commit -m "<message>"
-   ```
+   The commit holds the confirmed files alone. List what is staged now with `git -c core.quotepath=false diff --cached --name-only --no-renames`:
+
+   - Every file on the list is confirmed → `git commit -m "<message>"`.
+   - The list also holds a file that is not confirmed → name the confirmed files of the list, and no path that is not on it: `git commit -m "<message>" -- <file1> <file2> ...`. The other file stays staged and out of the commit. Then run `git add` again on each named file that still exists: a pre-commit hook can have rewritten it. During a merge or a cherry-pick, git refuses this form → report its message and stop: the user decides about the other file.
 
 9a. **Report the landing**
 
@@ -323,7 +337,7 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
     Skip this step in these two cases, and say which one applied:
 
     - The current branch (`git branch --show-current`) is `speclink/<change-name>`, the change's branch of a linked worktree. That commit is not the landing yet: `/speclink:worktree-merge` reports it after the merge.
-    - The archive sub-flow ran (step 7a). The change is archived now, and a landing report needs an active change.
+    - The archive itself ran in step 7a-iii. The change is archived now, and a landing report needs an active change. When the sub-flow skipped the archive, the change is still active: report.
 
     On any other branch, report. The engine does not know which branch is the main one; a host that needs to know checks the recorded commit and branch itself.
 
@@ -346,7 +360,7 @@ This is a **utility skill** (not a workflow step). It reads source file tracking
 ```
 ## Committed: <change-name>
 
-**Commit:** <short-hash> speclink(<change-name>): <summary>
+**Commit:** <short-hash> <subject from step 5, or the user's own when the user changed it>
 **Files:** <N> files committed (<A> artifacts, <S> source files)
 **Tasks:** <completed>/<total> complete
 **Landing:** reported ✓ — or "left to the worktree merge", "not reported: the change is archived", or the verb's refusal message
@@ -367,7 +381,7 @@ No dirty files found for this change (no modified artifacts, no tracked source f
 Check these before you commit:
 
 - [ ] Every file was staged individually with `git add <file>` — no `git add .` or `git add -A` (step 8).
-- [ ] The user confirmed the exact file list; nothing unconfirmed was committed, and nothing was staged silently (step 7).
+- [ ] The user confirmed the exact file list; nothing unconfirmed was committed, and nothing was staged silently (step 7). A confirmation handed over by `/speclink:quality` counted only for the files and the message shown there.
 - [ ] **NEVER ask for confirmation before the commit plan and the full commit message have been output as visible message text** — the confirmation question must not reference content that was never displayed in the conversation (e.g., "the plan above" when no plan was shown). This applies equally to the plain-text fallback: display first, then ask.
 {{#SPEC_IN_CHECKOUT}}
 - [ ] A missing evidence record produced a warning, not a block — artifact-only commits are valid (step 6).

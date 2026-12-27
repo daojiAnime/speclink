@@ -25,7 +25,7 @@ afterEach(() => {
   writeText.mockReset();
 });
 
-const btn = () => screen.getByRole("button", { name: "複製名稱" });
+const btn = () => screen.getByRole("button", { name: "复制名称" });
 const hasCheck = () => btn().querySelector("svg.lucide-check") !== null;
 /** 讓 promise 的 then 跑完（假計時器下也適用）。 */
 const flush = () => act(async () => {});
@@ -34,19 +34,19 @@ describe("CopyButton", () => {
   it("預設寫入 navigator.clipboard，成功後呈勾號並以 status 宣告已複製", async () => {
     writeText.mockResolvedValue();
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    render(<CopyButton value="demo" label="複製名稱" />);
+    render(<CopyButton value="demo" label="复制名称" />);
     expect(hasCheck()).toBe(false);
     fireEvent.click(btn());
     await flush();
     expect(writeText).toHaveBeenCalledWith("demo");
     expect(hasCheck()).toBe(true);
-    expect(screen.getByRole("status").textContent).toBe("已複製");
+    expect(screen.getByRole("status").textContent).toBe("已复制");
   });
 
   it("onCopy 覆寫剪貼簿路徑：以 value 呼叫、不碰 navigator.clipboard", async () => {
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const onCopy = vi.fn();
-    render(<CopyButton value="demo" label="複製名稱" onCopy={onCopy} />);
+    render(<CopyButton value="demo" label="复制名称" onCopy={onCopy} />);
     fireEvent.click(btn());
     await flush();
     expect(onCopy).toHaveBeenCalledWith("demo");
@@ -56,7 +56,7 @@ describe("CopyButton", () => {
 
   it("成功後勾號維持 1.5 秒內、之後復原", () => {
     vi.useFakeTimers();
-    render(<CopyButton value="demo" label="複製名稱" onCopy={() => {}} />);
+    render(<CopyButton value="demo" label="复制名称" onCopy={() => {}} />);
     fireEvent.click(btn());
     expect(hasCheck()).toBe(true);
     act(() => {
@@ -71,7 +71,7 @@ describe("CopyButton", () => {
 
   it("失敗不拋錯、不呈勾號：onCopy reject", async () => {
     render(
-      <CopyButton value="demo" label="複製名稱" onCopy={() => Promise.reject(new Error("denied"))} />,
+      <CopyButton value="demo" label="复制名称" onCopy={() => Promise.reject(new Error("denied"))} />,
     );
     fireEvent.click(btn());
     await flush();
@@ -80,7 +80,7 @@ describe("CopyButton", () => {
 
   it("失敗不拋錯、不呈勾號：沒有 clipboard API", async () => {
     vi.stubGlobal("navigator", {});
-    render(<CopyButton value="demo" label="複製名稱" />);
+    render(<CopyButton value="demo" label="复制名称" />);
     expect(() => fireEvent.click(btn())).not.toThrow();
     await flush();
     expect(hasCheck()).toBe(false);
@@ -93,7 +93,7 @@ describe("CopyButton", () => {
       new Promise<void>((r) => {
         resolve = r;
       });
-    const { unmount } = render(<CopyButton value="demo" label="複製名稱" onCopy={pending} />);
+    const { unmount } = render(<CopyButton value="demo" label="复制名称" onCopy={pending} />);
     fireEvent.click(btn());
     unmount();
     await act(async () => resolve());
@@ -104,7 +104,7 @@ describe("CopyButton", () => {
     const onRow = vi.fn();
     render(
       <div onClick={onRow}>
-        <CopyButton value="demo" label="複製名稱" onCopy={() => {}} />
+        <CopyButton value="demo" label="复制名称" onCopy={() => {}} />
       </div>,
     );
     fireEvent.click(btn());
@@ -112,16 +112,16 @@ describe("CopyButton", () => {
   });
 
   it("size=sm 呈外框小鈕與「複製／已複製」文字", async () => {
-    render(<CopyButton value="demo" label="複製名稱" size="sm" onCopy={() => {}} />);
-    expect(btn().textContent).toContain("複製");
+    render(<CopyButton value="demo" label="复制名称" size="sm" onCopy={() => {}} />);
+    expect(btn().textContent).toContain("复制");
     expect(btn().className).toContain("border");
     fireEvent.click(btn());
     await flush();
-    expect(btn().textContent).toContain("已複製");
+    expect(btn().textContent).toContain("已复制");
   });
 
   it("成功後標上 data-copied，呼叫端可據此讓 hover 才顯現的鈕保持可見", () => {
-    render(<CopyButton value="demo" label="複製名稱" onCopy={() => {}} />);
+    render(<CopyButton value="demo" label="复制名称" onCopy={() => {}} />);
     expect(btn().hasAttribute("data-copied")).toBe(false);
     fireEvent.click(btn());
     expect(btn().hasAttribute("data-copied")).toBe(true);
@@ -146,7 +146,7 @@ describe("CopyButton", () => {
   // absolute 的朗讀區不釘位置會停在捲動區外的深處，撐高 desktop 的 main。
   // 這是 class 字面守門（jsdom 不算版面），版面本身由該 Scenario 的 Mac 實機手動任務確認。
   it("隱藏朗讀區釘在定位容器左上角（sr-only top-0 left-0）", () => {
-    render(<CopyButton value="demo" label="複製名稱" />);
+    render(<CopyButton value="demo" label="复制名称" />);
     const live = screen.getByRole("status");
     expect(live.classList).toContain("sr-only");
     expect(live.classList).toContain("top-0");

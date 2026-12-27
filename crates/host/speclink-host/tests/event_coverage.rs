@@ -14,8 +14,9 @@
 //! command: it replaces the whole scope, and its one `scope-imported` event
 //! means exactly that.
 
-use speclink_core::command::{Command, COMMAND_NAMES};
+use speclink_core::command::{Command, StampVerdicts, COMMAND_NAMES};
 use speclink_core::config::WorkflowConfigEdit;
+use speclink_core::station::{CarryFile, CarryStatus, StationId};
 use speclink_host::commit::event_resource;
 use speclink_host::kit::{Caller, Hooks, HostKit, Identity};
 use speclink_host::read_only::is_read;
@@ -127,6 +128,10 @@ fn rows() -> Vec<Row> {
     let two_promoted = record("two", "promoted", Some("add-two"), true);
     let from_two = "schema: spec-driven\nfrom_discussion: two\n";
     let demo_done: &[(&str, &str)] = &[("changes/demo/tasks.md", DONE_TASKS)];
+    let stamped_demo = format!(
+        "{META}reviewed_at: 2026-11-02\nreviewed_tasks_total: 1\nreviewed_scope:\n  - path: src/a.rs\n    hash: {}\n",
+        "a".repeat(64)
+    );
     vec![
         row("new change", new_change("solo", None)),
         row("new change --from-discussion", new_change("add-two", Some("two"))).seed(&[("discussions/two.md", two_concluded.as_str())]),
@@ -200,6 +205,15 @@ fn rows() -> Vec<Row> {
         row("discuss archive", Command::DiscussArchive { slug: s("talk") }),
         row("discuss restore", Command::DiscussRestore { slug: s("old") })
             .seed(&[("archive/discussions/2026-11-01-old.md", record("old", "concluded", None, true).as_str())]),
+        row(
+            "discuss set-cut",
+            Command::DiscussSetCut { slug: s("cuts"), cut: s("cut 1"), changes: vec![s("add-b"), s("add-c")] },
+        )
+        .seed(&[(
+            "discussions/cuts.md",
+            "---\nslug: cuts\nstatus: concluded\ncreated: 2026-11-01\n---\n\n## Context\n\nx\n\n## Rounds\n\n\
+             ## Conclusion\n\n**Decision**: 分刀。\n\n- **cut 1 `add-a`**: 一\n",
+        )]),
         row("discuss discard", Command::DiscussDiscard { slug: s("talk"), force: false }),
         row("language replace", Command::LanguageReplace { content: s("# Language\n") }),
         row("review add-round", Command::ReviewAddRound { change: s("demo"), content: s(SCOPE) }),
@@ -235,6 +249,25 @@ fn rows() -> Vec<Row> {
         row("verify discard", Command::VerifyDiscard { change: s("demo") })
             .seed(demo_done)
             .after(Command::VerifyAddRound { change: s("demo"), content: s(SCOPE) }),
+        row(
+            "stamp carry",
+            Command::StampCarry {
+                change: s("demo"),
+                head_commit: s("0123456789ab"),
+                stations: vec![StampVerdicts {
+                    station: StationId::Review,
+                    ticket_rounds: None,
+                    files: vec![CarryFile {
+                        path: s("src/a.rs"),
+                        status: CarryStatus::SameEdit,
+                        hash: Some("b".repeat(64)),
+                        recorded: Some("a".repeat(64)),
+                    }],
+                }],
+            },
+        )
+        .seed(demo_done)
+        .seed(&[("changes/demo/.meta.yaml", stamped_demo.as_str())]),
         row(
             "workflow-config edit",
             Command::WorkflowConfigEdit { edit: WorkflowConfigEdit::Policy { key: s("tdd"), value: s("true") }, dry_run: false },

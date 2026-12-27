@@ -6,7 +6,7 @@ import { readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
-import { createHost } from '../index.js'
+import { commandNames, createHost } from '../index.js'
 import { BAD_CONFIG, cliBin, cliJson, fsEngine, makeFsFixture, projectFiles, rejection } from './helpers'
 import { memoryPort } from './memory-port'
 
@@ -215,6 +215,97 @@ describe('instructions 經宿主套件回報的語言與紀律說明', () => {
     const specs = (await fsEngine(root).dispatch(argv)) as Instructions
     expect(specs).toEqual(cliJson(root, argv))
     expect(specs.locale).toBe('Simplified Chinese (简体中文)')
+  })
+})
+
+// workflow-config「workflow-config conversation 動詞」：dispatch 與 CLI 的結果相等、沿用讀流程
+// 設定的命令名稱、beforeCommand 的 read 接受這個動詞。
+describe('workflow-config conversation', () => {
+  it.each([
+    ['', 'plain'],
+    ['conversation: technical\n', 'technical'],
+  ])('dispatch 回傳有效值，和 CLI 的 --json 相等（設定 %j）', async (line, value) => {
+    const root = fsProject(`schema: spec-driven\n${line}`)
+    for (const argv of [
+      ['workflow-config', 'conversation'],
+      ['workflow-config', 'conversation', '--json'],
+    ]) {
+      const got = await fsEngine(root).dispatch(argv)
+      expect(got).toEqual({ conversation: value })
+      expect(got).toEqual(cliJson(root, ['workflow-config', 'conversation', '--json']))
+    }
+  })
+
+  it('createEngine 的 dispatch 套用 Node 程序的 SPECLINK_CONVERSATION，宿主套件不讀環境變數', async () => {
+    const root = fsProject('schema: spec-driven\n')
+    const port = memoryPort()
+    port.seed('s1', { 'config.yaml': 'schema: spec-driven\n' })
+    const host = createHost({ store: port.store })
+    const before = process.env.SPECLINK_CONVERSATION
+    process.env.SPECLINK_CONVERSATION = ' Technical '
+    try {
+      const got = await fsEngine(root).dispatch(['workflow-config', 'conversation'])
+      expect(got).toEqual({ conversation: 'technical' })
+      expect(got).toEqual(cliJson(root, ['workflow-config', 'conversation', '--json']))
+      const hosted = await host.dispatch({
+        identity: { id: 'u_1', displayName: 'Alice' },
+        scope: 's1',
+        argv: ['workflow-config', 'conversation'],
+      })
+      expect(hosted).toEqual({ conversation: 'plain' })
+    } finally {
+      if (before === undefined) delete process.env.SPECLINK_CONVERSATION
+      else process.env.SPECLINK_CONVERSATION = before
+    }
+  })
+
+  it('宿主的 beforeCommand 收到 changedKeys 為 conversation', async () => {
+    const port = memoryPort()
+    port.seed('s1', { 'config.yaml': 'schema: spec-driven\n' })
+    const asked: { command: string; changedKeys?: string[] }[] = []
+    const host = createHost({
+      store: port.store,
+      hooks: { beforeCommand: (info) => void asked.push({ command: info.command, changedKeys: info.changedKeys }) },
+    })
+    await host.dispatch({
+      identity: { id: 'u_1', displayName: 'Alice' },
+      scope: 's1',
+      argv: ['workflow-config', 'set', 'conversation', 'technical'],
+    })
+    expect(asked).toEqual([{ command: 'workflow-config-edit', changedKeys: ['conversation'] }])
+  })
+
+  it('beforeCommand 收到 workflow-config-show，commandNames 沒有為它新增的名稱', async () => {
+    const port = memoryPort()
+    port.seed('s1', { 'config.yaml': 'schema: spec-driven\nconversation: technical\n' })
+    const seen: string[] = []
+    const host = createHost({ store: port.store, hooks: { beforeCommand: (info) => void seen.push(info.command) } })
+    const got = await host.dispatch({
+      identity: { id: 'u_1', displayName: 'Alice' },
+      scope: 's1',
+      argv: ['workflow-config', 'conversation', '--json'],
+    })
+    expect(got).toEqual({ conversation: 'technical' })
+    expect(seen).toEqual(['workflow-config-show'])
+    expect(commandNames.filter((name) => name.includes('conversation'))).toEqual([])
+    expect(port.calls.commit).toBe(0)
+  })
+
+  it('beforeCommand 的 read 可以讀有效值，儲存沒有收到寫入', async () => {
+    const port = memoryPort()
+    port.seed('s1', { 'config.yaml': 'schema: spec-driven\n' })
+    let read: unknown
+    const host = createHost({
+      store: port.store,
+      hooks: {
+        beforeCommand: async (_info, hook) => {
+          read = await hook.read(['workflow-config', 'conversation'])
+        },
+      },
+    })
+    await host.dispatch({ identity: { id: 'u_1', displayName: 'Alice' }, scope: 's1', argv: ['list', '--json'] })
+    expect(read).toEqual({ conversation: 'plain' })
+    expect(port.calls.commit).toBe(0)
   })
 })
 

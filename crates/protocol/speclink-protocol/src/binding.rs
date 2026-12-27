@@ -71,6 +71,18 @@ pub struct Capabilities {
     /// the user they were not kept.
     #[serde(default)]
     pub fields: bool,
+    /// The archive endpoint does `skipSpecs`, `noValidate` and
+    /// `markTasksComplete`. Absent from an older Server, which drops them
+    /// without a word: a client asked for one of them then refuses before it
+    /// sends the archive.
+    #[serde(default)]
+    pub archive_flags: bool,
+    /// The Server has the two endpoints that carry the quality stamps over a
+    /// merge (`GET /changes/{name}/stamps`, `POST /changes/{name}/stamps/carry`).
+    /// Absent from an older Server: a client asked to carry stamps then
+    /// refuses before it reads anything.
+    #[serde(default)]
+    pub stamp_carry: bool,
 }
 
 #[cfg(test)]
@@ -174,9 +186,51 @@ mod tests {
         assert_eq!(serde_json::to_value(&new).unwrap()["capabilities"]["fields"], true);
     }
 
+    // --- remote-archive-flags：握手宣告支援封存旗標 ---
+
+    /// [`WITH_SKILLS`] from a server that declares the archive flags.
+    fn with_archive_flags() -> serde_json::Value {
+        let mut value: serde_json::Value = serde_json::from_str(WITH_SKILLS).unwrap();
+        value["capabilities"]["archiveFlags"] = serde_json::json!(true);
+        value
+    }
+
     #[test]
-    fn a_client_that_does_not_know_the_declaration_still_reads_the_handshake() {
-        let old: OldBindingResponse = serde_json::from_str(WITH_SKILLS).unwrap();
+    fn the_handshake_says_whether_the_server_does_the_archive_flags() {
+        let new: BindingResponse = serde_json::from_value(with_archive_flags()).unwrap();
+        assert!(new.capabilities.archive_flags);
+        assert_eq!(serde_json::to_value(&new).unwrap()["capabilities"]["archiveFlags"], true);
+    }
+
+    #[test]
+    fn a_server_that_does_not_declare_the_archive_flags_reads_as_without_them() {
+        let old: BindingResponse = serde_json::from_str(WITH_SKILLS).unwrap();
+        assert!(!old.capabilities.archive_flags);
+        assert!(old.capabilities.context_snapshots, "the rest of the handshake is read as before");
+    }
+
+    // --- remote-stale-stamp-guard：握手宣告支援沿用章 ---
+
+    #[test]
+    fn the_handshake_says_whether_the_server_carries_stamps() {
+        let mut value: serde_json::Value = serde_json::from_str(WITH_SKILLS).unwrap();
+        value["capabilities"]["stampCarry"] = serde_json::json!(true);
+        let new: BindingResponse = serde_json::from_value(value).unwrap();
+        assert!(new.capabilities.stamp_carry);
+        assert_eq!(serde_json::to_value(&new).unwrap()["capabilities"]["stampCarry"], true);
+
+        // An older Server has no such key: the handshake holds, and it reads as false.
+        let old: BindingResponse = serde_json::from_value(with_archive_flags()).unwrap();
+        assert!(!old.capabilities.stamp_carry);
+        assert!(old.capabilities.archive_flags, "the rest of the handshake is read as before");
+    }
+
+    #[test]
+    fn a_client_that_does_not_know_the_declarations_still_reads_the_handshake() {
+        // It knows none of `skills`, `archiveFlags` and `stampCarry`.
+        let mut value = with_archive_flags();
+        value["capabilities"]["stampCarry"] = serde_json::json!(true);
+        let old: OldBindingResponse = serde_json::from_value(value).unwrap();
         assert_eq!(old.actor.id, "u_1");
         assert_eq!(old.api_version, "1");
         assert_eq!(old.engine_version, "0.12.0");

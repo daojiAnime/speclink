@@ -5,6 +5,8 @@ import { render as rtlRender, screen, fireEvent } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 
 import { I18nProvider } from "../i18n";
+import { AlertDialogLook } from "../components/ui/alert-dialog";
+import { buttonVariants } from "../components/ui/button";
 import { ConfirmDialog } from "../components/ui/confirm-dialog";
 
 const zhWrapper = ({ children }: { children: ReactNode }) => (
@@ -17,9 +19,9 @@ function render(ui: ReactElement) {
 const base = {
   open: true,
   onOpenChange: () => {},
-  title: "封存變更",
-  description: "確定要封存 demo？",
-  confirmLabel: "封存",
+  title: "归档變更",
+  description: "確定要归档 demo？",
+  confirmLabel: "归档",
   onConfirm: () => {},
 };
 
@@ -29,9 +31,9 @@ describe("ConfirmDialog", () => {
   it("渲染標題、說明與兩鍵文案；取消預設取 i18n common.cancel", () => {
     render(<ConfirmDialog {...base} />);
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog.textContent).toContain("封存變更");
-    expect(dialog.textContent).toContain("確定要封存 demo？");
-    expect(button("封存")).toBeTruthy();
+    expect(dialog.textContent).toContain("归档變更");
+    expect(dialog.textContent).toContain("確定要归档 demo？");
+    expect(button("归档")).toBeTruthy();
     expect(button("取消")).toBeTruthy();
   });
 
@@ -47,31 +49,47 @@ describe("ConfirmDialog", () => {
       </ConfirmDialog>,
     );
     const extra = screen.getByText("額外內容");
-    const desc = screen.getByText("確定要封存 demo？");
-    const confirm = button("封存");
+    const desc = screen.getByText("確定要归档 demo？");
+    const confirm = button("归档");
     expect(desc.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(extra.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("destructive 變體的確認鈕為實心紅，一般為主色", () => {
     const { unmount } = render(<ConfirmDialog {...base} destructive />);
-    expect(button("封存").className).toContain("bg-destructive");
-    expect(button("封存").className).not.toContain("bg-primary");
+    expect(button("归档").className).toContain("bg-destructive");
+    expect(button("归档").className).not.toContain("bg-primary");
     unmount();
     render(<ConfirmDialog {...base} />);
-    expect(button("封存").className).toContain("bg-primary");
-    expect(button("封存").className).not.toContain("bg-destructive");
+    expect(button("归档").className).toContain("bg-primary");
+    expect(button("归档").className).not.toContain("bg-destructive");
+  });
+
+  it("外觀跟著外層的 AlertDialogLook：危險的確認鈕仍是紅的；沒有包時不變", () => {
+    const names = () => [button("取消").className, button("归档").className];
+    const { unmount } = render(<ConfirmDialog {...base} destructive />);
+    expect(names()).toEqual([buttonVariants({ variant: "ghost" }), buttonVariants({ variant: "destructive" })]);
+    unmount();
+    render(
+      <AlertDialogLook value="roomy">
+        <ConfirmDialog {...base} destructive />
+      </AlertDialogLook>,
+    );
+    expect(names()).toEqual([
+      buttonVariants({ variant: "outline", size: "toolbar" }),
+      buttonVariants({ variant: "destructive", size: "toolbar" }),
+    ]);
   });
 
   it("busy 時兩鍵皆 disabled", () => {
     render(<ConfirmDialog {...base} busy />);
-    expect(button("封存").disabled).toBe(true);
+    expect(button("归档").disabled).toBe(true);
     expect(button("取消").disabled).toBe(true);
   });
 
   it("confirmDisabled 只停用確認鈕，取消照常可按", () => {
     render(<ConfirmDialog {...base} confirmDisabled />);
-    expect(button("封存").disabled).toBe(true);
+    expect(button("归档").disabled).toBe(true);
     expect(button("取消").disabled).toBe(false);
   });
 
@@ -79,7 +97,7 @@ describe("ConfirmDialog", () => {
     const onConfirm = vi.fn();
     const onOpenChange = vi.fn();
     render(<ConfirmDialog {...base} onConfirm={onConfirm} onOpenChange={onOpenChange} />);
-    fireEvent.click(button("封存"));
+    fireEvent.click(button("归档"));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
     onOpenChange.mockClear();

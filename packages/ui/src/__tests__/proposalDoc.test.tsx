@@ -55,17 +55,17 @@ describe("章節對照與畫法", () => {
   const IMPACT = "- Affected specs: desktop-app\n- Affected code:\n  - New: a.ts\n  - Modified: (none)\n  - Removed: (none)\n";
   const rows: Array<[string, string, "proposal" | "design", string, string]> = [
     ["Summary", "摘要", "proposal", "一句話。", ".bg-muted"],
-    ["Why", "為什麼", "proposal", "- 甲\n- 乙\n", "[data-row-list]"],
-    ["What Changes", "變更內容", "proposal", "- 甲\n- 乙\n", "[data-numbered-steps]"],
-    ["Proposed Solution", "解法", "proposal", "1. 甲\n2. 乙\n", "[data-numbered-steps]"],
-    ["Non-Goals", "非目標", "proposal", "- 甲\n", "[data-row-list] svg"],
-    ["Alternatives Considered", "曾考慮的替代案", "proposal", "- 方案——理由\n", "[data-alternative-reason]"],
+    ["Why", "为什么", "proposal", "- 甲\n- 乙\n", "[data-row-list]"],
+    ["What Changes", "变更内容", "proposal", "- 甲\n- 乙\n", "[data-numbered-steps]"],
+    ["Proposed Solution", "解决方案", "proposal", "1. 甲\n2. 乙\n", "[data-numbered-steps]"],
+    ["Non-Goals", "非目标", "proposal", "- 甲\n", "[data-row-list] svg"],
+    ["Alternatives Considered", "曾考虑的替代方案", "proposal", "- 方案——理由\n", "[data-alternative-reason]"],
     ["Capabilities", "能力", "proposal", CAPS, "[data-capability-chip]"],
-    ["Impact", "影響", "proposal", IMPACT, "[data-impact-specs] + [data-impact-group]"],
+    ["Impact", "影响", "proposal", IMPACT, "[data-impact-specs] + [data-impact-group]"],
     ["Context", "背景", "design", "- 甲\n- 乙\n", "[data-row-list]"],
-    ["Decisions", "決策", "design", "### D1 標題\n\n- 點\n", "[data-decision]"],
-    ["Implementation Contract", "實作契約", "design", "- **Behavior**：值\n", "dl dt"],
-    ["Risks / Trade-offs", "風險與取捨", "design", "- [風險] → 對策\n", "[data-risk]"],
+    ["Decisions", "决策", "design", "### D1 標題\n\n- 点\n", "[data-decision]"],
+    ["Implementation Contract", "实现契约", "design", "- **Behavior**：值\n", "dl dt"],
+    ["Risks / Trade-offs", "风险与权衡", "design", "- [風險] → 對策\n", "[data-risk]"],
   ];
   it.each(rows)("## %s → 「%s」", (heading, label, doc, body, anchor) => {
     const md = `## ${heading}\n\n${body}`;
@@ -105,19 +105,19 @@ describe("提案數字磚「影響的檔案」", () => {
       "  - Modified: b/three.tsx",
       "  - Removed: (none)",
     ].join("\n");
-    expect(tiles(md)).toContain("影響的檔案 3");
+    expect(tiles(md)).toContain("影响的文件 3");
   });
 
   it("影響段只有散文列點時不出「影響的檔案」格", () => {
     const md = "## Impact\n\n- 影響看板與詳情頁\n- 無 CLI 變動\n";
-    expect(tiles(md).some((x) => x.startsWith("影響的檔案"))).toBe(false);
+    expect(tiles(md).some((x) => x.startsWith("影响的文件"))).toBe(false);
   });
 });
 
 describe("ProposalDoc", () => {
   it("模板章節成中文段標題、依序進本頁目錄，英文標題不直出", () => {
     const { container } = render(<ProposalDoc content={FEATURE_MD} deltaCaps={[]} />);
-    expect(headings(container)).toEqual(["為什麼", "變更內容", "非目標", "能力", "影響"]);
+    expect(headings(container)).toEqual(["为什么", "变更内容", "非目标", "能力", "影响"]);
     expect(headings(container, "h3[data-doc-heading]")).toEqual(["新增能力", "修改能力"]);
     expect(screen.queryByText("Why")).toBeNull();
     expect(screen.queryByText("What Changes")).toBeNull();
@@ -131,12 +131,12 @@ describe("ProposalDoc", () => {
     const nonGoals = container.querySelector('[data-section="sections.nonGoals"]')!;
     expect(nonGoals.querySelector("[data-row-list] svg")).toBeTruthy();
     const why = container.querySelector('[data-section="sections.why"]')!;
-    expect(why.querySelector("h2")!.parentElement!.textContent).toBe("為什麼2");
+    expect(why.querySelector("h2")!.parentElement!.textContent).toBe("为什么2");
   });
 
   it("白名單外的二級標題以原文成段，不整篇退回", () => {
     const { container } = render(<ProposalDoc content={"## Why\n\n動機。\n\n## Rollout\n\n第一段。\n\n第二段。\n"} deltaCaps={[]} />);
-    expect(headings(container)).toEqual(["為什麼", "Rollout"]);
+    expect(headings(container)).toEqual(["为什么", "Rollout"]);
     expect(container.querySelector('[data-section="custom"]')!.textContent).toContain("第二段。");
   });
 
@@ -167,21 +167,21 @@ describe("ProposalDoc", () => {
   it("影響段成規格列與新增／修改／移除三組等寬路徑籤，(none) 顯示「無」", () => {
     const { container } = render(<ProposalDoc content={FEATURE_MD} deltaCaps={[]} />);
     const groups = Array.from(container.querySelectorAll("[data-impact-group]"));
-    expect(groups.map((g) => g.firstElementChild!.textContent)).toEqual(["新增 2", "修改 1", "移除 無"]);
+    expect(groups.map((g) => g.firstElementChild!.textContent)).toEqual(["新增 2", "修改 1", "移除 无"]);
     expect(Array.from(container.querySelectorAll("[data-path-chip]")).map((c) => c.firstElementChild!.textContent)).toEqual([
       "a/one.ts",
       "a/two.ts",
       "b/three.tsx",
     ]);
     // hover 出的複製鈕；沒有宿主路徑動作時沒有顯示鈕（每顆籤只有複製鈕）。
-    expect(container.querySelectorAll('[data-path-chip] button[aria-label="複製"]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-path-chip] button[aria-label="复制"]')).toHaveLength(3);
     expect(container.querySelectorAll("[data-path-chip] button")).toHaveLength(3);
   });
 
   it("宿主提供路徑動作時路徑籤多一顆宿主文案的顯示鈕，點擊回報路徑", () => {
     const reveal = vi.fn();
-    render(<ProposalDoc content={FEATURE_MD} deltaCaps={[]} pathReveal={{ label: "在 Finder 顯示", reveal }} />);
-    const buttons = screen.getAllByRole("button", { name: "在 Finder 顯示" });
+    render(<ProposalDoc content={FEATURE_MD} deltaCaps={[]} pathReveal={{ label: "在 Finder 中显示", reveal }} />);
+    const buttons = screen.getAllByRole("button", { name: "在 Finder 中显示" });
     expect(buttons).toHaveLength(3);
     fireEvent.click(buttons[2]);
     expect(reveal).toHaveBeenCalledWith("b/three.tsx");
@@ -189,11 +189,11 @@ describe("ProposalDoc", () => {
 
   it("「移除」組的路徑籤沒有顯示鈕（檔案已不存在），只有複製鈕", () => {
     const md = "## Impact\n\n- Affected code:\n  - New: a/new.ts\n  - Modified: (none)\n  - Removed: c/gone.ts\n";
-    const { container } = render(<ProposalDoc content={md} deltaCaps={[]} pathReveal={{ label: "在 Finder 顯示", reveal: vi.fn() }} />);
+    const { container } = render(<ProposalDoc content={md} deltaCaps={[]} pathReveal={{ label: "在 Finder 中显示", reveal: vi.fn() }} />);
     const removed = container.querySelector('[data-impact-group="removed"]')!;
-    expect(removed.querySelector('button[aria-label="複製"]')).toBeTruthy();
-    expect(removed.querySelector('button[aria-label="在 Finder 顯示"]')).toBeNull();
-    expect(container.querySelector('[data-impact-group="new"] button[aria-label="在 Finder 顯示"]')).toBeTruthy();
+    expect(removed.querySelector('button[aria-label="复制"]')).toBeTruthy();
+    expect(removed.querySelector('button[aria-label="在 Finder 中显示"]')).toBeNull();
+    expect(container.querySelector('[data-impact-group="new"] button[aria-label="在 Finder 中显示"]')).toBeTruthy();
   });
 
   it("能力列說明為空時不畫「無內容」占位", () => {
@@ -201,7 +201,7 @@ describe("ProposalDoc", () => {
     const { container } = render(<ProposalDoc content={md} deltaCaps={[]} />);
     const section = container.querySelector('[data-section="sections.capabilities"]')!;
     expect(section.querySelector("[data-capability-chip]")!.textContent).toBe("desktop-app");
-    expect(section.textContent).not.toContain("（無內容）");
+    expect(section.textContent).not.toContain("（无内容）");
   });
 
   it("影響段不符形狀時整段當一般細線列、無路徑籤", () => {
@@ -228,7 +228,7 @@ describe("ProposalDoc", () => {
     ]);
     fireEvent.click(chips[0]);
     expect(onOpenCapability).toHaveBeenCalledWith("desktop-app");
-    expect(container.querySelector('[data-section="sections.capabilities"]')!.textContent).toContain("無");
+    expect(container.querySelector('[data-section="sections.capabilities"]')!.textContent).toContain("无");
     expect(container.querySelector('[data-section="sections.capabilities"] [data-testid="cap-note"]')).toBeTruthy();
   });
 });

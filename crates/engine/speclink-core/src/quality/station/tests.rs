@@ -17,6 +17,11 @@ fn freshness(
     status(st, meta, None).freshness(counts, Some(read_file))
 }
 
+/// repo 檔案讀取替身：固定 (path, content) 表（讀檔閉包吃位元組）。
+fn files<'a>(map: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<Vec<u8>> + 'a {
+    move |p: &str| map.iter().find(|(k, _)| *k == p).map(|(_, v)| v.as_bytes().to_vec())
+}
+
 fn store_with_round(round: &str) -> TestStore {
     let store = TestStore::with_meta("demo", META);
     store.put_artifact("demo", "tasks.md", "- [x] 1 a\n");
@@ -418,6 +423,164 @@ mod stamp_commit {
     }
 }
 
+/// 章記下殘留的必修發現數與蓋章時已不在的檔（spec review-station「審查蓋章記錄殘留的
+/// 必修發現數與已不在的檔」、verify-station 的對應需求）：兩站同一條規則，每個測試都對
+/// 兩站各跑一次。
+mod stamp_facts {
+    use super::*;
+
+    const A: &str = "src/a.rs";
+    const OLD: &str = "src/old.rs";
+    /// 工作目錄裡只有 `src/a.rs`。
+    const TREE: &[(&str, &str)] = &[(A, "fn a() {}\n")];
+
+    /// 任務全勾、`st` 站有一輪 `round` 工單的 change。
+    fn ticketed(st: &Station, meta: &str, round: &str) -> TestStore {
+        let store = TestStore::with_meta("demo", meta);
+        store.put_artifact("demo", "tasks.md", "- [x] 1 a\n");
+        add_round(st, &store, "demo", round).expect("round");
+        store
+    }
+
+    /// 本機蓋章：工作目錄是 [`TREE`]。
+    fn stamp_local(st: &Station, store: &TestStore, accept: bool) -> Result<()> {
+        let files = |p: &str| TREE.iter().find(|(k, _)| *k == p).map(|(_, v)| v.as_bytes().to_vec());
+        let present = |p: &str| TREE.iter().any(|(k, _)| *k == p);
+        stamp(st, store, "demo", accept, None, None, None, &files, &present)
+    }
+
+    /// meta 原文裡 `<prefix>_outstanding: ` 開頭的每一行的值。
+    fn outstanding(st: &Station, raw: &str) -> Vec<String> {
+        let key = format!("{}_outstanding: ", st.meta_prefix);
+        raw.lines().filter_map(|l| l.strip_prefix(key.as_str())).map(str::to_string).collect()
+    }
+
+    /// meta 原文裡 `<prefix>_missing:` 區塊的項目；鍵缺席是 None。
+    fn missing(st: &Station, raw: &str) -> Option<Vec<String>> {
+        let key = format!("{}_missing:", st.meta_prefix);
+        let mut lines = raw.lines().skip_while(|l| *l != key);
+        lines.next()?;
+        Some(lines.map_while(|l| l.strip_prefix("  - ")).map(str::to_string).collect())
+    }
+
+    #[test]
+    fn a_clean_stamp_records_zero_and_no_missing_list() {
+        // Scenario「乾淨的章記 0」。
+        for st in [&REVIEW, &VERIFY] {
+            let store = ticketed(st, META, &format!("**Scope**: {A}\n\n- [SUGGESTION] {A} — nit\n"));
+            stamp_local(st, &store, false).expect("clean stamp");
+            let raw = store.meta("demo");
+            assert_eq!(outstanding(st, &raw), ["0"], "{}: {raw}", st.noun);
+            assert_eq!(missing(st, &raw), None, "{}: {raw}", st.noun);
+        }
+    }
+
+    #[test]
+    fn an_accepted_stamp_records_the_must_fix_count_including_accepted_lines() {
+        // Scenario「帶 --accept 的章記下殘留數」：1 CRITICAL＋1 帶 (accepted) 的 WARNING＋3 SUGGESTION → 2。
+        let round = format!(
+            "**Scope**: {A}\n\n- [CRITICAL] {A} — broken\n- [WARNING] {A} — fragile (accepted)\n\
+             - [SUGGESTION] {A} — n1\n- [SUGGESTION] {A} — n2\n- [SUGGESTION] {A} — n3\n"
+        );
+        for st in [&REVIEW, &VERIFY] {
+            let store = ticketed(st, META, &round);
+            stamp_local(st, &store, true).expect("--accept stamps");
+            assert_eq!(outstanding(st, &store.meta("demo")), ["2"], "{}", st.noun);
+        }
+    }
+
+    #[test]
+    fn a_local_stamp_records_the_scope_files_gone_from_the_tree() {
+        // Scenario「本機蓋章記下已不在的檔」。
+        for st in [&REVIEW, &VERIFY] {
+            let store = ticketed(st, META, &format!("**Scope**: {OLD}, {A}\n"));
+            stamp_local(st, &store, false).expect("stamp");
+            let raw = store.meta("demo");
+            let meta = ChangeMeta::from_text(Some(&raw)).expect("stamped meta parses");
+            let scope: Vec<&str> = meta.stamp(st).scope.iter().map(|e| e.path.as_str()).collect();
+            assert_eq!(scope, [A], "{}: {raw}", st.noun);
+            assert_eq!(missing(st, &raw), Some(vec![OLD.to_string()]), "{}: {raw}", st.noun);
+        }
+    }
+
+    #[test]
+    fn a_scope_injected_stamp_records_the_declared_missing_paths() {
+        // Scenario「呼叫端宣告的 missing 記進章」：宣告的路徑照聯集的規則正規化。
+        for st in [&REVIEW, &VERIFY] {
+            let store = ticketed(st, META, &format!("**Scope**: {A}, {OLD}\n"));
+            let scope = vec![ReviewedScopeEntry { path: A.into(), hash: content_fingerprint("fn a() {}\n") }];
+            stamp_with_scope(st, &store, "demo", false, None, None, None, scope, vec!["src\\old.rs".into()])
+                .expect("stamp");
+            let raw = store.meta("demo");
+            assert_eq!(missing(st, &raw), Some(vec![OLD.to_string()]), "{}: {raw}", st.noun);
+            assert_eq!(outstanding(st, &raw), ["0"], "{}: {raw}", st.noun);
+        }
+    }
+
+    #[test]
+    fn a_refused_stamp_writes_neither_key() {
+        // Scenario「守門失敗時不寫」。
+        for st in [&REVIEW, &VERIFY] {
+            let store = ticketed(st, META, &format!("**Scope**: {A}, {OLD}\n\n- [WARNING] {A} — fragile\n"));
+            stamp_local(st, &store, false).expect_err("an unresolved WARNING refuses");
+            assert_eq!(store.meta("demo"), META, "{}", st.noun);
+            assert_eq!(*store.meta_writes.borrow(), 0, "{}", st.noun);
+            assert!(store.artifact_exists("demo", st.doc), "{}: ticket survives", st.noun);
+        }
+    }
+
+    #[test]
+    fn a_recorded_outstanding_count_that_is_no_integer_refuses_the_stamp_with_zero_writes() {
+        // 「原有的 `<prefix>_outstanding` 不是非負整數時，蓋章以非零 exit code 拒絕且零寫入」。
+        for (st, bad) in [(&REVIEW, "many"), (&VERIFY, "-1")] {
+            let meta = format!("{META}{}_outstanding: {bad}\n", st.meta_prefix);
+            let store = ticketed(st, &meta, &format!("**Scope**: {A}\n"));
+            stamp_local(st, &store, false).expect_err("unparsable meta refuses");
+            assert_eq!(store.meta("demo"), meta, "{}", st.noun);
+            assert_eq!(*store.meta_writes.borrow(), 0, "{}", st.noun);
+            assert!(store.artifact_exists("demo", st.doc), "{}: ticket survives", st.noun);
+        }
+    }
+
+    #[test]
+    fn a_path_the_metadata_cannot_carry_refuses_the_stamp_before_the_ticket_is_deleted() {
+        // 開頭是 `]` 的路徑寫成 YAML 之後讀不回來：章不能寫，工單也不能先刪。
+        for st in [&REVIEW, &VERIFY] {
+            for (scope, tree) in [("]old.rs", &[(A, "a\n")][..]), ("]kept.rs", &[(A, "a\n"), ("]kept.rs", "k\n")])] {
+                let store = ticketed(st, META, &format!("**Scope**: {A}, {scope}\n"));
+                let files = |p: &str| tree.iter().find(|(k, _)| *k == p).map(|(_, v)| v.as_bytes().to_vec());
+                let present = |p: &str| tree.iter().any(|(k, _)| *k == p);
+                stamp(st, &store, "demo", false, None, None, None, &files, &present)
+                    .expect_err("a stamp that would not read back refuses");
+                assert_eq!(store.meta("demo"), META, "{}: {scope}", st.noun);
+                assert_eq!(*store.meta_writes.borrow(), 0, "{}: {scope}", st.noun);
+                assert!(store.artifact_exists("demo", st.doc), "{}: {scope}: ticket survives", st.noun);
+            }
+        }
+    }
+
+    #[test]
+    fn clearing_drops_both_keys_and_a_restamp_keeps_one_of_each() {
+        // Scenario「清章與重蓋」：清章用章的鍵組（`change schema` 清驗證章的同一份），
+        // 重蓋先移除舊值再寫。
+        for st in [&REVIEW, &VERIFY] {
+            let p = st.meta_prefix;
+            let old = format!("{META}{p}_outstanding: 2\n{p}_missing:\n  - {OLD}\n");
+            let mut cleared = crate::keylines::KeyLines::whole(&old);
+            for key in st.stamp_keys() {
+                cleared.remove(&key);
+            }
+            assert_eq!(cleared.text(), META, "{}: clearing drops both keys", st.noun);
+
+            let store = ticketed(st, &old, &format!("**Scope**: {A}\n"));
+            stamp_local(st, &store, false).expect("re-stamp");
+            let raw = store.meta("demo");
+            assert_eq!(outstanding(st, &raw), ["0"], "{}: {raw}", st.noun);
+            assert_eq!(missing(st, &raw), None, "{}: {raw}", st.noun);
+        }
+    }
+}
+
 /// 關卡狀態的判定（station-status-and-landing D1）：`show --json` 與線上回應共用這一份。
 mod station_status {
     use super::*;
@@ -492,6 +655,41 @@ reviewed_scope:\n  - path: src/a.rs\n    hash: aa\n  - path: src/b.rs\n    hash:
     }
 
     #[test]
+    fn an_archived_station_is_judged_by_the_records_it_was_archived_with() {
+        // show-task-counts-and-archived「已封存變更的關卡物件」的三列：判定是已封存清單的結局，
+        // 不重算凍結度。
+        const DATED: &str = "2026-11-30-demo";
+        let archived = |meta_text: &str, ticket: Option<&str>| {
+            let store = TestStore::default();
+            if let Some(text) = ticket {
+                store.put_archived_artifact(DATED, REVIEW.doc, text);
+            }
+            archived_status(&REVIEW, &store, DATED, &meta(meta_text))
+        };
+        // 沒有章、沒有工單：沒有記錄，不輸出。
+        let none = archived(META, None);
+        assert_eq!(none, StationStatus::none());
+        assert!(!none.is_recorded());
+        // 有章、沒有工單：已蓋章，章的欄位與 scope 都在（凍結度不重算：任務數照章）。
+        let stamped = archived(STAMPED, None);
+        assert_eq!(stamped, status(&REVIEW, &meta(STAMPED), None));
+        assert_eq!(stamped.to_json()["state"], "stamped");
+        assert_eq!(stamped.to_detail_json()["scope"][1]["path"], "src/b.rs");
+        // 帶著未結的工單（章還在 meta 裡也一樣）：未通過，只有 state；--detail 時工單解析得成才有輪數。
+        for text in [META, STAMPED] {
+            let open = archived(text, Some(TWO_ROUNDS));
+            assert_eq!(open.progress, StationProgress::NotPassed);
+            assert!(open.is_recorded());
+            assert_eq!(open.to_json(), serde_json::json!({ "state": "notPassed" }));
+            assert_eq!(open.to_detail_json(), serde_json::json!({ "state": "notPassed", "rounds": 2 }));
+            assert!(open.stamped_at.is_none() && open.scope.is_empty());
+        }
+        let unparsed = archived(META, Some("# Review — demo\n"));
+        assert_eq!(unparsed.to_detail_json(), serde_json::json!({ "state": "notPassed" }));
+        assert_eq!(StationProgress::NotPassed.as_str(), ArchivedOutcome::NotPassed.as_str());
+    }
+
+    #[test]
     fn an_open_ticket_is_in_progress_even_over_an_earlier_stamp() {
         // 判定第一條：工單存在 → 進行中。章還在 meta 裡時也一樣，章的欄位不帶出。
         for text in [META, STAMPED] {
@@ -511,6 +709,8 @@ reviewed_scope:\n  - path: src/a.rs\n    hash: aa\n  - path: src/b.rs\n    hash:
             serde_json::json!({
                 "state": "stamped",
                 "stampedAt": "2026-11-02",
+                // metadata 的蓋章時間帶時間：原樣另外輸出；沒有殘留數的記錄就沒有 outstanding。
+                "stampedAtTime": "2026-11-02T10:00:00+08:00",
                 "stampedBy": "Rev <r@example.com>",
                 "stampedWith": "claude",
                 "rounds": 3,
@@ -521,6 +721,32 @@ reviewed_scope:\n  - path: src/a.rs\n    hash: aa\n  - path: src/b.rs\n    hash:
         );
         let paths: Vec<&str> = status.scope.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(paths, ["src/a.rs", "src/b.rs"]);
+    }
+
+    #[test]
+    fn a_stamp_carries_its_outstanding_count_time_and_missing_files() {
+        let text = format!("{STAMPED}reviewed_outstanding: 2\nreviewed_missing:\n  - src/old.rs\n");
+        let status = status(&REVIEW, &meta(&text), None);
+        assert_eq!(status.outstanding, Some(2));
+        assert_eq!(status.stamped_at_time.as_deref(), Some("2026-11-02T10:00:00+08:00"));
+        assert_eq!(status.missing, ["src/old.rs"]);
+        assert_eq!(status.to_detail_json()["missing"], serde_json::json!(["src/old.rs"]));
+        assert!(status.to_json().get("missing").is_none());
+    }
+
+    #[test]
+    fn a_carried_stamp_reports_when_it_was_carried() {
+        // spec verb-contract「已蓋章關卡的沿用時間」：原樣輸出；沒有記錄就沒有這個鍵。
+        const TIME: &str = "2026-12-24T10:00:00+08:00";
+        for (st, key) in [(&REVIEW, "reviewed"), (&VERIFY, "verified")] {
+            let text = STAMPED.replace("reviewed_", &format!("{key}_"));
+            assert!(status(st, &meta(&text), None).to_json().get("carriedAt").is_none(), "{key}");
+            let carried = status(st, &meta(&format!("{text}{key}_carried_at: {TIME}\n")), None);
+            assert_eq!(carried.carried_at.as_deref(), Some(TIME), "{key}");
+            assert_eq!(carried.to_json()["carriedAt"], TIME, "{key}");
+            assert_eq!(carried.to_json()["stampedAt"], "2026-11-02", "{key}: the check's own date stays");
+            assert_eq!(status(st, &meta(&format!("{text}{key}_carried_at: {TIME}\n")), OPEN).carried_at, None);
+        }
     }
 
     #[test]
@@ -746,7 +972,7 @@ mod finding_paths {
 /// 蓋章、structured rounds、指紋與失效判定——全部帶 `&REVIEW` 走本模組的函式。
 mod review {
     use super::super::*;
-    use super::freshness;
+    use super::{files, freshness};
     use crate::teststore::TestStore;
 
     const META: &str = "schema: spec-driven\ncreated: 2026-07-01\n";
@@ -920,11 +1146,6 @@ mod review {
 
     const FILE_A: &str = "fn a() {}\n";
     const FILE_B: &str = "fn b() {}\n";
-
-    /// repo 檔案讀取替身：固定 (path, content) 表（讀檔閉包吃位元組）。
-    fn files<'a>(map: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<Vec<u8>> + 'a {
-        move |p: &str| map.iter().find(|(k, _)| *k == p).map(|(_, v)| v.as_bytes().to_vec())
-    }
 
     /// repo 檔案存在替身：與 `files` 共用同一張表。
     fn present<'a>(map: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> bool + 'a {
@@ -1891,7 +2112,7 @@ mod review {
 /// （刻意不對稱）、五個 `verified_*` 欄位，以及與審查站互不遮蔽的斷言。
 mod verify {
     use super::super::*;
-    use super::freshness;
+    use super::{files, freshness};
     use crate::teststore::TestStore;
 
     const META: &str = "schema: spec-driven\ncreated: 2026-07-01\n";
@@ -2017,7 +2238,18 @@ mod verify {
         let store = finished_change();
         let err = add_round(&VERIFY, &store, "ghost", ROUND_1).expect_err("missing change must be rejected");
         assert!(err.to_string().contains("ghost"), "error must name the change: {err}");
-        assert!(add_round(&VERIFY, &store, "../evil", ROUND_1).is_err());
+        // A store that probes a directory finds one for each of these.
+        for name in ["../evil", "", ".", "archive"] {
+            store.metas.borrow_mut().insert(name.into(), "schema: spec-driven\n".into());
+            store.put_artifact(name, "tasks.md", "- [x] 1 a\n");
+            let err = add_round(&VERIFY, &store, name, ROUND_1).expect_err("no change name");
+            // A path is refused as a name; the other three are no change that is
+            // there, as in a store that has no folders to probe.
+            let path = name == "../evil";
+            let words = if path { "invalid change name" } else { "change not found" };
+            assert_eq!(err.to_string(), format!("{words}: {name}"));
+            assert_eq!(err.is::<super::NotFound>(), !path, "{name}");
+        }
         assert_eq!(*store.artifact_writes.borrow(), 0, "refusal must not write");
     }
 
@@ -2216,11 +2448,6 @@ mod verify {
     const FILE_B: &str = "fn b() {}\n";
     const REPO: &[(&str, &str)] =
         &[("crates/a/src/lib.rs", FILE_A), ("crates/b/src/util.rs", FILE_B)];
-
-    /// repo 檔案讀取替身：固定 (path, content) 表（讀檔閉包吃位元組）。
-    fn files<'a>(map: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<Vec<u8>> + 'a {
-        move |p: &str| map.iter().find(|(k, _)| *k == p).map(|(_, v)| v.as_bytes().to_vec())
-    }
 
     /// repo 檔案存在替身：與 `files` 共用同一張表。
     fn present<'a>(map: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> bool + 'a {
@@ -2611,5 +2838,319 @@ mod verify {
         const REVIEWED_ONLY: &str = "schema: spec-driven\nreviewed_at: 2026-08-01\nreviewed_tasks_total: 5\nreviewed_scope:\n  - path: crates/a/src/lib.rs\n    hash: dead\n";
         let meta = crate::model::ChangeMeta::from_text(Some(REVIEWED_ONLY)).expect("parses");
         assert_eq!(freshness(&VERIFY, &meta, &code_counts(5, 5), &files(REPO)), Freshness::Unknown);
+    }
+}
+
+/// 合併時沿用章（stamp-survives-merge D4、D5）。
+mod carry {
+    use super::files as tree;
+    use super::*;
+
+    const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+    const APP: &str = "app.txt";
+    const KEPT: &str = "src/kept.rs";
+    const OLD: &str = "src/old.rs";
+    const BOTH: [&Station; 2] = [&REVIEW, &VERIFY];
+
+    /// 一站的章：任務 1 個、輪數 2，涵蓋 `paths`，每個檔的指紋都是 `stamped`。
+    fn stamp_block(st: &Station, paths: &[&str]) -> String {
+        let p = st.meta_prefix;
+        let scope: String =
+            paths.iter().map(|path| format!("  - path: {path}\n    hash: {}\n", content_fingerprint("stamped"))).collect();
+        format!(
+            "{p}_at: 2026-12-20T10:00:00+08:00\n{p}_by: R <r@example.com>\n{p}_with: claude\n\
+             {p}_tasks_total: 1\n{p}_rounds: 2\n{p}_outstanding: 1\n{p}_commit: \"fedcba9\"\n{p}_scope:\n{scope}"
+        )
+    }
+
+    fn stamped_store(stations: &[&Station], paths: &[&str]) -> TestStore {
+        let blocks: String = stations.iter().map(|st| stamp_block(st, paths)).collect();
+        let store = TestStore::with_meta("demo", &format!("{META}{blocks}"));
+        store.put_artifact("demo", "tasks.md", "- [x] 1 a\n");
+        store
+    }
+
+    fn file(path: &str, status: CarryStatus, content: Option<&str>) -> CarryFile {
+        CarryFile { path: path.into(), status, hash: content.map(content_fingerprint), recorded: None }
+    }
+
+    /// 核對與寫入：每一站都拿到同一份判定。
+    fn run(store: &TestStore, files: &[CarryFile]) -> Result<CarryState> {
+        let gate = carry_gate(store, "demo")?;
+        let verdicts: Vec<_> =
+            gate.stations.iter().map(|station| CarryVerdicts { station, files: files.to_vec() }).collect();
+        super::carry(store, &gate, &verdicts, HEAD)
+    }
+
+    fn meta_of(store: &TestStore) -> ChangeMeta {
+        ChangeMeta::from_text(Some(&store.meta("demo"))).expect("the metadata parses")
+    }
+
+    fn done() -> crate::tasks::Counts {
+        crate::tasks::counts(&crate::tasks::parse("- [x] 1 a\n"))
+    }
+
+    #[test]
+    fn a_carried_stamp_is_fresh_and_keeps_the_facts_of_the_check() {
+        // Scenario「沿用後章有效」（兩站同規則）。
+        let store = stamped_store(&BOTH, &[APP, KEPT]);
+        let files =
+            [file(APP, CarryStatus::SameEdit, Some("merged")), file(KEPT, CarryStatus::Unchanged, Some("stamped"))];
+        assert_eq!(run(&store, &files).expect("carried"), CarryState::Carried);
+        assert_eq!(*store.meta_writes.borrow(), 1, "one write for both stamps");
+        let meta = meta_of(&store);
+        for st in BOTH {
+            let stamp = meta.stamp(st);
+            let noun = st.noun;
+            let scope: Vec<(&str, &str)> = stamp.scope.iter().map(|e| (e.path.as_str(), e.hash.as_str())).collect();
+            let (merged, kept) = (content_fingerprint("merged"), content_fingerprint("stamped"));
+            assert_eq!(scope, [(APP, merged.as_str()), (KEPT, kept.as_str())], "{noun}");
+            assert_eq!(stamp.commit, Some(HEAD), "{noun}");
+            assert!(stamp.carried_at.is_some_and(crate::util::is_offset_stamp), "{noun}: {:?}", stamp.carried_at);
+            // 當初那次檢查的事實不變。
+            assert_eq!(stamp.at_time, Some("2026-12-20T10:00:00+08:00"), "{noun}");
+            assert_eq!((stamp.by, stamp.with), (Some("R <r@example.com>"), Some("claude")), "{noun}");
+            assert_eq!((stamp.tasks_total, stamp.outstanding, stamp.rounds), (Some(1), Some(1), Some(2)), "{noun}");
+            // 內容錨與新的內容相符；沿用之後再改檔照樣失效。
+            assert_eq!(freshness(st, &meta, &done(), &tree(&[(APP, "merged"), (KEPT, "stamped")])), Freshness::Fresh);
+            assert_eq!(
+                freshness(st, &meta, &done(), &tree(&[(APP, "edited again"), (KEPT, "stamped")])),
+                Freshness::Stale,
+                "{noun}"
+            );
+        }
+        assert!(store.meta("demo").starts_with(META), "the other fields stay: {}", store.meta("demo"));
+    }
+
+    #[test]
+    fn unchanged_files_and_no_ticket_write_nothing() {
+        let store = stamped_store(&BOTH, &[APP]);
+        let before = store.meta("demo");
+        let files = [file(APP, CarryStatus::Unchanged, Some("stamped"))];
+        assert_eq!(run(&store, &files).expect("still valid"), CarryState::Unchanged);
+        assert_eq!((store.meta("demo"), *store.meta_writes.borrow()), (before, 0));
+    }
+
+    #[test]
+    fn one_changed_file_in_one_station_writes_nothing() {
+        let store = stamped_store(&BOTH, &[APP]);
+        add_round(&REVIEW, &store, "demo", &format!("**Scope**: {APP}\n")).expect("recheck round");
+        let before = store.meta("demo");
+        let gate = carry_gate(&store, "demo").expect("gate");
+        let judged = |i: usize, status| CarryVerdicts {
+            station: &gate.stations[i],
+            files: vec![file(APP, status, Some("merged"))],
+        };
+        let verdicts = [judged(0, CarryStatus::Rechecked), judged(1, CarryStatus::Changed)];
+        let state = super::carry(&store, &gate, &verdicts, HEAD).expect("a verdict, not an error");
+        assert_eq!(state, CarryState::NeedsRecheck);
+        assert_eq!((store.meta("demo"), *store.meta_writes.borrow()), (before, 0));
+        assert!(store.artifact_exists("demo", REVIEW_DOC), "the recheck ticket stays");
+    }
+
+    #[test]
+    fn a_recheck_ticket_is_consumed_and_its_rounds_added() {
+        // Scenario「複查工單被消耗並累加輪數」：工單涵蓋、原本不在章內的檔加入章。
+        for st in BOTH {
+            let store = stamped_store(&[st], &[APP]);
+            add_round(st, &store, "demo", &format!("**Scope**: {APP}, src/fix.rs\n")).expect("recheck round");
+            let files = [
+                file(APP, CarryStatus::Rechecked, Some("merged")),
+                file("src/fix.rs", CarryStatus::Rechecked, Some("fixed")),
+            ];
+            assert_eq!(run(&store, &files).expect("carried"), CarryState::Carried);
+            assert!(!store.artifact_exists("demo", st.doc), "{}: the ticket is consumed", st.noun);
+            let meta = meta_of(&store);
+            let stamp = meta.stamp(st);
+            assert_eq!(stamp.rounds, Some(3), "{}", st.noun);
+            let paths: Vec<&str> = stamp.scope.iter().map(|e| e.path.as_str()).collect();
+            assert_eq!(paths, [APP, "src/fix.rs"], "{}", st.noun);
+        }
+    }
+
+    #[test]
+    fn a_ticket_is_consumed_even_when_every_file_is_unchanged() {
+        // D4：指令成功時，有章那一站的未結工單一律消耗。
+        let store = stamped_store(&BOTH, &[APP]);
+        add_round(&VERIFY, &store, "demo", &format!("**Scope**: {APP}\n")).expect("recheck round");
+        let files = [file(APP, CarryStatus::Unchanged, Some("stamped"))];
+        assert_eq!(run(&store, &files).expect("carried"), CarryState::Carried);
+        assert!(!store.artifact_exists("demo", VERIFY_DOC));
+        let meta = meta_of(&store);
+        assert_eq!((meta.reviewed_rounds, meta.verified_rounds), (Some(2), Some(3)));
+    }
+
+    #[test]
+    fn a_rechecked_file_that_is_gone_moves_to_the_missing_list() {
+        // Scenario「複查後檔案已刪除」。
+        for st in BOTH {
+            let store = stamped_store(&[st], &[APP, OLD]);
+            add_round(st, &store, "demo", &format!("**Scope**: {OLD}\n")).expect("recheck round");
+            let files =
+                [file(APP, CarryStatus::Unchanged, Some("stamped")), file(OLD, CarryStatus::Rechecked, None)];
+            assert_eq!(run(&store, &files).expect("carried"), CarryState::Carried);
+            let meta = meta_of(&store);
+            let stamp = meta.stamp(st);
+            assert!(stamp.scope.iter().all(|e| e.path != OLD), "{}", st.noun);
+            assert_eq!(stamp.missing, [OLD], "{}", st.noun);
+        }
+    }
+
+    #[test]
+    fn the_missing_list_drops_a_file_that_is_back_and_keeps_the_rest() {
+        let st = &REVIEW;
+        let block = format!("{}reviewed_missing:\n  - src/back.rs\n  - src/gone.rs\n", stamp_block(st, &[APP]));
+        let store = TestStore::with_meta("demo", &format!("{META}{block}"));
+        store.put_artifact("demo", "tasks.md", "- [x] 1 a\n");
+        add_round(st, &store, "demo", &format!("**Scope**: {APP}, src/back.rs\n")).expect("recheck round");
+        let files = [
+            file(APP, CarryStatus::Rechecked, Some("merged")),
+            file("src/back.rs", CarryStatus::Rechecked, Some("back")),
+        ];
+        run(&store, &files).expect("carried");
+        let meta = meta_of(&store);
+        assert_eq!(meta.stamp(st).missing, ["src/gone.rs"]);
+        assert!(meta.stamp(st).scope.iter().any(|e| e.path == "src/back.rs"));
+    }
+
+    #[test]
+    fn a_station_without_a_stamp_is_left_alone() {
+        // Scenario「只有另一站有章」：不寫欄位，也不動它的工單。
+        for (st, other) in [(&REVIEW, &VERIFY), (&VERIFY, &REVIEW)] {
+            let store = stamped_store(&[st], &[APP]);
+            add_round(other, &store, "demo", &format!("**Scope**: {APP}\n\n- [WARNING] {APP} — open\n"))
+                .expect("the other station is still at work");
+            let gate = carry_gate(&store, "demo").expect("gate");
+            assert_eq!(gate.stations.len(), 1, "{}", st.noun);
+            assert_eq!(gate.stations[0].station.noun, st.noun);
+            run(&store, &[file(APP, CarryStatus::SameEdit, Some("merged"))]).expect("carried");
+            assert!(!store.meta("demo").contains(other.meta_prefix), "{}: {}", st.noun, store.meta("demo"));
+            assert!(store.artifact_exists("demo", other.doc), "{}: its ticket stays", other.noun);
+        }
+    }
+
+    #[test]
+    fn a_ticket_that_cannot_be_deleted_leaves_the_stamps_untouched() {
+        // 刪第一張失敗：零寫入。刪第二張失敗：章維持舊指紋。
+        for failing in [REVIEW_DOC, VERIFY_DOC] {
+            let store = stamped_store(&BOTH, &[APP]);
+            for st in BOTH {
+                add_round(st, &store, "demo", &format!("**Scope**: {APP}\n")).expect("recheck round");
+            }
+            let before = store.meta("demo");
+            *store.fail_artifact_delete.borrow_mut() = Some(failing.to_string());
+            run(&store, &[file(APP, CarryStatus::Rechecked, Some("merged"))]).expect_err("the delete fails");
+            assert_eq!((store.meta("demo"), *store.meta_writes.borrow()), (before, 0), "{failing}");
+            assert!(store.artifact_exists("demo", failing), "{failing}");
+            assert_eq!(store.artifact_exists("demo", REVIEW_DOC), failing == REVIEW_DOC, "review goes first");
+        }
+    }
+
+    #[test]
+    fn a_failed_metadata_write_leaves_the_old_fingerprints() {
+        let store = stamped_store(&BOTH, &[APP]);
+        let before = store.meta("demo");
+        *store.fail_meta_write.borrow_mut() = Some("demo".to_string());
+        run(&store, &[file(APP, CarryStatus::SameEdit, Some("merged"))]).expect_err("the write fails");
+        assert_eq!(store.meta("demo"), before);
+        for st in BOTH {
+            assert_eq!(freshness(st, &meta_of(&store), &done(), &tree(&[(APP, "merged")])), Freshness::Stale);
+        }
+    }
+
+    #[test]
+    fn a_new_stamp_drops_the_carry_record() {
+        // Scenario「重新蓋章移除沿用記錄」。
+        for st in BOTH {
+            let store = stamped_store(&[st], &[APP]);
+            run(&store, &[file(APP, CarryStatus::SameEdit, Some("merged"))]).expect("carried");
+            let key = format!("{}_carried_at:", st.meta_prefix);
+            assert!(store.meta("demo").contains(&key), "{}", st.noun);
+            add_round(st, &store, "demo", &format!("**Scope**: {APP}\n")).expect("a full round");
+            let files = tree(&[(APP, "merged")]);
+            stamp(st, &store, "demo", false, None, None, None, &files, &|p| files(p).is_some()).expect("stamped");
+            assert!(!store.meta("demo").contains(&key), "{}: {}", st.noun, store.meta("demo"));
+        }
+    }
+
+    // --- 前置檢查：不成立就不核對 ---
+
+    /// 前置檢查拒絕的訊息；拒絕時什麼都沒寫。
+    fn refused(store: &TestStore, change: &str) -> String {
+        let before = store.meta("demo");
+        let err = carry_gate(store, change).err().expect("refused");
+        assert_eq!((store.meta("demo"), *store.meta_writes.borrow()), (before, 0));
+        err.to_string()
+    }
+
+    #[test]
+    fn a_change_without_a_stamp_is_refused_even_with_a_ticket() {
+        let store = stamped_store(&[], &[]);
+        assert!(refused(&store, "demo").contains("no quality stamp to carry"));
+        add_round(&REVIEW, &store, "demo", &format!("**Scope**: {APP}\n")).expect("round");
+        assert!(refused(&store, "demo").contains("no quality stamp to carry"));
+        assert!(refused(&store, "ghost").contains("change not found: ghost"));
+        assert!(refused(&store, "../demo").contains("invalid change name"));
+    }
+
+    #[test]
+    fn open_code_tasks_or_another_task_count_are_refused() {
+        for (tasks, named) in [("- [ ] 1 a\n", "0/1 code tasks"), ("- [x] 1 a\n- [x] 2 b\n", "1 task(s)")] {
+            let store = stamped_store(&[&VERIFY], &[APP]);
+            store.put_artifact("demo", "tasks.md", tasks);
+            let message = refused(&store, "demo");
+            assert!(message.contains(named) && message.contains("verify"), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_must_fix_finding_in_the_last_round_is_refused_even_when_accepted() {
+        for line in ["- [CRITICAL] app.txt — broken", "- [WARNING] app.txt — fragile (accepted)"] {
+            let store = stamped_store(&BOTH, &[APP]);
+            add_round(&VERIFY, &store, "demo", &format!("**Scope**: {APP}\n\n{line}\n")).expect("round");
+            let message = refused(&store, "demo");
+            assert!(message.contains("verify ticket") && message.contains("1 outstanding must-fix"), "{message}");
+            assert!(store.artifact_exists("demo", VERIFY_DOC), "the ticket stays");
+        }
+        // SUGGESTION 不擋，修好的上一輪也不擋。
+        let store = stamped_store(&BOTH, &[APP]);
+        let round = |findings: &str| format!("**Scope**: {APP}\n\n{findings}\n");
+        add_round(&VERIFY, &store, "demo", &round("- [WARNING] app.txt — fragile")).expect("round 1");
+        add_round(&VERIFY, &store, "demo", &round("- [SUGGESTION] app.txt — nit")).expect("round 2");
+        let gate = carry_gate(&store, "demo").expect("gate");
+        let ticket = gate.stations[1].ticket.as_ref().expect("the open ticket");
+        assert_eq!((ticket.paths.as_slice(), ticket.rounds), (&[APP.to_string()][..], 2));
+    }
+
+    #[test]
+    fn a_write_between_the_gate_and_the_carry_is_refused_and_kept() {
+        // The comparison with git takes a while, and one process can hold other
+        // calls on the same change: what one of them wrote must not be lost.
+        let round = format!("**Scope**: {APP}\n\n- [SUGGESTION] app.txt — nit\n");
+        type Write = fn(&TestStore, &str);
+        let writes: [(&str, Write); 2] = [
+            ("the metadata", |store, _| {
+                let written = format!("{}owner: me\n", store.meta("demo"));
+                store.metas.borrow_mut().insert("demo".into(), written);
+            }),
+            ("the ticket", |store, round| {
+                add_round(&VERIFY, store, "demo", round).expect("another round");
+            }),
+        ];
+        for (what, write) in writes {
+            let store = stamped_store(&BOTH, &[APP]);
+            add_round(&VERIFY, &store, "demo", &round).expect("round 1");
+            let gate = carry_gate(&store, "demo").expect("gate");
+            write(&store, &round);
+            let (meta, ticket) = (store.meta("demo"), store.read_artifact("demo", VERIFY_DOC));
+            let files = [file(APP, CarryStatus::SameEdit, Some("new\n"))];
+            let verdicts: Vec<_> =
+                gate.stations.iter().map(|station| CarryVerdicts { station, files: files.to_vec() }).collect();
+            let err = super::carry(&store, &gate, &verdicts, HEAD).expect_err(what);
+            assert!(err.is::<crate::command::Refusal>(), "{what}: {err}");
+            let message = err.to_string();
+            assert!(message.contains("'demo'") && message.contains("speclink review carry"), "{what}: {message}");
+            assert_eq!((store.meta("demo"), store.read_artifact("demo", VERIFY_DOC)), (meta, ticket), "{what}");
+        }
     }
 }

@@ -48,8 +48,8 @@ function renderDialog(props: DialogProps, locale: UiLocale = "zh-TW") {
 describe("ReleaseNotesDialog", () => {
   it("whatsNew 模式：標題「0.3.1 更新內容」，主鈕「知道了」按下呼叫 onOpenChange(false)", () => {
     const { onOpenChange, dialog } = renderDialog({ mode: "whatsNew", entries: ENTRIES });
-    expect(within(dialog).getByText("0.3.1 更新內容")).toBeTruthy();
-    expect(within(dialog).queryByRole("button", { name: "關閉" })).toBeNull();
+    expect(within(dialog).getByText("0.3.1 更新内容")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "关闭" })).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "知道了" }));
     expect(onOpenChange).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -57,19 +57,19 @@ describe("ReleaseNotesDialog", () => {
 
   it("browse 模式：標題「更新日誌」、主鈕「關閉」、列出全部條目的「版號（日期）」小標與三類分組", () => {
     const { onOpenChange, dialog } = renderDialog({ mode: "browse", entries: ENTRIES });
-    expect(within(dialog).getByText("更新日誌")).toBeTruthy();
+    expect(within(dialog).getByText("更新日志")).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "知道了" })).toBeNull();
     const text = dialog.textContent ?? "";
     expect(text.indexOf("0.3.1（2026-09-20）")).toBeGreaterThanOrEqual(0);
     expect(text.indexOf("0.3.0（2026-09-10）")).toBeGreaterThan(text.indexOf("0.3.1（2026-09-20）"));
-    for (const heading of ["新功能", "修正", "改善"]) {
+    for (const heading of ["新功能", "修复", "改进"]) {
       expect(within(dialog).getByText(heading)).toBeTruthy();
     }
     for (const item of ["甲功能", "乙修正", "丙改善"]) {
       expect(within(dialog).getByText(item)).toBeTruthy();
     }
     expect(text).not.toContain("Alpha feature");
-    fireEvent.click(within(dialog).getByRole("button", { name: "關閉" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

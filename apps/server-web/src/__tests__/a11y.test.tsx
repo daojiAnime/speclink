@@ -39,7 +39,7 @@ function client(overrides: Record<string, unknown> = {}) {
 describe("可存取性（axe）", () => {
   it("登入頁無 axe 違規", async () => {
     const { container } = render(<App client={client()} initialEntries={["/login"]} />);
-    await screen.findByRole("button", { name: /登入/ });
+    await screen.findByRole("button", { name: /登录/ });
     const results = await axe(container, AXE);
     expect(results.violations).toEqual([]);
   });
@@ -49,8 +49,8 @@ describe("可存取性（axe）", () => {
       <App client={client({ getSession: vi.fn(async () => ADMIN) })} initialEntries={["/admin"]} />,
     );
     // 殼有兩個 nav landmark（側欄導覽與麵包屑），以名稱區分；axe 也檢查兩者名稱不重複。
-    await screen.findByRole("navigation", { name: "管理導覽" });
-    await screen.findByRole("heading", { name: /總覽/ });
+    await screen.findByRole("navigation", { name: "管理导航" });
+    await screen.findByRole("heading", { name: /概览/ });
     const results = await axe(container, AXE);
     expect(results.violations).toEqual([]);
   });
@@ -67,7 +67,7 @@ describe("可存取性（axe）", () => {
 
   it("總覽無 axe 違規", async () => {
     const { container } = render(<App client={makeAdminClient() as never} initialEntries={["/admin"]} />);
-    await screen.findByRole("region", { name: "系統健康" });
+    await screen.findByRole("region", { name: "系统健康" });
     const results = await axe(container, AXE);
     expect(results.violations).toEqual([]);
   });
@@ -98,7 +98,7 @@ describe("可存取性（axe）", () => {
         initialEntries={["/account"]}
       />,
     );
-    await screen.findByRole("region", { name: "存取金鑰" });
+    await screen.findByRole("region", { name: "访问密钥" });
     const results = await axe(container, AXE);
     expect(results.violations).toEqual([]);
   });
@@ -110,7 +110,7 @@ describe("可存取性（axe）", () => {
     );
     await screen.findByRole("heading", { level: 1, name: "Member" });
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: /^憑證/ }).querySelector("[data-tab-count]")).not.toBeNull(),
+      expect(screen.getByRole("tab", { name: /^凭据/ }).querySelector("[data-tab-count]")).not.toBeNull(),
     );
     const results = await axe(container, AXE);
     expect(results.violations).toEqual([]);
@@ -120,8 +120,8 @@ describe("可存取性（axe）", () => {
   it("開著的邀請對話框無 axe 違規", async () => {
     render(<App client={makeAdminClient() as never} initialEntries={["/admin/users"]} />);
     await screen.findByRole("button", { name: "Member" });
-    await userEvent.setup().click(screen.getByRole("button", { name: "邀請使用者" }));
-    await screen.findByRole("alertdialog", { name: "邀請使用者" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "邀请用户" }));
+    await screen.findByRole("alertdialog", { name: "邀请用户" });
     const results = await axe(document.body, AXE);
     expect(results.violations).toEqual([]);
   });
@@ -136,8 +136,8 @@ describe("可存取性（axe）", () => {
       render(
         <App client={client({ getSession: vi.fn(async () => ADMIN) })} initialEntries={["/admin"]} />,
       );
-      await screen.findByRole("button", { name: "開啟導覽" });
-      await screen.findByRole("heading", { name: /總覽/ });
+      await screen.findByRole("button", { name: "打开导航" });
+      await screen.findByRole("heading", { name: /概览/ });
       const results = await axe(document.body, {
         rules: { ...AXE.rules, region: { enabled: true } },
       });

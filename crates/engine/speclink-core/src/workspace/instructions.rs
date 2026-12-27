@@ -710,6 +710,54 @@ the checklist; you do not need it to write the tasks.\n"
         assert_eq!(Some(tasks("schema: spec-driven\n")), raw, "兩個開關都關閉時逐字等於 schema 原稿");
     }
 
+    /// 設計範本與「二級標題不翻譯」那一句是固定文字：locale 是 tw、ja、en 與未設定（預設簡體中文 cn）時逐字相同，
+    /// `locale` 欄位照舊回報文件的語言。
+    #[test]
+    fn design_template_and_heading_rule_do_not_follow_the_locale() {
+        const HEADING_RULE: &str = "Keep each \"##\" section heading in English, exactly as given: do not translate it. Write the content under the heading in the artifact language.";
+        let schema = crate::schema::spec_driven();
+        let rows = [("locale: tw\n", TW), ("locale: ja\n", JA), ("locale: en\n", EN), ("schema: spec-driven\n", CN)];
+        let mut templates = Vec::new();
+        for (config, want_locale) in rows {
+            let design = built(config, &EnvOverrides::default(), &schema, "design");
+            assert_eq!(design.locale, want_locale, "{config}: locale 欄位");
+            let instruction = design.instruction.expect("design 帶 instruction");
+            assert_eq!(instruction.matches(HEADING_RULE).count(), 1, "{config}: 那一句指引出現一次");
+            assert!(design.template.contains("\n## Open Questions\n"), "{config}: 範本有 Open Questions");
+            templates.push(design.template);
+        }
+        assert!(templates.windows(2).all(|w| w[0] == w[1]), "四種 locale 的範本逐字相同");
+    }
+
+    /// 需求「specs 指示說明需求的四條寫法」Example「指引與語言設定」：寫法指引的那一段在四種設定下
+    /// 逐字相同，只有最後一段（規格語言的說明）不同。
+    #[test]
+    fn specs_writing_rules_do_not_follow_the_locale() {
+        let schema = crate::schema::spec_driven();
+        let rows = [
+            ("schema: spec-driven\n", CN),
+            ("locale: tw\nspec_locale: auto\n", TW),
+            ("locale: ja\nspec_locale: ja\n", JA),
+            ("locale: en\nspec_locale: tw\n", TW),
+        ];
+        let mut sections = Vec::new();
+        for (config, want) in rows {
+            let instruction = built(config, &EnvOverrides::default(), &schema, "specs")
+                .instruction
+                .expect("specs 帶 instruction");
+            let section = instruction
+                .split_once("Writing rules")
+                .and_then(|(_, rest)| rest.split_once("Purpose section"))
+                .map(|(section, _)| section.to_string())
+                .unwrap_or_else(|| panic!("{config}: instruction 有 Writing rules 一段"));
+            assert!(section.contains("- One requirement, one thing."), "{config}: {section}");
+            let last = last_paragraph(&instruction);
+            assert!(last.starts_with(&format!("Write spec prose in {want}.")), "{config}: {last}");
+            sections.push(section);
+        }
+        assert!(sections.windows(2).all(|w| w[0] == w[1]), "四種設定的寫法指引逐字相同");
+    }
+
     #[test]
     fn apply_payload_serializes_new_fields_in_camel_case() {
         let p = Progress::from(&tasks::counts(&tasks::parse("- [x] a\n- [ ] [M] m\n")));

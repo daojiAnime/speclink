@@ -19,7 +19,7 @@ function req(title: string, scenarios: number, trace: Trace): SpecRequirement {
   };
 }
 
-function sections(requirements: SpecRequirement[], purpose = "示範用的規格。"): SpecSections {
+function sections(requirements: SpecRequirement[], purpose = "示範用的规范。"): SpecSections {
   return { purpose, intro: "", requirements, appendix: "" };
 }
 
@@ -151,7 +151,7 @@ describe("specTiles", () => {
     expect(specTiles(stats, t)).toEqual([
       { value: 15, label: "需求" },
       { value: 74, label: "Scenario" },
-      { value: 9, label: "溯源變更" },
+      { value: 9, label: "溯源变更" },
       { value: "2026-10-12", label: "最近更新 · tray-panel-restyle" },
     ]);
   });
@@ -166,7 +166,7 @@ describe("specTiles", () => {
     expect(specTiles(stats, t)).toEqual([
       { value: 1, label: "需求" },
       { value: 2, label: "Scenario" },
-      { value: 0, label: "溯源變更" },
+      { value: 0, label: "溯源变更" },
     ]);
   });
 
@@ -179,10 +179,10 @@ describe("traceTiles", () => {
   it("四格：來源變更、最早 · <變更>、最近 · <變更>、有來源的需求", () => {
     const stats = specStats(sections(trayRequirements()), TRAY_SOURCES.length);
     expect(traceTiles(stats, t)).toEqual([
-      { value: 9, label: "來源變更" },
+      { value: 9, label: "来源变更" },
       { value: "2026-09-10", label: "最早 · tray-status-menu-init" },
       { value: "2026-10-12", label: "最近 · tray-panel-restyle" },
-      { value: "15 ／ 15", label: "有來源的需求" },
+      { value: "15 ／ 15", label: "有来源的需求" },
     ]);
   });
 
@@ -191,7 +191,7 @@ describe("traceTiles", () => {
       sections(trayRequirements(["選單內容與看板同源", "分區溢出摺疊"])),
       TRAY_SOURCES.length,
     );
-    expect(traceTiles(stats, t)[3]).toEqual({ value: "13 ／ 15", label: "有來源的需求" });
+    expect(traceTiles(stats, t)[3]).toEqual({ value: "13 ／ 15", label: "有来源的需求" });
   });
 
   it("sourceCount 為 0 時空陣列", () => {

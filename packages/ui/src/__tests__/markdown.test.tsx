@@ -19,7 +19,7 @@ const chips = (container: HTMLElement) =>
 
 describe("Markdown 名稱籤", () => {
   it("內文提到 desktop-app 與 add-copilot-tool，傳入兩顆籤後各成一個 [data-name-chip] 且文字不變", () => {
-    const content = "偵察命中 desktop-app，在途變更 add-copilot-tool 也碰到 desktop-app。";
+    const content = "偵察命中 desktop-app，在途变更 add-copilot-tool 也碰到 desktop-app。";
     const { container } = render(
       <Markdown
         content={content}

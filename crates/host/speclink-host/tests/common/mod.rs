@@ -19,7 +19,15 @@ use std::sync::Mutex;
 
 pub mod door;
 
+/// Free fields from key and value text.
+pub fn fields(pairs: &[(&str, &str)]) -> speclink_core::fields::Fields {
+    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
 pub const ACTOR: &str = "Alice <alice@example.com>";
+
+/// Discussion talk-a, spun out to b; its conclusion's cut 3 names `name-a`.
+pub const CUT_TALK: &str = "---\nslug: talk-a\nstatus: promoted\npromoted_to: b\ncreated: 2026-11-10\n---\n\n# Discussion: talk\n\n## Context\n\nx\n\n## Rounds\n\n## Conclusion\n\n**Decision**: 分刀。\n\n- **cut 1 `a`**: 第一刀\n- **cut 3 `name-a`**: 第三刀\n";
 
 pub fn scope() -> ScopeId {
     ScopeId::new("default/main").unwrap()
@@ -43,6 +51,7 @@ pub fn host_ctx() -> SpeclinkExecutionContext {
                 tdd: false,
                 audit: false,
                 worktree: false,
+                conversation: Default::default(),
             },
             "",
         ),
@@ -148,7 +157,7 @@ type Hook = Box<dyn FnOnce(&MemoryStorePort) + Send>;
 /// A memory store port that records every call with what came back.
 /// `before_first_read` and `before_first_commit` each run a hook once, just
 /// before the first read or commit reaches the store; `unavailable` makes
-/// every call a temporary failure; `never_still` lets another writer commit
+/// every call a temporary failure, `unreadable` every read; `never_still` lets another writer commit
 /// just before every read.
 #[derive(Default)]
 pub struct Recorder {
@@ -157,6 +166,7 @@ pub struct Recorder {
     before_read: Mutex<Option<Hook>>,
     before_commit: Mutex<Option<Hook>>,
     unavailable: bool,
+    unreadable: bool,
     never_still: bool,
 }
 
@@ -172,6 +182,15 @@ impl Recorder {
     pub fn unavailable() -> Self {
         Recorder {
             unavailable: true,
+            ..Default::default()
+        }
+    }
+
+    /// A recorder that lists the documents of `inner` and fails to read any.
+    pub fn unreadable(inner: MemoryStorePort) -> Self {
+        Recorder {
+            inner,
+            unreadable: true,
             ..Default::default()
         }
     }
@@ -205,8 +224,8 @@ impl Recorder {
         std::mem::take(&mut *self.calls.lock().unwrap())
     }
 
-    fn fail(&self) -> Result<(), PortError> {
-        if self.unavailable {
+    fn fail(&self, fails: bool) -> Result<(), PortError> {
+        if fails {
             return Err(PortError::Unavailable {
                 message: "connection reset".to_string(),
             });
@@ -218,12 +237,12 @@ impl Recorder {
 impl StorePort for Recorder {
     fn list(&self, scope: &ScopeId, prefix: &KeyPrefix) -> Result<Listing, PortError> {
         self.calls.lock().unwrap().lists.push(prefix.as_str().to_string());
-        self.fail()?;
+        self.fail(self.unavailable)?;
         self.inner.list(scope, prefix)
     }
 
     fn read(&self, scope: &ScopeId, keys: &[DocKey]) -> Result<Vec<Option<Document>>, PortError> {
-        self.fail()?;
+        self.fail(self.unavailable || self.unreadable)?;
         if let Some(hook) = self.before_read.lock().unwrap().take() {
             hook(&self.inner);
         }
@@ -245,7 +264,7 @@ impl StorePort for Recorder {
 
     fn commit(&self, scope: &ScopeId, commit: &Commit) -> Result<Version, PortError> {
         self.calls.lock().unwrap().commits.push(commit.clone());
-        self.fail()?;
+        self.fail(self.unavailable)?;
         if let Some(hook) = self.before_commit.lock().unwrap().take() {
             hook(&self.inner);
         }
@@ -301,6 +320,7 @@ pub fn every_command() -> Vec<Command> {
             | Command::DiscussSeal { .. }
             | Command::DiscussArchive { .. }
             | Command::DiscussRestore { .. }
+            | Command::DiscussSetCut { .. }
             | Command::LanguageReplace { .. }
             | Command::DiscussDiscard { .. }
             | Command::ReviewAddRound { .. }
@@ -311,6 +331,7 @@ pub fn every_command() -> Vec<Command> {
             | Command::VerifyShow { .. }
             | Command::VerifyStamp { .. }
             | Command::VerifyDiscard { .. }
+            | Command::StampCarry { .. }
             | Command::WorkflowConfigShow
             | Command::WorkflowConfigEdit { .. }
             | Command::WorkflowConfigReplace { .. } => {}
@@ -380,6 +401,7 @@ pub fn every_command() -> Vec<Command> {
         Command::DiscussSeal { slug: s("talk"), change: s("demo"), last: false },
         Command::DiscussArchive { slug: s("talk") },
         Command::DiscussRestore { slug: s("talk") },
+        Command::DiscussSetCut { slug: s("talk"), cut: s("cut 1"), changes: vec![s("demo")] },
         Command::LanguageReplace { content: s("# Language\n") },
         Command::DiscussDiscard { slug: s("talk"), force: false },
         Command::ReviewAddRound { change: s("demo"), content: s("round") },
@@ -390,6 +412,7 @@ pub fn every_command() -> Vec<Command> {
         Command::VerifyShow { change: s("demo") },
         Command::VerifyStamp { change: s("demo"), accept: false, tool: None, head_commit: None, scope: Vec::new(), missing: Vec::new() },
         Command::VerifyDiscard { change: s("demo") },
+        Command::StampCarry { change: s("demo"), head_commit: s("0123456789ab"), stations: Vec::new() },
         Command::WorkflowConfigShow,
         Command::WorkflowConfigEdit {
             edit: WorkflowConfigEdit::Policy { key: s("tdd"), value: s("true") },

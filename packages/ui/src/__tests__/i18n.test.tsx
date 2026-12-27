@@ -81,12 +81,12 @@ describe("I18nProvider / useI18n", () => {
   it("dictionaryProblems names each kind of problem", () => {
     const problems = dictionaryProblems({
       "zh-TW": {
-        "a.count": "{n} 個",
+        "a.count": "{n} 个",
         "b.only": "只有中文",
-        "c.rules": "{count} 條規則",
+        "c.rules": "{count} 条規則",
         "d.x.one": "x",
-        "f.ok": "第 {n} 輪",
-        "g.items": "{count} 個項目",
+        "f.ok": "第 {n} 轮",
+        "g.items": "{count} 个項目",
       },
       en: {
         "a.count": "{n} widgets",
@@ -126,7 +126,7 @@ describe("I18nProvider / useI18n", () => {
 // fix-english-status-labels-and-plurals D2：tn(key, n) 依數量選單複數。只有英文字典寫 `.one`。
 describe("tn(key, n)", () => {
   const messages = {
-    "zh-TW": { "app.count": "{n} 個元件", "app.plain": "{n} 個東西" },
+    "zh-TW": { "app.count": "{n} 个元件", "app.plain": "{n} 个東西" },
     en: { "app.count": "{n} widgets", "app.count.one": "{n} widget", "app.plain": "{n} things" },
   };
 
@@ -155,8 +155,8 @@ describe("tn(key, n)", () => {
   });
 
   it("always uses the base key in zh-TW", () => {
-    expect(countText("zh-TW", "app.count", 1)).toBe("1 個元件");
-    expect(countText("zh-TW", "app.count", 3)).toBe("3 個元件");
+    expect(countText("zh-TW", "app.count", 1)).toBe("1 个元件");
+    expect(countText("zh-TW", "app.count", 3)).toBe("3 个元件");
   });
 
   it("returns the key itself when the key is missing", () => {
@@ -165,7 +165,7 @@ describe("tn(key, n)", () => {
 
   it("works outside any provider with the zh-TW dictionary", () => {
     render(<CountProbe id="doc.scenarioCount" n={1} />);
-    expect(probeText()).toBe("1 個 scenario");
+    expect(probeText()).toBe("1 个 scenario");
   });
 });
 
@@ -188,6 +188,6 @@ describe("英文計數文案（真實鍵）", () => {
   });
 
   it("繁中與英文不帶數字的同一句都用 {n}", () => {
-    expect(translatorFor("zh-TW").tn("ticket.rules.replaceWithRules", 12)).toBe("只用專案規則（沒有套用預設 12 條）");
+    expect(translatorFor("zh-TW").tn("ticket.rules.replaceWithRules", 12)).toBe("仅使用项目规则（未应用默认 12 条）");
   });
 });

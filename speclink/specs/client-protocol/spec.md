@@ -1309,3 +1309,498 @@ updated: 2026-11-26T12:03:40+08:00
 source: desktop-uses-list-fields
 updated: 2026-11-26T14:12:19+08:00
 -->
+
+---
+### Requirement: 正式規格清單回應的摘要欄位
+
+線上的正式規格清單回應裡，`specs` 的每一項 SHALL 在 `id` 與 `path` 之外增列四個選填欄位（鍵名 camelCase）：`purposeExcerpt`（字串）、`requirementCount`（整數）、`lastChange`（字串）、`lastChangeDate`（字串 `YYYY-MM-DD`）。四個欄位的意義與規則 SHALL 與 `speclink list --specs --json --detail` 的同名鍵相同。沒有值的欄位 SHALL 缺席（不序列化），SHALL NOT 以 null 或空字串佔位。`id` 與 `path` SHALL 不變。讀取端 SHALL 容許四個欄位全部缺席：舊版 Server 的回應只有 `id` 與 `path`，解讀它 SHALL NOT 失敗。這是讀取的回應，沒有版本衝突；離線與認證失效時的錯誤 SHALL 與加入這些欄位之前相同。
+
+桌面協定的規格清單項 SHALL 這樣取得 Purpose 摘要與需求數：
+
+- 本機專案：`requirementCount` 與 `purposeExcerpt` SHALL 與引擎對同一份規格輸出的值相同（引擎不輸出 `purposeExcerpt` 時，桌面的值是 null）；桌面既有的 `purposeTbd`、`traceCount` 與 `modifiedAt` SHALL 不變。
+- 遠端專案：清單項 SHALL 帶上回應裡的 `requirementCount` 與 `purposeExcerpt`，並增列 `purposeTbd`（布林）：`purposeExcerpt` 以封存流程的佔位前綴開頭時為 true，否則為 false。連到舊版 Server 時回應沒有這些欄位，清單項 SHALL 只有名稱，SHALL NOT 帶 `purposeTbd`，清單照常載入。
+
+#### Scenario: 回應帶出四個欄位
+
+- **WHEN** 範圍的正式規格 auth 有 Purpose「登入與工作階段的行為契約。」、兩條需求，最新的 `@trace` 是 `source: add-sso`、`updated: 2026-11-20T10:00:00+08:00`；讀取端取得正式規格清單回應
+- **THEN** auth 這一項含 `"purposeExcerpt": "登入與工作階段的行為契約。"`、`"requirementCount": 2`、`"lastChange": "add-sso"`、`"lastChangeDate": "2026-11-20"`
+
+#### Scenario: 沒有值的欄位缺席
+
+- **WHEN** 正式規格 search 沒有 `## Purpose` 段也沒有任何 `@trace`，有三條需求
+- **THEN** search 這一項有 `id`、`path` 與 `"requirementCount": 3`，沒有 `purposeExcerpt`、`lastChange`、`lastChangeDate` 這三個鍵
+
+#### Scenario: 解讀舊版 Server 的回應
+
+- **WHEN** 回應的每一項只有 `id` 與 `path`
+- **THEN** 解讀成功，四個欄位都是沒有值
+
+#### Scenario: 桌面的遠端規格清單項帶摘要與佔位標記
+
+- **WHEN** Desktop 載入一個遠端專案的規格清單，回應裡 auth 的 `purposeExcerpt` 是「登入與工作階段的行為契約。」、`requirementCount` 是 2，legacy 的 `purposeExcerpt` 以封存流程的佔位前綴開頭
+- **THEN** auth 的清單項帶 `purposeExcerpt`、`requirementCount` 2 與 `purposeTbd` false；legacy 的清單項的 `purposeTbd` 是 true
+
+#### Scenario: 桌面本機的值與引擎相同
+
+- **WHEN** 對同一個本機專案，Desktop 載入規格清單，並執行 `speclink list --specs --json --detail`
+- **THEN** 每一份規格在兩邊的 `requirementCount` 相同；`purposeExcerpt` 在引擎有輸出時兩邊相同，引擎不輸出時桌面的值是 null
+
+<!-- @trace
+source: spec-list-detail-fields
+updated: 2026-11-28T15:40:51+08:00
+-->
+
+---
+### Requirement: 已封存清單回應的說明欄位
+
+線上的已封存清單回應裡，`archived` 的每一項 SHALL 增列一個選填欄位 `whyExcerpt`（字串，鍵名 camelCase）。它的意義與規則 SHALL 與 `speclink list --archived --json` 的同名鍵相同：已封存變更的提案第一個 Why 段落裡第一個有內容的行的原文，不截斷。沒有值時欄位 SHALL 缺席（不序列化），SHALL NOT 以 null 或空字串佔位。既有欄位的名稱、型別與出現條件 SHALL 不變。讀取端 SHALL 容許這個欄位缺席：舊版 Server 的回應沒有它，解讀 SHALL NOT 失敗，讀取端 SHALL NOT 偽造預設值；舊的讀取端收到這個欄位時 SHALL 能照常解析回應。這是讀取的回應，沒有版本衝突；離線與認證失效時的錯誤 SHALL 與加入這個欄位之前相同。
+
+桌面協定的遠端已封存清單項 SHALL 把回應的 `whyExcerpt` 原樣帶到清單項，已封存卡片的描述列 SHALL 顯示它，與本機專案的卡片相同。回應沒有這個欄位時（舊版 Server，或該變更沒有 Why 內容），清單項 SHALL NOT 帶這個鍵，描述列缺席，清單照常載入。本機專案的已封存清單項 SHALL 不變。
+
+#### Scenario: 回應帶出說明欄位
+
+- **WHEN** 範圍有已封存變更 `2026-11-22-add-two`，它的提案 Why 段落第一行是「看板搜尋列缺席，跨卡找東西只能逐欄翻。」；讀取端取得已封存清單回應
+- **THEN** 這一項含 `"whyExcerpt": "看板搜尋列缺席，跨卡找東西只能逐欄翻。"`，其餘欄位和加入這個欄位之前相同
+
+#### Scenario: 沒有值時欄位缺席
+
+- **WHEN** 已封存變更 `2026-11-10-old-one` 的封存文件裡沒有提案
+- **THEN** 這一項序列化後沒有 `whyExcerpt` 這個鍵
+
+#### Scenario: 解讀舊版 Server 的回應
+
+- **WHEN** 回應的每一項都沒有 `whyExcerpt`
+- **THEN** 解讀成功，每一項的這個欄位都是沒有值
+
+#### Scenario: 桌面的遠端已封存卡片有描述列
+
+- **WHEN** Desktop 連到提供 `whyExcerpt` 的 Server，載入已封存清單，其中 `2026-11-22-add-two` 的回應帶 `whyExcerpt`、`2026-11-10-old-one` 沒有
+- **THEN** `2026-11-22-add-two` 的清單項帶同一個 `whyExcerpt`，卡片顯示描述列；`2026-11-10-old-one` 的清單項沒有這個鍵，卡片沒有描述列
+
+#### Scenario: 桌面連到舊版 Server 時清單照常載入
+
+- **WHEN** Desktop 連到不提供 `whyExcerpt` 的舊版 Server，載入已封存清單
+- **THEN** 清單載入成功，每一張卡片都沒有描述列，名稱、日期與任務數照常顯示
+
+<!-- @trace
+source: archived-list-why-excerpt
+updated: 2026-11-28T16:42:25+08:00
+-->
+
+---
+### Requirement: 線上關卡欄位帶殘留發現數、蓋章時間與已不在的檔
+
+變更清單回應的每個項目與單筆變更回應裡的 `review` 與 `verify` 物件，在 state 為 `stamped` 時 SHALL 增列兩個選填的欄位（camelCase，缺席時不序列化）：`outstanding`（整數，章記下的殘留必修發現數）與 `stampedAtTime`（字串，RFC 3339 的蓋章時間）。單筆變更的回應在 `stamped` 時 SHALL 另含選填的 `missing`（字串陣列，章記下的、蓋章時已不在的路徑）；清單的項目 SHALL NOT 含 `missing`。章沒有對應的記錄時，Server SHALL 不送該欄位：沒有殘留數的記錄時不送 `outstanding`，蓋章時間只有日期時不送 `stampedAtTime`，沒有記下任何已不在的路徑時不送 `missing`。既有的 `stampedAt` SHALL 維持日期。
+
+這些欄位 SHALL 全部是選填：不認得它們的舊版用戶端 SHALL 照常解析回應；舊版 Server 的回應沒有它們時，新版用戶端 SHALL 把它們讀作沒有記錄，SHALL NOT 報錯。Server SHALL 從該範圍的儲存回填它們，SHALL NOT 為此多發儲存呼叫。蓋章請求的形狀 SHALL 不變：`missing` 仍由蓋章的用戶端宣告，殘留數由 Server 端的引擎計算。回應取得失敗時（離線、認證失效）的行為 SHALL 與既有的變更回應相同；這些欄位只出現在讀取的回應，沒有 revision 衝突的情況。
+
+#### Scenario: 單筆回應帶三個欄位
+
+- **WHEN** demo 的審查章記下殘留數 2、帶時間的蓋章時間與一條已不在的路徑 `src/old.rs`，請求 demo 的單筆變更回應
+- **THEN** review 含 `"outstanding":2`、`stampedAtTime` 與 `"missing":["src/old.rs"]`，stampedAt 仍是日期
+
+#### Scenario: 清單項目不帶 missing
+
+- **WHEN** 請求含同一個 demo 的變更清單
+- **THEN** demo 的 review 含 outstanding 與 stampedAtTime，沒有 missing 鍵
+
+#### Scenario: 沒有記錄的章不送新欄位
+
+- **WHEN** demo 的審查章是新增這些欄位之前蓋的，metadata 的蓋章時間只有日期，請求單筆變更回應
+- **THEN** review 沒有 outstanding、stampedAtTime 與 missing，其他欄位照常
+
+#### Scenario: 舊版用戶端解析新回應
+
+- **WHEN** 不認得這三個欄位的舊版用戶端收到帶有它們的回應
+- **THEN** 解析成功，既有欄位的值不變
+
+#### Scenario: 新版用戶端解析舊回應
+
+- **WHEN** 新版用戶端收到沒有這三個欄位的 stamped 關卡
+- **THEN** 解析成功，三個欄位讀作沒有記錄
+
+<!-- @trace
+source: stamp-recorded-facts
+updated: 2026-11-30T11:37:36+08:00
+-->
+
+---
+### Requirement: 已封存變更的單筆讀取回應
+
+Client Protocol SHALL 定義已封存變更的單筆讀取回應（camelCase，選填欄位缺席時不序列化）：`name`（字串，變更原本的名稱）、`archivedAs`（字串，封存名稱）、`archivedAt`（字串，封存時間，規則與 `speclink show` 對已封存變更輸出的 `archivedAt` 相同）、選填的 `archivedBy`（字串），以及與單筆變更回應同名、同義的 metadata 欄位：成對出現的流程名稱與建立時間（`schemaName`、`created`）、`fromDiscussions`、`deltaCapabilities`、選填的 `review` 與 `verify`、`branch`、`landedCommit`、`landedAt`、`landedBy`、`fields`、建立者與認領的欄位、`startedAt`、`readyAt`。回應 SHALL 另含與清單項同名、同義的 `restaleFrom`（空清單時不送）；已封存變更的 metadata 無法解析時 SHALL 送 `"metaUnreadable": true`，並 SHALL NOT 送 `review`、`verify` 與 `readyAt`，metadata 讀得成時 SHALL 不送 `metaUnreadable`：用戶端據此組出與本機相同的 `speclink show` 輸出。回應 SHALL NOT 含文件內容：用戶端 SHALL 從既有的已封存文件端點讀取。
+
+回應裡 `review` 與 `verify` 的 `state` SHALL 是 `stamped` 或 `notPassed`：封存的文件集含該關卡的工單 → `notPassed`（選填的 `rounds`）；否則 metadata 有章 → `stamped` 與章的欄位（含 `scope`）；兩者皆無時 SHALL 不送該物件。`notPassed` 是關卡 `state` 新增的值；既有的規則不變：用戶端 SHALL 把不認得的 state 值讀作未知而不報錯。
+
+這個回應是新增的型別，SHALL NOT 改變既有回應的形狀。請求的名稱找不到已封存的變更時，Server SHALL 以標準的 not found 錯誤回應。離線、認證失效時的行為 SHALL 與既有的讀取相同；這是讀取，沒有 revision 衝突的情況。
+
+#### Scenario: 讀取已封存變更的回應
+
+- **WHEN** 請求已封存變更 2026-11-30-add-demo 的單筆讀取回應
+- **THEN** 回應含 `"name":"add-demo"`、`"archivedAs":"2026-11-30-add-demo"`、`archivedAt` 與它的 `fields`，沒有任何文件內容
+
+#### Scenario: 帶著工單封存的關卡
+
+- **WHEN** 該變更帶著未結的驗證工單封存，請求它的單筆讀取回應
+- **THEN** verify 的 state 是 `notPassed`，沒有 stampedAt
+
+#### Scenario: metadata 無法解析的已封存變更
+
+- **WHEN** 已封存變更 2026-11-30-add-demo 的 metadata 無法解析，請求它的單筆讀取回應
+- **THEN** 回應含 `"metaUnreadable": true`，沒有 `review` 與 `verify`
+
+#### Scenario: 找不到
+
+- **WHEN** 請求一個不存在的已封存變更
+- **THEN** 回應是標準的 not found 錯誤
+
+#### Scenario: 舊版用戶端遇到新的 state 值
+
+- **WHEN** 不認得 `notPassed` 的舊版用戶端讀到這個值
+- **THEN** 把該關卡讀作未知，不報錯
+
+<!-- @trace
+source: show-task-counts-and-archived
+updated: 2026-11-30T13:17:39+08:00
+-->
+
+---
+### Requirement: 單筆變更回應的文件項目帶必要標示
+
+單筆變更回應的 `artifacts` 每一項 SHALL 增列選填的 `required`（布林值，camelCase，缺席時不序列化），意義與 verb-contract「status 標示必要的文件」相同。Server SHALL 從引擎算出的文件進度回填它，SHALL NOT 為此多發儲存呼叫。這個欄位 SHALL 是選填：不認得它的舊版用戶端 SHALL 照常解析回應；舊版 Server 的回應沒有它時，新版用戶端 SHALL 把它讀作沒有資料，SHALL NOT 當成 `false`，也 SHALL NOT 報錯。既有欄位的形狀 SHALL 不變。離線、認證失效時的行為 SHALL 與既有的單筆變更讀取相同；這是讀取，沒有 revision 衝突的情況。
+
+#### Scenario: 回應帶必要標示
+
+- **WHEN** 請求 spec-driven 變更 add-demo 的單筆變更回應
+- **THEN** artifacts 裡 design 的 required 是 false，proposal、specs、tasks 的 required 是 true
+
+#### Scenario: 舊版用戶端解析新回應
+
+- **WHEN** 不認得 required 的舊版用戶端收到帶有它的回應
+- **THEN** 解析成功，既有欄位的值不變
+
+#### Scenario: 新版用戶端解析舊回應
+
+- **WHEN** 新版用戶端收到文件項目沒有 required 的回應
+- **THEN** 解析成功，required 讀作沒有資料，不是 false
+
+<!-- @trace
+source: archive-skill-refusal-and-required-docs
+updated: 2026-11-30T14:14:13+08:00
+-->
+
+---
+### Requirement: 變更清單的回應帶待決問題數
+
+協定的 ChangeSummary SHALL 增列一個選填欄位 `openQuestions`（非負整數，camelCase、serde default、沒有值時省略）：這個變更的設計文件裡還沒決定的問題數，意義與規則 SHALL 與 verb-contract「show 與清單的詳細輸出帶待決問題數」的 `openQuestions` 相同。設計文件不存在、沒有 `## Open Questions` 段落，或變更的 metadata 無法解析時欄位 SHALL 缺席（不序列化），SHALL NOT 以 null 或 0 佔位。
+
+Server 端 SHALL 以引擎的同一個函式算出這個值，SHALL NOT 另寫一份判斷。變更清單的回應 SHALL 在既有的那一次批次讀取裡取得各變更的設計文件，SHALL NOT 為每個變更多發一次對儲存的呼叫。既有欄位的名稱、型別與出現條件 SHALL 不變；變更清單回應的 revision 與條件式請求的行為 SHALL 不變。單一變更的回應 SHALL NOT 增列這個欄位：連到遠端的 CLI 以既有讀到的設計文件算出它。
+
+舊 Server 不送這個欄位時，client SHALL 以缺席容錯，SHALL NOT 偽造預設值；舊 client 收到這個欄位時 SHALL 能照常解析回應。離線或認證失效時，取得變更清單的請求 SHALL 與加入這個欄位之前相同地失敗。桌面 app 的畫面 SHALL NOT 因為這個欄位而改變。
+
+#### Scenario: 新欄位序列化與舊回應相容
+
+- **WHEN** 序列化一筆 `openQuestions` 是 2 的 ChangeSummary，再序列化一筆沒有值的，並反序列化一筆沒有這個鍵的舊回應
+- **THEN** 前者的 JSON 含 `"openQuestions": 2`，沒有 snake_case 的鍵；後者的 JSON 不含這個鍵；舊回應解析成功，欄位是缺席
+
+#### Scenario: 變更清單的回應帶出問題數
+
+- **WHEN** Server 上的變更 add-demo 的設計文件有 2 個待決問題，變更 add-zero 的 `## Open Questions` 只寫一句「無。」，變更 add-other 沒有設計文件，client 取得變更清單
+- **THEN** 回應裡 add-demo 這一筆的 `openQuestions` 是 2，add-zero 是 0，add-other 沒有這個鍵；三筆既有的欄位與值不變
+
+#### Scenario: 不為每個變更多讀一次儲存
+
+- **WHEN** 範圍裡有 3 個進行中的變更，各有設計文件，client 取得變更清單
+- **THEN** Server 對儲存的讀取呼叫次數與這條需求加入之前相同
+
+#### Scenario: 舊 Server、離線與認證失效
+
+- **WHEN** client 分別連到一台不送 `openQuestions` 的舊版 Server、一台連不上的 Server，以及用一把失效的存取金鑰取得變更清單
+- **THEN** 連到舊版 Server 時回應解析成功，每一筆的欄位都是缺席；另外兩種情況的失敗方式與加入這個欄位之前相同
+
+#### Scenario: 桌面 app 的看板不變
+
+- **WHEN** 桌面 app 連到提供 `openQuestions` 的 Server，開啟看板與變更詳情頁
+- **THEN** 卡片與詳情頁的內容和連到不提供這個欄位的 Server 時相同
+
+<!-- @trace
+source: design-open-questions-count
+updated: 2026-12-01T13:56:51+08:00
+-->
+
+---
+### Requirement: 伺服器根由連線網址得出
+
+用戶端 SHALL 以「伺服器根」辨認一台 Server，並把每個請求接在它後面。伺服器根由使用者給的網址（CLI 的連接 url、Speclink Desktop 的伺服器位址）依下列規則得出，CLI 與 Speclink Desktop SHALL 得出相同的結果：
+
+- 網址 SHALL 以 `http://` 或 `https://` 開頭且有主機；否則得不出伺服器根。
+- 路徑裡第一段 `/api/speclink/v1`（後面是 `/` 或網址的結尾）之前的部分是伺服器根；路徑沒有這一段時，整段路徑都屬於伺服器根。
+- 協定與主機 SHALL 轉成小寫；路徑的大小寫與埠 SHALL 維持原樣。
+- 結尾的 `/` SHALL 去掉。
+- 帶查詢（`?`）或片段（`#`）的網址得不出伺服器根。
+- 路徑含 `.` 或 `..` 區段（含把點寫成 `%2e` 的形式）、反斜線或控制字元的網址得不出伺服器根：HTTP 用戶端送出前會改寫這種路徑，請求會落在伺服器根以外。
+
+API 根 SHALL 是伺服器根後面接 `/api/speclink/v1`。用戶端對下列位置的請求 SHALL 接在伺服器根後面：
+
+- API 根底下的登入方式探索、身分查詢與範圍清單
+- 專案底下的每一條路由與事件串流的相對路徑
+- Server 根層的裝置登入端點與 `/auth/whoami`
+
+Server 掛在網域根時，伺服器根 SHALL 等於 `協定://主機[:埠]`，每個請求的網址 SHALL 與沒有這條需求時相同。Server 收到的路徑 SHALL NOT 因這條需求改變：路徑前綴由 Server 前面的反向代理移除。CLI 的連接 url 得不出伺服器根時，CLI SHALL 以去掉前後空白與結尾 `/` 的原文辨認 Server 與它的憑證，SHALL NOT 改用只有協定與主機的位址。
+
+#### Scenario: 帶前綴的連接 url 的探索請求
+
+- **WHEN** CLI 的連接 url 是 `https://host.example.com/team/api/speclink/v1/projects/acme`，執行登入方式的探索
+- **THEN** 請求送到 `https://host.example.com/team/api/speclink/v1/auth-methods`；沒有請求送到 `https://host.example.com/api/speclink/v1/auth-methods`
+
+#### Scenario: 掛在網域根的 Server 的請求不變
+
+- **WHEN** CLI 的連接 url 是 `https://team.example.com/api/speclink/v1/projects/demo`，執行登入方式的探索與登入後的身分查詢
+- **THEN** 兩個請求分別送到 `https://team.example.com/api/speclink/v1/auth-methods` 與 `https://team.example.com/api/speclink/v1/whoami`
+
+#### Scenario: 網址得出的伺服器根
+
+- **WHEN** 用戶端由一個網址計算伺服器根
+- **THEN** 結果符合下表
+
+##### Example: 伺服器根的計算
+
+| 網址 | 伺服器根 | 說明 |
+| ---- | -------- | ---- |
+| `https://Host.Example.com/team/api/speclink/v1/projects/acme` | `https://host.example.com/team` | 主機轉小寫，切在 `/api/speclink/v1` 之前 |
+| `https://host.example.com/team/` | `https://host.example.com/team` | 沒有標記，整段路徑都算，去掉結尾的 `/` |
+| `https://host.example.com/Team` | `https://host.example.com/Team` | 路徑的大小寫不變 |
+| `https://host.example.com/team/api/speclink/v1` | `https://host.example.com/team` | 標記在結尾 |
+| `https://team.example.com/api/speclink/v1/projects/demo` | `https://team.example.com` | 掛在網域根，和 origin 相同 |
+| `http://localhost:8080` | `http://localhost:8080` | 埠照原樣 |
+| `https://host.example.com/team?x=1` | 得不出 | 帶查詢 |
+| `https://host.example.com/team#top` | 得不出 | 帶片段 |
+| `ftp://host.example.com/team` | 得不出 | 不是 http 或 https |
+| `https://host.example.com/team/api/speclink/v1/projects/../../../../../other` | 得不出 | 路徑含 `..` 區段 |
+
+<!-- @trace
+source: server-root-path-prefix
+updated: 2026-12-07T17:20:41+08:00
+-->
+
+---
+### Requirement: 線上關卡欄位帶沿用時間
+
+變更清單回應的每個項目與單筆變更回應裡的 `review` 與 `verify` 物件，在 `state` 為 `stamped` 且章記有沿用時間時，SHALL 增列選填的 `carriedAt`（字串，RFC 3339）。
+
+- 章沒有這個記錄時 SHALL 不序列化。
+- 不認得它的舊版用戶端 SHALL 照常解析回應；舊版 Server 沒有送時，新版用戶端 SHALL 讀作沒有記錄，SHALL NOT 報錯。
+- Server SHALL 從既有的讀取結果回填，SHALL NOT 多發儲存呼叫。
+- 蓋章請求的形狀 SHALL 不變；沒有新增任何寫入端點，因此沒有新的 revision 衝突。
+
+#### Scenario: 單筆回應帶沿用時間
+
+- **WHEN** 匯入 Server 的 demo，其審查章記有沿用時間，請求單筆變更回應
+- **THEN** `review` 含 `carriedAt`，值與 metadata 相同
+
+#### Scenario: 沒有記錄時不送
+
+- **WHEN** demo 的章沒有沿用時間
+- **THEN** 回應沒有 `carriedAt`，其他欄位不變
+
+#### Scenario: 新舊版本互通
+
+- **WHEN** 舊版用戶端收到帶 `carriedAt` 的回應，或新版用戶端收到沒有它的回應
+- **THEN** 兩者都解析成功
+
+<!-- @trace
+source: stamp-survives-merge
+updated: 2026-12-24T23:36:02+08:00
+-->
+
+---
+### Requirement: 握手宣告支援封存旗標
+
+握手回應的 capabilities SHALL 帶布林欄位 `archiveFlags`，true 表示封存端點會照做 `skipSpecs`、`noValidate`、`markTasksComplete`。
+
+- 欄位缺席時用戶端 SHALL 讀作 false，視為 Server 不支援。
+- 不認得這個欄位的舊版用戶端 SHALL 照常完成握手，其他欄位的值不變。
+
+#### Scenario: 宣告的解析
+
+- **WHEN** 用戶端解析 capabilities 含 `"archiveFlags":true` 的握手回應
+- **THEN** 得到 Server 支援封存旗標
+
+#### Scenario: 舊 Server 沒有宣告
+
+- **WHEN** 用戶端解析沒有 `archiveFlags` 的握手回應
+- **THEN** 握手成功，封存旗標讀作不支援
+
+#### Scenario: 舊用戶端解析新回應
+
+- **WHEN** 以不認得 `archiveFlags` 的型別解析含該欄位的握手回應
+- **THEN** 解析成功，其餘欄位的值不變
+
+<!-- @trace
+source: remote-archive-flags
+updated: 2026-12-26T10:50:29+08:00
+-->
+
+---
+### Requirement: 文件寫入請求帶新 capability 的確認
+
+`PUT /changes/{name}/artifacts/{artifact}` 的請求 payload SHALL 接受選填的布林欄位 `newCapability`，表示寫入者是否宣告這是新的 capability。
+
+- 欄位缺席時，寫入的行為 SHALL 和之前相同。
+- `{artifact}` 不是 `specs/<capability>` 時，這個欄位 SHALL 沒有效果。
+- 欄位在場但不是布林時 SHALL 回 400，沒有寫入。
+- 回應的形狀 SHALL 不變。
+- 不認得這個欄位的舊版 Server SHALL 照常處理寫入。
+
+#### Scenario: 沒有這個欄位的請求不變
+
+- **WHEN** 送出 body 只有 `content` 的 `PUT /changes/demo/artifacts/specs/brand-new`，`If-Match` 是 0
+- **THEN** 回應是 200，delta spec 建立成功，和之前相同
+
+#### Scenario: 序列化時省略缺席的欄位
+
+- **WHEN** 用戶端送出沒有宣告的文件寫入
+- **THEN** 請求的 body 只有 `content` 一個鍵
+
+#### Scenario: 欄位的型別不對
+
+- **WHEN** 送出 `newCapability` 是字串 `"no"` 的請求
+- **THEN** 回應是 400，沒有寫入
+
+<!-- @trace
+source: remote-archive-flags
+updated: 2026-12-26T10:50:29+08:00
+-->
+
+---
+### Requirement: 沿用章的請求與回應
+
+用戶端與 Server SHALL 以下列 camelCase 的 JSON 交換章與判定：
+
+讀取章的回應：`change`（字串）、`stations`（陣列）。每項：
+
+- `station`（字串）：`review` 或 `verify`；
+- `scope`（陣列）：每項有 `path`（字串，以 `/` 分隔）與 `hash`（字串，64 個小寫十六進位字元）；
+- `ticket`（物件，選填）：`rounds`（整數）與 `paths`（字串陣列）；沒有未結工單時 SHALL 缺席。
+
+沿用章的請求：`headCommit`（字串）、`stations`（陣列）。每項有 `station`、`ticketRounds`（整數，選填）與 `files`（陣列）。`ticketRounds` 是判定時看到的未結工單輪數；那一站沒有未結工單時 SHALL 缺席。每個檔：
+
+- `path`（字串）；
+- `status`（字串）：`unchanged`、`rechecked`、`sameEdit` 或 `changed`；
+- `hash`（字串，選填）：目前內容的指紋；檔已不在工作目錄時 SHALL 缺席；
+- `recorded`（字串，選填）：判定時看到的、章記下的指紋；章沒有記下這個檔時 SHALL 缺席。
+
+沿用章的回應：`change`（字串）與 `state`（字串，`unchanged`、`carried` 或 `needsRecheck`）。
+
+選填的欄位沒有值時 SHALL NOT 序列化。用戶端 SHALL 忽略回應裡不認得的欄位。
+
+#### Scenario: 讀取章的回應可以解析
+
+- **WHEN** 用戶端解析一站有工單、一站沒有的回應
+- **THEN** 有工單的那一站得到輪數與檔案清單，另一站的工單讀作沒有
+
+#### Scenario: 已經刪除的檔
+
+- **WHEN** 用戶端送出一個已不在工作目錄、判為 `rechecked` 的檔
+- **THEN** 這一項的 JSON 有 `path`、`status` 與 `recorded`，沒有 `hash` 鍵
+
+#### Scenario: 沒有未結工單的站
+
+- **WHEN** 用戶端送出一站有 1 輪未結工單、一站沒有工單的判定
+- **THEN** 有工單的那一站有 `"ticketRounds":1`，另一站沒有 `ticketRounds` 鍵
+
+#### Scenario: 多出來的欄位不影響解析
+
+- **WHEN** Server 的回應多了用戶端不認得的欄位
+- **THEN** 解析成功，其餘欄位的值不變
+
+<!-- @trace
+source: remote-stale-stamp-guard
+updated: 2026-12-26T15:33:29+08:00
+-->
+
+---
+### Requirement: 握手宣告支援沿用章
+
+握手回應的 capabilities SHALL 有布林欄位 `stampCarry`：Server 提供讀取章與沿用章的端點時是 true。這個欄位缺席時，用戶端 SHALL 讀作 false。不認得它的舊版用戶端 SHALL 照常完成握手。
+
+#### Scenario: 宣告的解析
+
+- **WHEN** 用戶端解析 capabilities 含 `"stampCarry":true` 的握手回應
+- **THEN** 得到 Server 支援沿用章
+
+#### Scenario: 舊 Server 沒有宣告
+
+- **WHEN** 用戶端解析沒有這個欄位的握手回應
+- **THEN** 握手成功，支援沿用章讀作 false
+
+#### Scenario: 舊用戶端解析新回應
+
+- **WHEN** 以不認得 `stampCarry` 的型別解析含該欄位的握手回應
+- **THEN** 解析成功，其餘欄位的值不變
+
+<!-- @trace
+source: remote-stale-stamp-guard
+updated: 2026-12-26T15:33:29+08:00
+-->
+
+---
+### Requirement: 用戶端的請求可以由呼叫端送出
+
+協定用戶端 SHALL 能以呼叫端給的送出函式取代自己的 HTTP 連線。兩種方式的請求與結果 SHALL 只差在怎麼送到 Server：
+
+- 方法、路徑、查詢字串、內容、API 版本標頭與 repo 標頭 SHALL 相同；
+- 經送出函式的請求 SHALL NOT 含 `Authorization`；
+- 非 2xx 的回應 SHALL 以同一套規則翻成錯誤訊息與 reason；304 的處理相同；
+- 握手的檢查相同：API 版本不相容、binding 缺失或多義時，SHALL NOT 送出動詞的請求。
+
+200 到 299 與 304 以外、低於 400 的回應 SHALL 當成認不得的回應，SHALL NOT 採用它的內容，每一種請求都一樣。
+
+CLI 與 Speclink Desktop 的請求、輸出與錯誤訊息 SHALL 維持不變，只有「名稱留在自己的路徑區段」與沒有宣告 repo 的 checkout 除外：握手確認的 repo key 不能放進標頭時，之後的請求不帶它。
+
+#### Scenario: 兩種方式的請求相同
+
+- **WHEN** 以 HTTP 連線與以送出函式各執行一次「寫入提案」，專案是 `acme`、repo 是 `backend`
+- **THEN** 兩邊的方法、路徑、內容與 repo 標頭相同；只有前者有 `Authorization`
+
+#### Scenario: 送出函式得到拒絕
+
+- **WHEN** 送出函式回傳 409，內容的 reason 是 `refused`、message 是 `change 'demo' has unfinished tasks`
+- **THEN** 用戶端得到的錯誤訊息與 reason，和直接連線收到同一個回應時相同
+
+#### Scenario: 送出函式得到轉址
+
+- **WHEN** 送出函式回傳 302，內容的形狀和正常的回應相同；分別執行讀取變更與取得規格快照
+- **THEN** 兩者都回報認不得的回應，沒有再送出請求
+
+<!-- @trace
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
+-->
+
+---
+### Requirement: 名稱留在自己的路徑區段
+
+協定用戶端把變更、討論、capability、任務或工單的名稱放進請求的路徑時，SHALL 把它編碼成一個路徑區段：名稱裡的 `/`、`?`、`#`、`%` 與空白都以百分號編碼。文件的路徑（例如 `specs/<capability>`）SHALL 逐段編碼，段與段之間的 `/` 照留。Server 因此收到使用者寫的名稱，找不到就說找不到；一個名稱 SHALL NOT 使請求讀到、改到或刪掉它沒有寫出的對象。
+
+以前名稱照原樣接進網址，`speclink discard "demo#x"` 在連到遠端的 checkout 會刪掉變更 `demo` 並回報成功。CLI、Speclink Desktop 與 createEngine 共用這條規則。
+
+`.` 與 `..` 不能編碼成區段，這條需求不涵蓋這兩個名稱。createEngine 對所有名稱的保證見 node-sdk「createEngine 經 send 連到 Server」。
+
+#### Scenario: 名稱含有 # 時丟棄變更
+
+- **WHEN** Server 上有變更 demo，在連到它的 checkout 執行 `speclink discard "demo#x" --force`
+- **THEN** exit code 是 1；stderr 和本機專案執行同一個指令相同；變更 demo 還在
+
+##### Example: 名稱與路徑
+
+| 名稱 | 丟棄變更的路徑 |
+| --- | --- |
+| `add-auth` | `/changes/add-auth?force=false` |
+| `demo#x` | `/changes/demo%23x?force=false` |
+| `demo?force=true#` | `/changes/demo%3Fforce%3Dtrue%23?force=false` |
+| `../discussions/topic-one` | `/changes/..%2Fdiscussions%2Ftopic-one?force=false` |
+
+<!-- @trace
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
+-->

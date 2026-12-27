@@ -977,3 +977,266 @@ POST /discussions/{slug}/restore SHALL 經 Command gateway 直通引擎的討論
 source: language-replace-and-discuss-restore
 updated: 2026-11-18T23:16:44+08:00
 -->
+
+---
+### Requirement: 正式規格清單回應攜帶摘要欄位
+
+`GET /specs` 回應的 `specs` 每一項 SHALL 帶 `requirementCount`，並在有值時帶 `purposeExcerpt`、`lastChange` 與 `lastChangeDate`；值 SHALL 與引擎對同一份儲存執行 `speclink list --specs --json --detail` 的同名鍵相同。回應 SHALL 一律帶這些欄位，SHALL NOT 需要查詢參數。`id`、`path`、項目的順序、狀態碼、ETag 與 `If-None-Match` 的行為、以及角色與範圍的檢查 SHALL 不變。
+
+入口問執行前掛鉤時，命令名稱 SHALL 仍是 `list`、參數 `specs` SHALL 是 true；參數 `detail` SHALL 是 true（刻意變更：先前是 false）。掛鉤拒絕時回應 SHALL 與之前相同（409、reason 為 refused），儲存 SHALL 連讀取都沒有收到。沒有身分（401）與範圍清單對不到專案或 repo（404）的回應 SHALL 不變。
+
+全部規格文件的內容 SHALL 以一次批次讀取取得，SHALL NOT 每一份規格各讀一次。這條路由只讀取，沒有版本衝突的情況。
+
+#### Scenario: 回應帶出摘要欄位
+
+- **WHEN** 範圍有正式規格 auth（Purpose「登入與工作階段的行為契約。」、兩條需求、最新的 `@trace` 是 `source: add-sso`、`updated: 2026-11-20T10:00:00+08:00`），有讀取權限的呼叫者送出 `GET /specs`
+- **THEN** 回應是 200，auth 這一項含 `"purposeExcerpt": "登入與工作階段的行為契約。"`、`"requirementCount": 2`、`"lastChange": "add-sso"`、`"lastChangeDate": "2026-11-20"`，與經宿主套件執行 `speclink list --specs --json --detail` 的同一項相同
+
+#### Scenario: 用回應的 ETag 輪詢時照舊回 304
+
+- **WHEN** 呼叫者拿上一次 `GET /specs` 回應的 ETag，以 `If-None-Match` 送出 `GET /sync-state`，範圍沒有變動
+- **THEN** 回應是 304，沒有本文；儲存沒有收到任何文件讀取
+
+#### Scenario: 掛鉤看到詳細清單的參數
+
+- **WHEN** 執行前掛鉤記下每次收到的命令名稱與參數並一律放行，把 `GET /specs` 交給入口
+- **THEN** 掛鉤被問正好一次，命令名稱是 `list`，參數裡 `specs` 是 true、`detail` 是 true
+
+#### Scenario: 掛鉤拒絕時不讀取
+
+- **WHEN** 執行前掛鉤對命令 `list` 回答拒絕，把 `GET /specs` 交給入口
+- **THEN** 回應是 409、reason 為 refused；儲存沒有收到任何列出或讀取
+
+#### Scenario: 沒有身分時被拒絕
+
+- **WHEN** 沒有帶憑證的請求送出 `GET /specs`
+- **THEN** 回應是 401，與加入這些欄位之前相同
+
+<!-- @trace
+source: spec-list-detail-fields
+updated: 2026-11-28T15:40:51+08:00
+-->
+
+---
+### Requirement: 已封存清單回應攜帶說明欄位
+
+`GET /archived` 回應的 `archived` 每一項 SHALL 在有值時帶 `whyExcerpt`；值 SHALL 與引擎對同一份儲存執行 `speclink list --archived --json` 的同名鍵相同，SHALL 由引擎的同一個實作算出，server 路由 SHALL NOT 另寫一份判斷。回應 SHALL 一律帶這個欄位，SHALL NOT 需要查詢參數。既有的欄位、項目的順序、狀態碼、ETag 與 `If-None-Match` 的行為、以及角色與範圍的檢查 SHALL 不變。
+
+回填 SHALL NOT 多發儲存呼叫：全部已封存變更的提案 SHALL 與清單原本讀的文件在同一次批次讀取裡取得，這條路由對儲存的呼叫 SHALL 維持一次列出封存區加一次讀取。入口問執行前掛鉤時，命令名稱（`list`）與參數（`archived` 是 true）SHALL 不變；掛鉤拒絕時回應 SHALL 與之前相同（409、reason 為 refused），儲存 SHALL 連讀取都沒有收到。沒有身分（401）與範圍清單對不到專案或 repo（404）的回應 SHALL 不變。這條路由只讀取，沒有版本衝突的情況。
+
+#### Scenario: 回應帶出說明欄位
+
+- **WHEN** 範圍有已封存變更 `2026-11-22-add-two`（提案 Why 段落第一行是「看板搜尋列缺席，跨卡找東西只能逐欄翻。」）與 `2026-11-10-old-one`（沒有提案），有讀取權限的呼叫者送出 `GET /archived`
+- **THEN** 回應是 200；`2026-11-22-add-two` 這一項含 `"whyExcerpt": "看板搜尋列缺席，跨卡找東西只能逐欄翻。"`，與經宿主套件執行 `speclink list --archived --json` 的同一項相同；`2026-11-10-old-one` 這一項沒有 `whyExcerpt` 這個鍵
+
+#### Scenario: 對儲存的呼叫數不變
+
+- **WHEN** 範圍有三個已封存的變更，每一個都有提案；記錄儲存收到的呼叫，送出 `GET /archived`
+- **THEN** 儲存收到一次列出封存區與一次讀取，那一次讀取含三份提案；沒有收到寫入
+
+#### Scenario: 掛鉤看到的命令不變
+
+- **WHEN** 執行前掛鉤記下每次收到的命令名稱與參數並一律放行，把 `GET /archived` 交給入口
+- **THEN** 掛鉤被問正好一次，命令名稱是 `list`，參數裡 `archived` 是 true
+
+#### Scenario: 掛鉤拒絕時不讀取
+
+- **WHEN** 執行前掛鉤對命令 `list` 回答拒絕，把 `GET /archived` 交給入口
+- **THEN** 回應是 409、reason 為 refused；儲存沒有收到任何列出或讀取
+
+#### Scenario: 沒有身分時被拒絕
+
+- **WHEN** 沒有帶憑證的請求送出 `GET /archived`
+- **THEN** 回應是 401，與加入這個欄位之前相同
+
+<!-- @trace
+source: archived-list-why-excerpt
+updated: 2026-11-28T16:42:25+08:00
+-->
+
+---
+### Requirement: 改寫結論一刀變更名稱的端點
+
+POST /discussions/{slug}/set-cut SHALL 經 Command gateway 直通引擎的 discuss-set-cut 命令。請求本文 SHALL 是一個物件，含 `cut`（字串，刀編號）與 `changes`（字串陣列，至少一個變更名稱）。成功時 SHALL 回 HTTP 200，回應含 `slug`（字串）、`cut`（字串，結論裡刀編號的原文）、`changes`（字串陣列）、`previousChanges`（字串陣列）、`unpromoted`（字串陣列）與 `changed`（布林）；寫入 SHALL 隨 Unit of Work 落盤，之後 GET /discussions/{slug} 的 `content` 與 `cuts` SHALL 反映新的名單。名單與現有名稱相同時 SHALL 回 200、`changed` 為 false，scope 零改動、不發布事件。
+
+失敗的回應：`changes` 是空陣列、或含不通過變更名稱檢查的名稱時 SHALL 回 400、reason 為 invalid_argument；討論不存在、或結論裡沒有編號相符的刀時 SHALL 回 404；討論已封存、或有兩把以上編號相符的刀時 SHALL 回 409、reason 為 refused。每一種失敗 SHALL 讓記錄逐位元不變。
+
+端點 SHALL 比照其他寫入動詞為 editor 限定（reader 收 403、scope 零改動），SHALL 沿既有的樂觀並行規則處理 revision 前置條件（不符時回 409），認證失效 SHALL 回 401。宿主的執行前掛鉤拒絕時 SHALL 回既有的拒絕回應（reason 為 refused、message 是宿主給的原因）。端點 SHALL NOT 擴充 error reason registry，SHALL NOT 寫入任何變更的 metadata。
+
+#### Scenario: 改寫後讀回
+
+- **WHEN** 討論 talk-a 的結論含 ``- **cut 3 `name-a`**: 第三刀``、promoted_to 為 b，editor 以 `{"cut":"cut 3","changes":["b","c"]}` 呼叫 POST /discussions/talk-a/set-cut，隨後呼叫 GET /discussions/talk-a
+- **THEN** 寫入的回應是 200，`changes` 為 ["b","c"]、`previousChanges` 為 ["name-a"]、`unpromoted` 為 ["c"]、`changed` 為 true；讀取回應的 `cuts` 裡 cut 3 的 `changes` 為 ["b","c"]、`unpromoted` 為 ["c"]；server 重啟後讀取結果不變
+
+#### Scenario: 失敗的四種回應
+
+- **WHEN** editor 分別以空的 `changes` 呼叫端點、對不存在的討論呼叫、對結論裡沒有的刀編號呼叫、對已封存的討論呼叫
+- **THEN** 依序收到 400（reason 為 invalid_argument）、404、404、409（reason 為 refused）；每一次之後記錄都逐位元不變
+
+#### Scenario: reader 被拒絕
+
+- **WHEN** 一位 reader 以有效的本文呼叫 POST /discussions/talk-a/set-cut
+- **THEN** 收 403；記錄逐位元不變；沒有事件
+
+<!-- @trace
+source: discuss-set-cut
+updated: 2026-11-28T20:54:08+08:00
+-->
+
+---
+### Requirement: 已封存變更的單筆讀取端點
+
+server SHALL 提供 `GET /archived/{name}`，回應 Client Protocol 定義的已封存變更單筆讀取回應。`{name}` SHALL 用與 `speclink artifact cat --change` 相同的已封存名稱解析：等於封存名稱者就是那一筆；否則取封存名稱去掉開頭日期後等於它的變更裡最新的一筆。這條端點 SHALL NOT 回進行中的變更；找不到已封存的變更時 SHALL 回 404 與標準的 not found 錯誤。reader 以上的角色 SHALL 可用；未認證的請求 SHALL 與其他讀取端點相同地被拒絕。宿主的執行前掛鉤 SHALL 在讀取前被問一次，命令名稱是 `show`；掛鉤拒絕時 SHALL 回 409、reason 為 refused、訊息是宿主給的原因。回填 SHALL 來自該範圍的儲存：章、落地記錄與自由欄位由已封存變更的 metadata 判定，工單是否存在由封存的文件鍵判定。既有的 `GET /changes/{name}` 對已封存的名稱 SHALL 照舊回 404。這條端點只讀取，SHALL NOT 寫入，沒有 revision 衝突的情況。
+
+#### Scenario: 以封存名稱讀取
+
+- **WHEN** reader 請求 `GET /archived/2026-11-30-add-demo`
+- **THEN** 回應是 200，archivedAs 是 `2026-11-30-add-demo`，帶該變更的 fields 與關卡
+
+#### Scenario: 以原本的名稱讀取最新的一筆
+
+- **WHEN** 範圍有 2026-11-01-add-demo 與 2026-11-30-add-demo，請求 `GET /archived/add-demo`
+- **THEN** 回應的 archivedAs 是 `2026-11-30-add-demo`
+
+#### Scenario: 找不到
+
+- **WHEN** 請求 `GET /archived/ghost`
+- **THEN** 回應是 404
+
+#### Scenario: 進行中的變更不由這條端點回應
+
+- **WHEN** demo 是進行中的變更、沒有已封存的同名變更，請求 `GET /archived/demo`
+- **THEN** 回應是 404
+
+#### Scenario: 掛鉤拒絕
+
+- **WHEN** 宿主的執行前掛鉤對 `show` 回拒絕，請求 `GET /archived/2026-11-30-add-demo`
+- **THEN** 回應是 409，reason 是 refused，訊息是掛鉤給的原因
+
+#### Scenario: 單筆變更端點不變
+
+- **WHEN** 請求 `GET /changes/2026-11-30-add-demo`
+- **THEN** 回應是 404，與新增這條端點之前相同
+
+<!-- @trace
+source: show-task-counts-and-archived
+updated: 2026-11-30T13:17:39+08:00
+-->
+
+---
+### Requirement: 封存端點接受封存旗標
+
+`POST /changes/{name}/archive` SHALL 接受三個選填的 query 參數，並交給引擎的封存命令：
+
+| 參數 | 對應的 CLI 旗標 |
+| --- | --- |
+| `skipSpecs` | `--skip-specs` |
+| `noValidate` | `--no-validate` |
+| `markTasksComplete` | `--mark-tasks-complete` |
+
+- 值 SHALL 是 `true` 或 `false`；缺席 SHALL 讀作 `false`；其他值 SHALL 回 400、reason 為 `invalid_argument`，沒有寫入。
+- 既有的 `carryReview` 與 `carryVerify` SHALL 不變，五個參數 SHALL 能同時使用。
+- 宿主的執行前掛鉤 SHALL 在執行之前收到這三個值，鍵是 `skipSpecs`、`noValidate`、`markTasksComplete`；掛鉤拒絕時 SHALL 回 409、reason 為 `refused`，沒有寫入。
+- 帶 `markTasksComplete=true` 時，勾選任務與封存 SHALL 在同一次提交裡：封存被拒絕時任務清單 SHALL 維持原樣。
+- 回應的形狀與狀態碼 SHALL 不變：未認證是 401，沒有寫入權限是 403，找不到變更是 404，引擎拒絕是 409 `refused`，版本衝突是 409 `revision_conflict`。
+- 變更的文件不合格時（結構檢查不通過、delta 沒有任何操作、同一天同名的變更已經封存過）SHALL 回 409、reason 為 `refused`，訊息是引擎的原文，沒有寫入；SHALL NOT 回 500。
+
+#### Scenario: 三個參數都交給引擎
+
+- **WHEN** 有寫入權限的呼叫者對有未勾任務、有一份 delta 的變更 demo 送出 `POST /changes/demo/archive?skipSpecs=true&noValidate=true&markTasksComplete=true`
+- **THEN** 回應是 200；demo 的任務全部已勾並移進封存區；正式規格不變
+
+#### Scenario: 缺席讀作 false
+
+- **WHEN** 對同一個變更送出 `POST /changes/demo/archive`
+- **THEN** 回應是 409、reason 是 `refused`，訊息是任務未完成的原文；任務清單不變
+
+#### Scenario: 值不是布林
+
+- **WHEN** 送出 `POST /changes/demo/archive?skipSpecs=maybe`
+- **THEN** 回應是 400、reason 是 `invalid_argument`；demo 仍在進行中的清單裡
+
+#### Scenario: 掛鉤收到旗標
+
+- **WHEN** 執行前掛鉤記下收到的參數並放行，送出 `POST /changes/demo/archive?skipSpecs=true`
+- **THEN** 掛鉤收到命令名稱 `archive`，參數的 `skipSpecs` 是 true、`noValidate` 是 false、`markTasksComplete` 是 false
+
+#### Scenario: 封存被拒絕時任務不會被勾選
+
+- **WHEN** 變更 demo 有未勾的任務、delta 有合併檢查會拒絕的操作，送出 `POST /changes/demo/archive?markTasksComplete=true`
+- **THEN** 回應是 409；demo 的任務清單逐位元不變
+
+#### Scenario: 文件不合格的拒絕也是 409
+
+- **WHEN** 變更 demo 的任務全部完成、結構檢查不通過，送出 `POST /changes/demo/archive`
+- **THEN** 回應是 409、reason 是 `refused`，訊息以 `Validation failed:` 開頭並列出每一條錯誤；demo 仍在進行中的清單裡
+
+<!-- @trace
+source: remote-archive-flags
+updated: 2026-12-26T10:50:29+08:00
+-->
+
+---
+### Requirement: 讀取章與沿用章的端點
+
+server SHALL 提供兩條端點，讓有 checkout 的用戶端在合併之後沿用品質關卡的章。Server SHALL NOT 讀取 git、程式碼或 patch。
+
+| 端點 | 權限 | 用途 |
+| --- | --- | --- |
+| `GET /changes/{name}/stamps` | 讀取 | 有章的每一站：章涵蓋的檔與指紋，以及未結工單涵蓋的檔與輪數 |
+| `POST /changes/{name}/stamps/carry` | editor | 收下每站每檔的判定，沿用有章的站 |
+
+讀取端點：
+
+- 變更沒有任何章、寫碼任務沒有全部完成、任務總數和章記下的不同、或有章那一站的未結工單末輪還有必修 finding 時，SHALL 回 409 `refused`，訊息 SHALL 和本機 `speclink review carry` 的拒絕訊息相同。
+- 內嵌宿主的執行前掛鉤 SHALL 收到命令名稱 `show` 與這個變更的名稱；掛鉤拒絕時回 409 `refused`。這條讀取 SHALL 遵守 `host-kit`「入口的文件讀取先問執行前掛鉤」的同一條規則：先問掛鉤，允許後才讀儲存。
+
+寫入端點 SHALL 先重做讀取端點的檢查，再核對請求，最後一次提交：
+
+- 請求的站與目前有章的站不同、某一站的檔和章與未結工單涵蓋的檔不同、判定時看到的指紋不是章目前記下的指紋、或判定時看到的未結工單輪數不是目前的輪數（含工單在途中被開立或消耗）時，SHALL 回 409 `refused`，訊息請呼叫端重新執行 `speclink review carry`，零寫入。
+- `unchanged` 的檔指紋和章不同、`rechecked` 的檔不在未結工單裡、同一站有重複的路徑、指紋或 commit 的形狀不對、站名或判定的值不認得時，SHALL 回 400 `invalid_argument`，零寫入。
+- 有任何一個檔的判定是 `changed` 時，SHALL 回 200、`state` 是 `needsRecheck`，零寫入。
+- 每個檔都是 `unchanged` 而且沒有未結工單時，SHALL 回 200、`state` 是 `unchanged`，零寫入。
+- 其餘情況 SHALL 依「審查章於合併時沿用」與「驗證章於合併時沿用」更新兩站的章、消耗未結工單，回 200、`state` 是 `carried`，並回報一筆 `stamps-carried` 事件。章與工單的異動 SHALL 在同一次提交裡。
+
+兩條端點：未認證 SHALL 回 401；不是成員、或寫入端點的呼叫者不是 editor，SHALL 回 403；變更不存在 SHALL 回 404。
+
+#### Scenario: 讀取有工單蓋住的章
+
+- **WHEN** 變更 demo 的 review 站有章（含 `app.txt`）又有一張末輪零必修的未結工單（Scope 是 `app.txt`，1 輪），verify 站只有章，請求 `GET /changes/demo/stamps`
+- **THEN** 回應是 200；`stations` 有 review 與 verify 兩項；review 的 `scope` 有 `app.txt` 與章記下的指紋，`ticket` 是 `{ "rounds": 1, "paths": ["app.txt"] }`；verify 沒有 `ticket`
+
+#### Scenario: 沿用成功
+
+- **WHEN** 以 `app.txt` 為 `sameEdit`、其餘檔為 `unchanged` 的判定請求 `POST /changes/demo/stamps/carry`
+- **THEN** 回應是 200、`state` 是 `carried`；兩站的章記下 `app.txt` 的新指紋、請求的 commit 與沿用時間；蓋章的時間、人與任務總數不變；提交裡有一筆 `stamps-carried` 事件
+
+#### Scenario: 章在判定之後被重蓋
+
+- **WHEN** 請求裡 `app.txt` 判定時看到的指紋不是 review 章目前記下的指紋
+- **THEN** 回應是 409、reason 為 `refused`；兩站的章與工單逐位元不變；沒有事件
+
+#### Scenario: 工單在判定之後多了一輪
+
+- **WHEN** 用戶端讀取之後，別人在 demo 的 verify 站開了一張 Scope 是 `app.txt`、末輪零必修的工單，用戶端接著以沒有 `ticketRounds` 的判定請求 `POST /changes/demo/stamps/carry`
+- **THEN** 回應是 409、reason 為 `refused`；那張工單與兩站的章逐位元不變；沒有事件
+
+#### Scenario: 沒有章
+
+- **WHEN** 變更 demo 兩站都沒有章，請求 `GET /changes/demo/stamps`
+- **THEN** 回應是 409、reason 為 `refused`，訊息說明沒有章可沿用
+
+#### Scenario: 不實的複查宣告
+
+- **WHEN** 請求把不在任何未結工單裡的 `src/b.rs` 判為 `rechecked`
+- **THEN** 回應是 400、reason 為 `invalid_argument`；零寫入
+
+#### Scenario: 讀者不能沿用
+
+- **WHEN** 只有讀取權限的成員請求 `POST /changes/demo/stamps/carry`
+- **THEN** 回應是 403；零寫入
+
+<!-- @trace
+source: remote-stale-stamp-guard
+updated: 2026-12-26T15:33:29+08:00
+-->

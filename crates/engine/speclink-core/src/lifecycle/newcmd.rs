@@ -1,7 +1,7 @@
 //! `new change` and `new artifact`.
 
 use crate::capname::{self, Source};
-use crate::command::InvalidContent;
+use crate::command::{CommandError, ErrorCode, InvalidContent};
 use crate::model::{self, Change};
 use crate::schema::Schema;
 use crate::store::Store;
@@ -33,9 +33,7 @@ pub fn new_change(
     creator: Creator<'_>,
     fields: &crate::fields::Fields,
 ) -> Result<PathBuf> {
-    if !is_kebab_case(name) {
-        bail!("Invalid change name '{name}'. Must be kebab-case (e.g., 'add-feature').");
-    }
+    check_change_name(name).map_err(anyhow::Error::msg)?;
     if store.change_exists(name) {
         bail!("Change '{name}' already exists.");
     }
@@ -58,21 +56,28 @@ pub fn new_change(
     store.create_change(name, &meta)
 }
 
+/// The failure of `new artifact spec` with no capability.
+const CAPABILITY_REQUIRED: &str = "Capability name is required for spec type. Usage: speclink new artifact spec <capability> --change <name>";
+
+/// The failure of `new artifact` with a type that does not exist.
+pub(crate) fn unknown_type(kind: &str) -> CommandError {
+    CommandError::new(
+        ErrorCode::InvalidArgv,
+        format!("Unknown artifact type '{kind}'. Valid types: proposal, design, tasks, spec"),
+    )
+}
+
 /// Resolve the artifact type token to (artifact_id, relative_output_path).
-fn resolve_output(kind: &str, capability: Option<&str>) -> Result<(String, String)> {
+pub fn resolve_output(kind: &str, capability: Option<&str>) -> Result<(String, String)> {
     match kind {
         "proposal" => Ok(("proposal".into(), "proposal.md".into())),
         "design" => Ok(("design".into(), "design.md".into())),
         "tasks" => Ok(("tasks".into(), "tasks.md".into())),
         "spec" => {
-            let cap = capability.ok_or_else(|| {
-                anyhow::anyhow!(
-                    "Capability name is required for spec type. Usage: speclink new artifact spec <capability> --change <name>"
-                )
-            })?;
+            let cap = capability.ok_or_else(|| anyhow::anyhow!(CAPABILITY_REQUIRED))?;
             Ok(("specs".into(), format!("specs/{cap}/spec.md")))
         }
-        other => bail!("Unknown artifact type '{other}'. Valid types: proposal, design, tasks, spec"),
+        other => Err(unknown_type(other).into()),
     }
 }
 
@@ -210,6 +215,16 @@ keeps this exact name; re-run with --new to add this change's delta for it.\n"
 If this really is a new capability, re-run with --new.",
     );
     msg
+}
+
+/// The name check of `new change`, for every verb that takes a change name
+/// that may not exist yet: `Err` is the message for a name that is not kebab-case.
+pub(crate) fn check_change_name(name: &str) -> Result<(), String> {
+    if is_kebab_case(name) {
+        Ok(())
+    } else {
+        Err(format!("Invalid change name '{name}'. Must be kebab-case (e.g., 'add-feature')."))
+    }
 }
 
 /// Whether a change name is valid kebab-case (lowercase alphanumerics with single hyphens).
@@ -581,6 +596,35 @@ mod tests {
         assert!(err.downcast_ref::<InvalidContent>().is_some(), "classified as invalid content: {err}");
         assert_eq!(err.to_string(), "Tasks must contain at least one checkbox (- [ ])");
         assert_eq!(store.read_artifact("demo", "tasks.md").as_deref(), Some(before), "nothing written");
+    }
+
+    /// workflow-schemas「寫入不檢查標題與段落」：「二級標題不翻譯」只是指引。沒有 Open Questions、
+    /// 把 Decisions 寫成中文的設計文件照樣寫入，validate 與 analyze 都不為此回報；既有的 Context 檢查不變。
+    #[test]
+    fn writing_a_design_does_not_check_open_questions_or_heading_language() {
+        let store = store_with_change("demo");
+        let schema = crate::schema::spec_driven();
+        let change = model::find_change(&store, "demo").expect("change resolves");
+        store.put_artifact("demo", "proposal.md", "## Why\n\n示範。\n");
+        let design = "## Context\n\n背景。\n\n## 決策\n\n用既有的函式。\n";
+        new_artifact(&store, &change, Some(&schema), "design", None, Some(design), false, false)
+            .expect("沒有 Open Questions、標題有中文的設計文件照樣寫入");
+        assert_eq!(store.read_artifact("demo", "design.md").as_deref(), Some(design));
+
+        let validated = crate::validate::validate_change(&store, &change, &schema, false);
+        let analyzed = crate::analyzer::analyze(&store, &change, &schema);
+        let messages = validated.errors.iter().chain(&validated.warnings).cloned().chain(
+            analyzed.findings.iter().flat_map(|f| [f.summary.clone(), f.recommendation.clone()]),
+        );
+        for message in messages {
+            for banned in ["Open Questions", "English", "translat", "決策"] {
+                assert!(!message.contains(banned), "不得為 {banned} 回報: {message}");
+            }
+        }
+
+        let err = force_write(&store, "design", None, "## 背景\n\n沒有 Context。\n")
+            .expect_err("既有的 Context 檢查不變");
+        assert_eq!(err.to_string(), "Design must contain a ## Context section");
     }
 
     #[test]

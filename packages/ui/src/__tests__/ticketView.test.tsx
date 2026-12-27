@@ -62,8 +62,8 @@ describe("TicketView（design D4 呈現規則）", () => {
     const { container } = render(<TicketView station="review" ticket={TWO_ROUNDS} />);
     expect(container.querySelector("[data-ticket-header]")).toBeNull();
     const summary = summaryOf("review", TWO_ROUNDS);
-    expect(summary.badges).toBe("第 2 輪複驗");
-    expect(summary.tiles).toEqual(["輪 2", "CRITICAL（末輪） 0", "WARNING（末輪） 1", "SUGGESTION（末輪） 1"]);
+    expect(summary.badges).toBe("第 2 轮复验");
+    expect(summary.tiles).toEqual(["轮次 2", "CRITICAL（末轮） 0", "WARNING（末轮） 1", "SUGGESTION（末轮） 1"]);
     expect(summary.callout).toBeNull();
   });
 
@@ -78,8 +78,8 @@ describe("TicketView（design D4 呈現規則）", () => {
     const r2 = round(container, 2);
     expect(roundToggle(r2).getAttribute("aria-expanded")).toBe("true");
     expect(roundToggle(r1).getAttribute("aria-expanded")).toBe("false");
-    expect(text(r1.querySelector("[data-ticket-round-header]"))).toContain("第 1 輪 · 首輪 · 範圍 3 檔 · 2 條");
-    expect(text(r2.querySelector("[data-ticket-round-header]"))).toContain("第 2 輪 · 複驗 · 範圍 3 檔 · 2 條");
+    expect(text(r1.querySelector("[data-ticket-round-header]"))).toContain("第 1 轮 · 首轮 · 范围 3 个文件 · 2 条");
+    expect(text(r2.querySelector("[data-ticket-round-header]"))).toContain("第 2 轮 · 复验 · 范围 3 个文件 · 2 条");
     // 展開輪列出兩條 finding；收合輪不列。
     expect(r2.querySelectorAll("[data-ticket-finding]")).toHaveLength(2);
     expect(r1.querySelectorAll("[data-ticket-finding]")).toHaveLength(0);
@@ -98,6 +98,13 @@ describe("TicketView（design D4 呈現規則）", () => {
     expect(text(rows[1].querySelector("[data-ticket-text]"))).toBe("Style: 可簡化");
   });
 
+  it("路徑在第一行、說明前面；路徑放最後是品質頁自己的排法", () => {
+    const { container } = render(<TicketView station="review" ticket={TWO_ROUNDS} />);
+    const row = container.querySelector("[data-ticket-finding]")!;
+    expect([...row.children].map((one) => one.textContent)).toEqual(["WARNING", "Standards", "src/b.rs", "已接受", "命名不一致"]);
+    expect(row.className).toBe("flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs");
+  });
+
   it("展開的輪先列 scope 路徑（原樣、等寬）再列 findings；收合輪不列", () => {
     const { container } = render(<TicketView station="review" ticket={TWO_ROUNDS} />);
     const r2 = round(container, 2);
@@ -113,9 +120,9 @@ describe("TicketView（design D4 呈現規則）", () => {
       rounds: [{ index: 3, phase: "validation", patchHash: HASH, scope: ["src/a.rs"], findings: [] }],
     };
     const { container } = render(<TicketView station="verify" ticket={empty} />);
-    expect(text(round(container, 3))).toContain("本輪無發現");
+    expect(text(round(container, 3))).toContain("本轮无发现");
     expect(text(round(container, 3))).not.toContain("findings");
-    expect(summaryOf("verify", empty).badges).toBe("第 3 輪複驗");
+    expect(summaryOf("verify", empty).badges).toBe("第 3 轮复验");
   });
 
   // 引擎不檢查 `## Round N` 的 N 是否唯一：手改出同序號的工單，React key 與
@@ -151,8 +158,8 @@ describe("TicketView（design D4 呈現規則）", () => {
     axis: string;
     accepted: boolean;
   }> = [
-    { phase: "discovery", phaseWord: "首輪", text: "Correctness: 未處理空清單", shown: "未處理空清單", axis: "Correctness", accepted: false },
-    { phase: "validation", phaseWord: "複驗", text: "Standards: 命名不一致 (accepted)", shown: "命名不一致", axis: "Standards", accepted: true },
+    { phase: "discovery", phaseWord: "首轮", text: "Correctness: 未處理空清單", shown: "未處理空清單", axis: "Correctness", accepted: false },
+    { phase: "validation", phaseWord: "复验", text: "Standards: 命名不一致 (accepted)", shown: "命名不一致", axis: "Standards", accepted: true },
     { phase: null, phaseWord: null, text: "Standards: (accepted) 語意不清", shown: "(accepted) 語意不清", axis: "Standards", accepted: false },
   ];
   for (const row of EXAMPLE) {
@@ -172,12 +179,12 @@ describe("TicketView（design D4 呈現規則）", () => {
       const roundHeader = text(round(container, 1).querySelector("[data-ticket-round-header]"));
       const badges = summaryOf("review", ticket).badges;
       if (row.phaseWord) {
-        expect(badges).toBe(`第 1 輪${row.phaseWord}`);
-        expect(roundHeader).toContain(`第 1 輪 · ${row.phaseWord} · 範圍 1 檔 · 1 條`);
+        expect(badges).toBe(`第 1 轮${row.phaseWord}`);
+        expect(roundHeader).toContain(`第 1 轮 · ${row.phaseWord} · 范围 1 个文件 · 1 条`);
       } else {
-        expect(badges).toBe("第 1 輪");
-        expect(roundHeader).toContain("第 1 輪 · 範圍 1 檔 · 1 條");
-        expect(roundHeader).not.toMatch(/首輪|複驗/);
+        expect(badges).toBe("第 1 轮");
+        expect(roundHeader).toContain("第 1 轮 · 范围 1 个文件 · 1 条");
+        expect(roundHeader).not.toMatch(/首轮|复验/);
       }
       const finding = round(container, 1).querySelector("[data-ticket-finding]") as HTMLElement;
       expect(text(finding.querySelector("[data-ticket-text]"))).toBe(row.shown);
@@ -220,12 +227,12 @@ describe("TicketView 軸向籤、可蓋章提示框與輪卡頭", () => {
   it("末輪只有一條 SUGGESTION 時 tip 提示框「可以蓋章」並點名該站 stamp 指令；末輪有 WARNING 時無提示框", () => {
     const ok = summaryOf("review", single([{ severity: "SUGGESTION", path: "src/a.rs", text: "Standards: possible Duplicated Code" }]));
     const box = render(<>{ok.callout}</>).container;
-    expect(text(box.querySelector(".markdown-alert-title"))).toBe("可以蓋章");
-    expect(text(box)).toContain("末輪只剩 1 條 SUGGESTION，不擋章。");
+    expect(text(box.querySelector(".markdown-alert-title"))).toBe("可以盖章");
+    expect(text(box)).toContain("末轮仅剩 1 条 SUGGESTION，不阻塞盖章。");
     expect(text(box)).toContain("speclink review stamp");
     expect(box.firstElementChild!.className).toContain("bg-status-success/10");
     const none = render(<>{summaryOf("verify", single([])).callout}</>).container;
-    expect(text(none)).toContain("末輪無發現。");
+    expect(text(none)).toContain("末轮无发现。");
     expect(text(none)).toContain("speclink verify stamp");
     expect(summaryOf("review", single([{ severity: "WARNING", path: "src/a.rs", text: "x" }])).callout).toBeNull();
   });
@@ -234,7 +241,7 @@ describe("TicketView 軸向籤、可蓋章提示框與輪卡頭", () => {
     const { container } = render(<TicketView station="review" ticket={TWO_ROUNDS} />);
     const r1 = round(container, 1);
     const heading = r1.querySelector("h3[data-doc-heading]") as HTMLElement;
-    expect(text(heading)).toBe("第 1 輪");
+    expect(text(heading)).toBe("第 1 轮");
     expect(heading.className).toContain("text-base");
     const counts = Array.from(r1.querySelectorAll("[data-ticket-count]")).map((c) => text(c));
     expect(counts).toEqual(["WARNING 2"]);
@@ -282,15 +289,15 @@ describe("TicketView 套用規則列", () => {
     rulesRow(container)!.querySelector("[data-ticket-rules-toggle]") as HTMLButtonElement;
   const counts = (container: HTMLElement) =>
     Array.from(rulesToggle(container).querySelectorAll("[data-ticket-rules-count]")).map((c) => text(c));
-  const NOTE = "記錄首輪當時的設定；之後改了審查規則，這裡不會跟著變。";
+  const NOTE = "记录首轮检查时的配置；之后修改审查规则不会影响此历史记录。";
 
   // spec Example「列頭呈現」：一列一案（tw 與 en 的列頭文字、條數籤、底色）。
   const HEADER: Array<{ name: string; rules: Rules; tw: string; en: string; counts: string[]; amber: boolean }> = [
-    { name: "extend，三清單皆空", rules: rulesOf("extend", [], [], []), tw: "預設 12 條 code smell", en: "12 baseline code smells", counts: [], amber: false },
+    { name: "extend，三清單皆空", rules: rulesOf("extend", [], [], []), tw: "默认 12 条 code smell", en: "12 baseline code smells", counts: [], amber: false },
     {
       name: "extend，critical 2、warning 1、suggestion 0",
       rules: rulesOf("extend", ["c1", "c2"], ["w1"], []),
-      tw: "預設 12 條＋專案規則",
+      tw: "默认 12 条＋项目规则",
       en: "12 baseline smells + project rules",
       counts: ["CRITICAL 2", "WARNING 1"],
       amber: false,
@@ -298,7 +305,7 @@ describe("TicketView 套用規則列", () => {
     {
       name: "replace，suggestion 1",
       rules: rulesOf("replace", [], [], ["s1"]),
-      tw: "只用專案規則（沒有套用預設 12 條）",
+      tw: "仅使用项目规则（未应用默认 12 条）",
       en: "Project rules only (baseline not applied)",
       counts: ["SUGGESTION 1"],
       amber: false,
@@ -306,7 +313,7 @@ describe("TicketView 套用規則列", () => {
     {
       name: "replace，三清單皆空",
       rules: rulesOf("replace", [], [], []),
-      tw: "整份換掉且沒有專案規則：只依 repo 文件審查",
+      tw: "整份替换且无项目规则：仅按仓库文档审查",
       en: "Baseline replaced, no project rules: judged against repo documents only",
       counts: [],
       amber: true,
@@ -317,7 +324,7 @@ describe("TicketView 套用規則列", () => {
       const { container } = render(<TicketView station="review" ticket={withRules(row.rules)} />);
       const toggle = rulesToggle(container);
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
-      expect(text(toggle.querySelector("[data-ticket-rules-label]"))).toBe("套用規則");
+      expect(text(toggle.querySelector("[data-ticket-rules-label]"))).toBe("应用规则");
       expect(text(toggle.querySelector("[data-ticket-rules-mode]"))).toBe(row.tw);
       expect(counts(container)).toEqual(row.counts);
       expect(rulesRow(container)!.className.includes("bg-status-warning/10")).toBe(row.amber);
@@ -336,7 +343,7 @@ describe("TicketView 套用規則列", () => {
     const body = rulesRow(container)!.querySelector("[data-ticket-rules-body]") as HTMLElement;
     const baseline = body.querySelector("[data-ticket-rules-baseline]") as HTMLElement;
     expect(text(baseline.querySelector("[data-ticket-severity]"))).toBe("SUGGESTION");
-    expect(text(baseline)).toContain("預設 12 條 code smell");
+    expect(text(baseline)).toContain("默认 12 条 code smell");
     const names = Array.from(body.querySelectorAll("[data-baseline-smells] li")).map((li) => text(li));
     expect(names).toEqual(SMELLS);
     expect(body.querySelectorAll("[data-ticket-rules-group]")).toHaveLength(0);
@@ -357,9 +364,9 @@ describe("TicketView 套用規則列", () => {
     const groups = Array.from(body.querySelectorAll("[data-ticket-rules-group]")) as HTMLElement[];
     expect(groups.map((g) => g.getAttribute("data-ticket-rules-group"))).toEqual(["CRITICAL", "WARNING"]);
     expect(text(groups[0].querySelector("[data-ticket-severity]"))).toBe("CRITICAL");
-    expect(text(groups[0])).toContain("專案規則 2 條");
+    expect(text(groups[0])).toContain("项目规则 2 条");
     expect(Array.from(groups[0].querySelectorAll("li")).map((li) => text(li))).toEqual(rules.critical);
-    expect(text(groups[1])).toContain("專案規則 1 條");
+    expect(text(groups[1])).toContain("项目规则 1 条");
     expect(Array.from(groups[1].querySelectorAll("li")).map((li) => text(li))).toEqual(rules.warning);
     // 末尾註記排在最後。
     expect(body.lastElementChild?.hasAttribute("data-ticket-rules-note")).toBe(true);
@@ -369,7 +376,7 @@ describe("TicketView 套用規則列", () => {
     const { container } = render(<TicketView station="review" ticket={withRules(rulesOf("replace", [], [], ["s1"]))} />);
     fireEvent.click(rulesToggle(container));
     const body = rulesRow(container)!.querySelector("[data-ticket-rules-body]") as HTMLElement;
-    expect(text(body.querySelector("[data-ticket-rules-baseline]"))).toBe("沒有套用預設 12 條 code smell");
+    expect(text(body.querySelector("[data-ticket-rules-baseline]"))).toBe("未应用默认 12 条 code smell");
     expect(body.querySelector("[data-baseline-smells]")).toBeNull();
     expect(text(body.querySelector('[data-ticket-rules-group="SUGGESTION"]'))).toContain("s1");
     expect(text(body.querySelector("[data-ticket-rules-note]"))).toBe(NOTE);
@@ -378,7 +385,7 @@ describe("TicketView 套用規則列", () => {
   it("條數取 reviewBaselineSmells 的長度，不寫死 12", () => {
     const ticket = { ...withRules(rulesOf("extend", [], [], [])), reviewBaselineSmells: SMELLS.slice(0, 3) };
     const { container } = render(<TicketView station="review" ticket={ticket} />);
-    expect(text(rulesToggle(container).querySelector("[data-ticket-rules-mode]"))).toBe("預設 3 條 code smell");
+    expect(text(rulesToggle(container).querySelector("[data-ticket-rules-mode]"))).toBe("默认 3 条 code smell");
   });
 
   it("列在範圍路徑之前", () => {

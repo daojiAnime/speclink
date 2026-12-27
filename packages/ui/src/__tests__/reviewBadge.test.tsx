@@ -29,9 +29,9 @@ import type { ArchivedItem, ChangeItem } from "../adapter";
 
 const base: ChangeItem = { name: "c", status: "in-progress", totalTasks: 2, completedTasks: 1 };
 
-const REVIEW_LABELS = ["審查中", "已審查", "已審查·其後有變動"];
+const REVIEW_LABELS = ["审查中", "已审查", "已审查·其后有变动"];
 
-/** ChangeDetailPage 的最小 props（審查資訊列以外的相依一律給空替身）。 */
+/** ChangeDetailPage 的最小 props（审查資訊列以外的相依一律給空替身）。 */
 function drawerProps(change: ChangeItem) {
   return {
     change,
@@ -50,7 +50,7 @@ describe("ChangeCard 審查章（四態）", () => {
         change={{ ...base, reviewStatus: "reviewed", reviewedAt: "2026-08-01", reviewedBy: "Rev <r@example.com>" }}
       />,
     );
-    expect(screen.getByLabelText("已審查")).toBeTruthy();
+    expect(screen.getByLabelText("已审查")).toBeTruthy();
   });
 
   it("reviewedStale 顯示降級章「已審查·其後有變動」", () => {
@@ -59,12 +59,12 @@ describe("ChangeCard 審查章（四態）", () => {
         change={{ ...base, reviewStatus: "reviewedStale", reviewedAt: "2026-08-01", reviewedBy: "Rev <r@example.com>" }}
       />,
     );
-    expect(screen.getByLabelText("已審查·其後有變動")).toBeTruthy();
+    expect(screen.getByLabelText("已审查·其后有变动")).toBeTruthy();
   });
 
   it("inReview 顯示「審查中」章", () => {
     render(<ChangeCard change={{ ...base, reviewStatus: "inReview" }} />);
-    expect(screen.getByLabelText("審查中")).toBeTruthy();
+    expect(screen.getByLabelText("审查中")).toBeTruthy();
   });
 
   it("none（含缺席）無任何審查相關元素", () => {
@@ -79,7 +79,7 @@ describe("ChangeCard 審查章（四態）", () => {
   });
 });
 
-/** 章籤只在「狀態」區的「品質關卡」列，身分區沒有（spec「變更詳情頁的標頭與狀態卡」）。 */
+/** 章籤只在「狀態」區的「质量关卡」列，身分區沒有（spec「變更詳情頁的標頭與狀態卡」）。 */
 function qualityStamp(mark: string) {
   const row = document.querySelector(mark) as HTMLElement;
   expect(row).toBeTruthy();
@@ -102,7 +102,7 @@ describe("ChangeDetailPage 審查章籤", () => {
       />,
     );
     const row = qualityStamp("[data-review-row]");
-    expect(within(row).getByText(/已審查/)).toBeTruthy();
+    expect(within(row).getByText(/已审查/)).toBeTruthy();
     expect(row.textContent).toContain("2026-08-01");
     expect(row.textContent).not.toContain("r@example.com");
   });
@@ -110,7 +110,7 @@ describe("ChangeDetailPage 審查章籤", () => {
   it("inReview 僅顯示狀態詞，無時間與審查者", () => {
     render(<ChangeDetailPage {...(drawerProps({ ...base, reviewStatus: "inReview" }) as never)} />);
     const row = qualityStamp("[data-review-row]");
-    expect(within(row).getByText(/審查中/)).toBeTruthy();
+    expect(within(row).getByText(/审查中/)).toBeTruthy();
     expect(row.textContent).not.toContain("2026-");
   });
 
@@ -151,9 +151,9 @@ describe("已封存側審查結局標示", () => {
     renderList();
     const card = (name: string) =>
       document.querySelector(`[data-archived="${name}"]`) as HTMLElement;
-    expect(within(card("2026-07-05-passed")).getByLabelText("已審查")).toBeTruthy();
-    expect(within(card("2026-07-06-carried")).getByLabelText("曾審查未通過")).toBeTruthy();
-    for (const label of ["已審查", "曾審查未通過"]) {
+    expect(within(card("2026-07-05-passed")).getByLabelText("已审查")).toBeTruthy();
+    expect(within(card("2026-07-06-carried")).getByLabelText("曾审查未通过")).toBeTruthy();
+    for (const label of ["已审查", "曾审查未通过"]) {
       expect(within(card("2026-07-04-plain")).queryByLabelText(label)).toBeNull();
     }
   });
@@ -168,7 +168,7 @@ describe("已封存側審查結局標示", () => {
         loadDiscussionDocument={async () => null}
       />,
     );
-    expect(document.querySelector("[data-review-outcome]")!.textContent).toContain("曾審查未通過");
+    expect(document.querySelector("[data-review-outcome]")!.textContent).toContain("曾审查未通过");
   });
 });
 
@@ -185,9 +185,9 @@ describe("審查標示配色（四態各自可辨識，不落回灰階）", () =
 
   it("卡片章：審查中＝藍、已審查＝紫（深淺主題皆非主色）、其後有變動＝琥珀", () => {
     const tones: Array<[ChangeItem["reviewStatus"], string, string]> = [
-      ["inReview", "審查中", "text-status-progress"],
-      ["reviewed", "已審查", "text-stamp"],
-      ["reviewedStale", "已審查·其後有變動", "text-status-warning"],
+      ["inReview", "审查中", "text-status-progress"],
+      ["reviewed", "已审查", "text-stamp"],
+      ["reviewedStale", "已审查·其后有变动", "text-status-warning"],
     ];
     for (const [reviewStatus, label, cls] of tones) {
       const { unmount } = render(<ChangeCard change={{ ...base, reviewStatus }} />);
@@ -225,8 +225,8 @@ describe("審查標示配色（四態各自可辨識，不落回灰階）", () =
         onOpen={() => {}}
       />,
     );
-    expect(screen.getByLabelText("已審查").className).toContain("text-stamp");
-    expect(screen.getByLabelText("曾審查未通過").className).toContain("text-destructive");
+    expect(screen.getByLabelText("已审查").className).toContain("text-stamp");
+    expect(screen.getByLabelText("曾审查未通过").className).toContain("text-destructive");
   });
 
   it("已封存詳情頁：已審查＝紫、曾審查未通過＝紅", () => {
@@ -262,7 +262,7 @@ describe("審查標示配色（四態各自可辨識，不落回灰階）", () =
       />,
     );
     // 危險動作（按鈕）走 destructive（錯誤與危險共用一個 token，不另設紅系）。
-    expect(screen.getByText("照樣帶走").className).toContain("text-destructive");
+    expect(screen.getByText("照常带走").className).toContain("text-destructive");
   });
 });
 
@@ -282,24 +282,24 @@ describe("封存入口的未結工單三選項（ReviewArchiveDialog）", () => 
     // spec Scenario「封存審查中的 change」：未選擇前不執行封存。
     const p = dialogProps();
     render(<ReviewArchiveDialog {...p} />);
-    expect(screen.getByText("前往完成蓋章")).toBeTruthy();
-    expect(screen.getByText("放棄審查")).toBeTruthy();
-    expect(screen.getByText("照樣帶走")).toBeTruthy();
+    expect(screen.getByText("前往完成盖章")).toBeTruthy();
+    expect(screen.getByText("放弃审查")).toBeTruthy();
+    expect(screen.getByText("照常带走")).toBeTruthy();
     expect(p.onGoStamp).not.toHaveBeenCalled();
     expect(p.onDiscardReview).not.toHaveBeenCalled();
     expect(p.onCarryReview).not.toHaveBeenCalled();
     // 照樣帶走的永久標示警語（spec：說明將永久顯示「曾審查未通過」）。
-    expect(screen.getByText(/曾審查未通過/)).toBeTruthy();
+    expect(screen.getByText(/曾审查未通过/)).toBeTruthy();
   });
 
   it("各選項觸發對應處置", () => {
     const p = dialogProps();
     render(<ReviewArchiveDialog {...p} />);
-    fireEvent.click(screen.getByText("前往完成蓋章"));
+    fireEvent.click(screen.getByText("前往完成盖章"));
     expect(p.onGoStamp).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText("放棄審查"));
+    fireEvent.click(screen.getByText("放弃审查"));
     expect(p.onDiscardReview).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText("照樣帶走"));
+    fireEvent.click(screen.getByText("照常带走"));
     expect(p.onCarryReview).toHaveBeenCalledTimes(1);
   });
 });

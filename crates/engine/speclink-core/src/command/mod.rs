@@ -14,6 +14,7 @@ mod describe;
 mod evidence;
 mod fields;
 mod landing;
+mod stamp_carry;
 mod typed;
 mod workflow_config;
 pub use change_rank::ChangeRankOutcome;
@@ -21,6 +22,7 @@ pub use describe::{COMMAND_NAMES, EVENT_NAMES};
 pub use evidence::EvidenceShowOutcome;
 pub use fields::FieldsOutcome;
 pub use landing::{ChangeLandedOutcome, LandedRecord};
+pub use stamp_carry::{StampCarryOutcome, StampVerdicts};
 pub use typed::WrongOutcome;
 pub use workflow_config::{
     plan_workflow_config_edit, WorkflowConfigShowOutcome, WorkflowConfigWriteOutcome,
@@ -163,7 +165,7 @@ impl std::error::Error for InvalidContent {}
 /// (corrupt `.meta.yaml`) → `invalid_config`, everything else → `error`.
 /// Message text passes through verbatim; the original error rides along as
 /// `source` for host-side refinement.
-fn classify(e: anyhow::Error) -> CommandError {
+pub fn classify(e: anyhow::Error) -> CommandError {
     let (code, message) = if let Some(r) = e.downcast_ref::<Refusal>() {
         (ErrorCode::Refused, r.0.clone())
     } else if let Some(c) = e.downcast_ref::<InvalidContent>() {
@@ -312,6 +314,15 @@ pub enum DomainEvent {
     /// `commit` as in [`DomainEvent::ReviewStamped`].
     VerifyStamped { change: String, commit: Option<String>, occurred_at: chrono::DateTime<chrono::Utc> },
     VerifyDiscarded { change: String, occurred_at: chrono::DateTime<chrono::Utc> },
+    /// `stamp-carry` updated the stamps after a merge: the commit they record
+    /// now and the stations, `review` before `verify`. It is not a check:
+    /// nobody looked at the work again, so it is not one of the stamp events.
+    StampsCarried {
+        change: String,
+        commit: String,
+        stations: Vec<station::StationId>,
+        occurred_at: chrono::DateTime<chrono::Utc>,
+    },
     DiscussionCreated { slug: String, occurred_at: chrono::DateTime<chrono::Utc> },
     DiscussionContextSet { slug: String, occurred_at: chrono::DateTime<chrono::Utc> },
     DiscussionRoundAdded { slug: String, round: usize, occurred_at: chrono::DateTime<chrono::Utc> },
@@ -331,6 +342,9 @@ pub enum DomainEvent {
     DiscussionArchived { slug: String, occurred_at: chrono::DateTime<chrono::Utc> },
     /// An archived discussion is live again.
     DiscussionRestored { slug: String, occurred_at: chrono::DateTime<chrono::Utc> },
+    /// `discuss set-cut` rewrote the change names of the conclusion's `cut`
+    /// (the number as the conclusion writes it).
+    DiscussionCutSet { slug: String, cut: String, occurred_at: chrono::DateTime<chrono::Utc> },
     /// The LANGUAGE document was written. It carries no content and no subject:
     /// a project has one such document.
     LanguageReplaced { occurred_at: chrono::DateTime<chrono::Utc> },
@@ -368,6 +382,7 @@ impl DomainEvent {
             DomainEvent::VerifyRoundAdded { .. } => "verify-round-added",
             DomainEvent::VerifyStamped { .. } => "verify-stamped",
             DomainEvent::VerifyDiscarded { .. } => "verify-discarded",
+            DomainEvent::StampsCarried { .. } => "stamps-carried",
             DomainEvent::DiscussionCreated { .. } => "discussion-created",
             DomainEvent::DiscussionContextSet { .. } => "discussion-context-set",
             DomainEvent::DiscussionRoundAdded { .. } => "discussion-round-added",
@@ -380,6 +395,7 @@ impl DomainEvent {
             DomainEvent::DiscussionFieldsChanged { .. } => "discussion-fields-changed",
             DomainEvent::DiscussionArchived { .. } => "discussion-archived",
             DomainEvent::DiscussionRestored { .. } => "discussion-restored",
+            DomainEvent::DiscussionCutSet { .. } => "discussion-cut-set",
             DomainEvent::LanguageReplaced { .. } => "language-replaced",
             DomainEvent::WorkflowConfigChanged { .. } => "workflow-config-changed",
             DomainEvent::DiscussionDiscarded { .. } => "discussion-discarded",
@@ -400,14 +416,17 @@ pub enum Command {
         sort: String,
         specs: bool,
         changes: bool,
-        /// Local worktree observation facts, keyed by change name. Only the CLI's
-        /// fs main-checkout path ever fills this; every other entry point passes
-        /// an empty map, whose output is byte-identical to the frozen baseline.
+        /// Local worktree observation facts, keyed by change name. Only a
+        /// local main checkout (speclink-checkout) ever fills this; a server
+        /// passes an empty map, whose output is byte-identical to the frozen baseline.
         worktrees: std::collections::BTreeMap<String, crate::listing::ListWorktreeJson>,
         /// `--detail`: every change also carries what it has on record — the
         /// two quality stations, the claim, the branch, the landing, the
-        /// creator and the source discussions. False is the frozen output,
-        /// and asks the store for nothing more.
+        /// creator and the source discussions. With `specs`, every spec also
+        /// carries the summary of its text ([`crate::listing::spec_detail`]):
+        /// the requirement count, the first Purpose line, and the change and
+        /// the day of its latest `@trace`. False is the frozen output, and
+        /// asks the store for nothing more.
         detail: bool,
         /// `--archived`: the archived changes instead of the active ones and
         /// the specs ([`crate::listing::archived_json`]). The verb refuses it
@@ -601,6 +620,9 @@ pub enum Command {
     /// `discuss restore <slug>` — the newest archived record of the slug
     /// becomes the live one again.
     DiscussRestore { slug: String },
+    /// `discuss set-cut <slug> <cut> <change>...` — the change names in the
+    /// bold of one cut of the conclusion become `changes`.
+    DiscussSetCut { slug: String, cut: String, changes: Vec<String> },
     /// `discuss discard <slug> [--force]`
     DiscussDiscard { slug: String, force: bool },
     /// `discuss field set <slug> <key>=<value>...` and `discuss field unset
@@ -642,8 +664,12 @@ pub enum Command {
     },
     /// `verify discard <change>`
     VerifyDiscard { change: String },
+    /// Carry the quality stamps over a merge, by the verdicts of a checkout
+    /// that compared the files (no argv form: `review carry` needs a work
+    /// tree and git, which this layer does not have).
+    StampCarry { change: String, head_commit: String, stations: Vec<StampVerdicts> },
     // --- 流程設定 ---
-    /// `workflow-config show`（查詢——不產生事件）
+    /// `workflow-config show` 與 `workflow-config conversation`（查詢——不產生事件）
     WorkflowConfigShow,
     /// The `workflow-config` write verbs (`set`, `context`, `rules`, `review …`,
     /// `subagent-model …`): read the document, apply one edit, validate, write
@@ -732,6 +758,29 @@ pub struct ShowChange {
     /// (`stage`, `whyExcerpt`, `readyAt`) stay out, as in the detailed list.
     /// The server refuses such a change, so a remote `show` never has `false`.
     pub meta_readable: bool,
+    /// The archive record, when `show` read an archived change; `None` for an
+    /// active one.
+    pub archived: Option<ArchivedRecord>,
+}
+
+impl ShowChange {
+    /// The checked and the total tasks of its task document; both 0 without one.
+    pub fn task_counts(&self) -> crate::tasks::Counts {
+        crate::tasks::counts(&crate::tasks::parse(self.tasks.as_deref().unwrap_or_default()))
+    }
+}
+
+/// How an archived change was archived, as `show --json` reports it
+/// (`archivedAs`, `archivedAt`, `archivedBy`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedRecord {
+    /// The archived name (`<date>-<name>`).
+    pub dated_name: String,
+    /// The archive time as the metadata recorded it, else the date of the
+    /// archived name (empty for a name without one).
+    pub at: String,
+    /// Who archived it, when that was recorded.
+    pub by: Option<String>,
 }
 
 /// `instructions` outcome: the apply view or one artifact's instructions.
@@ -956,6 +1005,22 @@ pub struct DiscussRestoreOutcome {
     pub restored_from: String,
 }
 
+/// `discuss set-cut` outcome.
+#[derive(Debug)]
+pub struct DiscussSetCutOutcome {
+    pub slug: String,
+    /// The cut's number as the conclusion writes it, not as the caller gave it.
+    pub cut: String,
+    /// The new list, first of each repeated name kept.
+    pub changes: Vec<String>,
+    /// The change names in the cut's bold before the call; empty when the bold had none.
+    pub previous_changes: Vec<String>,
+    /// The names of `changes` not in `promoted_to`, in `changes` order.
+    pub unpromoted: Vec<String>,
+    /// Whether the record was written: false when `changes` is the bold's list already.
+    pub changed: bool,
+}
+
 /// `language replace` outcome.
 #[derive(Debug)]
 pub struct LanguageReplaceOutcome {
@@ -1041,6 +1106,7 @@ pub enum CommandOutcome {
     DiscussSeal(DiscussBindOutcome),
     DiscussArchive(DiscussArchiveOutcome),
     DiscussRestore(DiscussRestoreOutcome),
+    DiscussSetCut(DiscussSetCutOutcome),
     DiscussDiscard(DiscussSubjectOutcome),
     DiscussFieldsEdit(FieldsOutcome),
     ReviewAddRound(ReviewRoundOutcome),
@@ -1053,6 +1119,7 @@ pub enum CommandOutcome {
     VerifyShow(ReviewShowOutcome),
     VerifyStamp(StampOutcome),
     VerifyDiscard(ReviewSubjectOutcome),
+    StampCarry(StampCarryOutcome),
     WorkflowConfigShow(WorkflowConfigShowOutcome),
     /// 兩種寫入共用同一個結果型別。
     WorkflowConfigEdit(WorkflowConfigWriteOutcome),
@@ -1088,6 +1155,12 @@ pub struct ExecutionContext {
     /// Host boundary (speclink-host's `global_config_dir`). `None` skips the
     /// user schema location.
     pub user_config_dir: Option<std::path::PathBuf>,
+    /// Free fields an archive merges into the change it archives
+    /// ([`crate::archive::ArchiveOptions::fields`]); every other command
+    /// ignores them. Like the identity, they come from the Host boundary and
+    /// no command carries them: the host kit puts the fields of its
+    /// before-command hook's allow here. Empty everywhere else.
+    pub archive_fields: crate::fields::Fields,
 }
 
 impl ExecutionContext {
@@ -1194,7 +1267,14 @@ pub fn execute(
             ws,
             ctx.actor.as_deref(),
             change.as_deref(),
-            crate::archive::ArchiveOptions { skip_specs, no_validate, mark_tasks_complete, carry_review, carry_verify },
+            crate::archive::ArchiveOptions {
+                skip_specs,
+                no_validate,
+                mark_tasks_complete,
+                carry_review,
+                carry_verify,
+                fields: ctx.archive_fields.clone(),
+            },
         ),
         Command::Discard { change, force } => run_discard(store, ws, &change, force),
         Command::DiscussNew { topic, slug, kind, fields } => {
@@ -1249,6 +1329,7 @@ pub fn execute(
             }
         }
         Command::DiscussRestore { slug } => run_discuss_restore(store, slug),
+        Command::DiscussSetCut { slug, cut, changes } => run_discuss_set_cut(store, &slug, &cut, &changes),
         Command::DiscussDiscard { slug, force } => {
             crate::discuss::discard_discussion(store, &slug, force).map_err(classify)?;
             Ok(CommandOutcome::DiscussDiscard(DiscussSubjectOutcome { slug }))
@@ -1280,8 +1361,9 @@ pub fn execute(
         Command::VerifyDiscard { change } => {
             Ok(CommandOutcome::VerifyDiscard(station_discard(&VERIFY, store, change)?))
         }
+        Command::StampCarry { change, head_commit, stations } => stamp_carry::run(store, change, &head_commit, &stations),
         Command::WorkflowConfigShow => {
-            workflow_config::show(store).map(CommandOutcome::WorkflowConfigShow)
+            workflow_config::show(store, ctx).map(CommandOutcome::WorkflowConfigShow)
         }
         Command::WorkflowConfigEdit { edit, dry_run } => {
             workflow_config::edit(store, ctx, &edit, dry_run).map(CommandOutcome::WorkflowConfigEdit)
@@ -1491,6 +1573,12 @@ fn events_of(outcome: &CommandOutcome) -> Vec<DomainEvent> {
             slug: o.slug.clone(),
             occurred_at: at,
         }],
+        CommandOutcome::DiscussSetCut(o) if !o.changed => Vec::new(),
+        CommandOutcome::DiscussSetCut(o) => vec![DomainEvent::DiscussionCutSet {
+            slug: o.slug.clone(),
+            cut: o.cut.clone(),
+            occurred_at: at,
+        }],
         CommandOutcome::LanguageReplace(_) => vec![DomainEvent::LanguageReplaced { occurred_at: at }],
         CommandOutcome::DiscussDiscard(o) => vec![DomainEvent::DiscussionDiscarded {
             slug: o.slug.clone(),
@@ -1524,6 +1612,13 @@ fn events_of(outcome: &CommandOutcome) -> Vec<DomainEvent> {
         }],
         CommandOutcome::VerifyDiscard(o) => vec![DomainEvent::VerifyDiscarded {
             change: o.change.clone(),
+            occurred_at: at,
+        }],
+        CommandOutcome::StampCarry(o) if o.state != station::CarryState::Carried => Vec::new(),
+        CommandOutcome::StampCarry(o) => vec![DomainEvent::StampsCarried {
+            change: o.change.clone(),
+            commit: o.commit.clone(),
+            stations: o.stations.clone(),
             occurred_at: at,
         }],
     }
@@ -1608,7 +1703,7 @@ fn run_list(
         crate::listing::sort_changes(store, &mut changes, sort);
         Some(crate::listing::changes_json_detail(store, &changes, worktrees, detail))
     };
-    let specs = specs.then(|| crate::listing::specs_json_items(store));
+    let specs = specs.then(|| crate::listing::specs_json_items(store, detail));
     Ok(CommandOutcome::List(ListOutcome::Sections { changes, specs }))
 }
 
@@ -1655,6 +1750,11 @@ fn run_show(
         }));
     }
     let Some(change) = change else {
+        // Last, an archived change, by the name resolution `artifact cat
+        // --change` uses: a name the steps above resolve never gets here.
+        if let Some(crate::model::Located::Archived(dated)) = crate::model::locate_change(store, item) {
+            return Ok(CommandOutcome::Show(ShowOutcome::Change(archived_show_change(store, dated))));
+        }
         if item_type == Some("change") {
             return Err(CommandError::new(
                 ErrorCode::NotFound,
@@ -1666,41 +1766,86 @@ fn run_show(
             format!("Item '{item}' not found as a change or spec."),
         ));
     };
+    let stations = [&REVIEW, &VERIFY].map(|st| station::recorded_status(st, store, &change));
+    let read = |doc: &str| store.read_artifact(&change.name, doc);
+    let shown = show_change(change.name.clone(), &change.meta, change.meta_error.is_none(), read, store.delta_capabilities(&change.name), stations);
+    Ok(CommandOutcome::Show(ShowOutcome::Change(shown)))
+}
+
+/// `show`'s payload of the archived change `name` stands for, by the archived
+/// name resolution alone ([`crate::model::archived_change_name`]): an active
+/// change of the name does not hide its archive, as it does for `show`. The
+/// HTTP door's archived read (`GET /archived/{name}`) answers with it.
+pub fn archived_show(store: &dyn Store, name: &str) -> Option<ShowChange> {
+    crate::model::archived_change_name(store, name).map(|dated| archived_show_change(store, dated))
+}
+
+/// The `show` payload of an archived change, judged by its archived documents
+/// alone. The archive time and who archived it are not [`crate::model::ChangeMeta`]
+/// fields: they are read key by key, as the process cost reads them.
+fn archived_show_change(store: &dyn Store, dated: String) -> ShowChange {
+    let raw = store.read_archived_meta(&dated);
+    let parsed = crate::model::ChangeMeta::from_text(raw.as_deref());
+    let meta_readable = parsed.is_ok();
+    let meta = parsed.unwrap_or_default();
+    let lines = crate::keylines::KeyLines::whole(raw.as_deref().unwrap_or_default());
+    let record = |key: &str| lines.get(key).map(crate::util::yaml_unscalar).filter(|v| !v.is_empty());
+    let (date, name) = crate::listing::split_dated_name(&dated);
+    let read = |doc: &str| store.read_archived_artifact(&dated, doc);
+    // A corrupt metadata document has no station: as for an active change, its
+    // default would read as "never run".
+    let stations = [&REVIEW, &VERIFY].map(|st| meta_readable.then(|| station::archived_status(st, store, &dated, &meta)));
+    let shown = show_change(name.to_string(), &meta, meta_readable, read, store.archived_delta_capabilities(&dated), stations);
+    let archived = ArchivedRecord {
+        // An older archive without the record has the date of its name, from
+        // the same instant; one with no date at all has the empty date
+        // `list --archived` gives it.
+        at: record("archived_at").unwrap_or_else(|| date.to_string()),
+        by: record("archived_by"),
+        dated_name: dated,
+    };
+    ShowChange { archived: Some(archived), ..shown }
+}
+
+/// The `show` payload of a change from its metadata, its documents (`read`
+/// takes a document's path) and its station states: an active and an archived
+/// change take every key by the same rules.
+fn show_change(
+    name: String,
+    meta: &crate::model::ChangeMeta,
+    meta_readable: bool,
+    read: impl Fn(&str) -> Option<String>,
+    delta_capabilities: Vec<String>,
+    [review, verify]: [Option<station::StationStatus>; 2],
+) -> ShowChange {
     // The metadata pair reports as one unit: both present or neither.
-    let (schema, created) = match (&change.meta.schema, &change.meta.created) {
+    let (schema, created) = match (&meta.schema, &meta.created) {
         (Some(s), Some(c)) => (Some(s.clone()), Some(c.clone())),
         _ => (None, None),
     };
-    Ok(CommandOutcome::Show(ShowOutcome::Change(ShowChange {
-        review: station::recorded_status(&REVIEW, store, &change),
-        verify: station::recorded_status(&VERIFY, store, &change),
-        branch: change.meta.branch.clone(),
-        landed: LandedRecord::new(
-            change.meta.landed_commit.clone(),
-            change.meta.landed_at.clone(),
-            change.meta.landed_by.clone(),
-        ),
-        claimed: ClaimRecord::new(
-            change.meta.claimed_by.clone(),
-            change.meta.claimed_by_id.clone(),
-            change.meta.claimed_at.clone(),
-        ),
-        fields: change.meta.fields.clone(),
-        created_by: change.meta.created_by.clone(),
-        created_by_id: change.meta.created_by_id.clone(),
-        started_at: change.meta.started_at.clone(),
-        ready_at: change.meta.ready_at.clone(),
-        meta_readable: change.meta_error.is_none(),
+    ShowChange {
+        name,
+        review,
+        verify,
+        branch: meta.branch.clone(),
+        landed: LandedRecord::new(meta.landed_commit.clone(), meta.landed_at.clone(), meta.landed_by.clone()),
+        claimed: ClaimRecord::new(meta.claimed_by.clone(), meta.claimed_by_id.clone(), meta.claimed_at.clone()),
+        fields: meta.fields.clone(),
+        created_by: meta.created_by.clone(),
+        created_by_id: meta.created_by_id.clone(),
+        started_at: meta.started_at.clone(),
+        ready_at: meta.ready_at.clone(),
+        meta_readable,
         schema,
         created,
-        proposal: store.read_artifact(&change.name, "proposal.md"),
-        design: store.read_artifact(&change.name, "design.md"),
-        tasks: store.read_artifact(&change.name, "tasks.md"),
-        delta_capabilities: store.delta_capabilities(&change.name),
-        from_discussions: change.meta.from_discussions(),
-        restale_from: change.meta.restale_from(),
-        name: change.name,
-    })))
+        proposal: read("proposal.md"),
+        design: read("design.md"),
+        tasks: read("tasks.md"),
+        delta_capabilities,
+        from_discussions: meta.from_discussions(),
+        restale_from: meta.restale_from(),
+        archived: None,
+    }
 }
 
 fn run_status(
@@ -1842,8 +1987,8 @@ fn run_trace(store: &dyn Store, capability: &str) -> Result<CommandOutcome, Comm
     ))
 }
 
-/// Resolve and meta-guard a change for the drift verb, which the CLI now
-/// orchestrates outside `execute` (Host collects the workspace facts, the
+/// Resolve and meta-guard a change for the drift verb, which runs outside
+/// `execute`, in speclink-checkout (Host collects the workspace facts, the
 /// Engine computes each side, the merger assembles the report). Uses the same
 /// positional resolution and fail-closed meta guard the engine query verbs do,
 /// so drift's not-found / ambiguous / corrupt-meta behaviour is unchanged.
@@ -1964,13 +2109,7 @@ fn run_language_replace(store: &dyn Store, content: &str) -> Result<CommandOutco
 ///   auto-archive rule again is archived again by the next closing step.
 /// - On the wire the route is editor-only, like every write.
 fn run_discuss_restore(store: &dyn Store, slug: String) -> Result<CommandOutcome, CommandError> {
-    let restored = crate::discuss::restore(store, &slug).map_err(|e| {
-        // The refusals of a restore are part of its contract, so they carry
-        // their own codes instead of the plain `error` other discussion writes
-        // file a `WriteRefusal` under.
-        let code = e.downcast_ref::<crate::discuss::WriteRefusal>().map_or(ErrorCode::Error, |r| r.kind.code());
-        CommandError { code, message: e.to_string(), source: Some(e) }
-    })?;
+    let restored = crate::discuss::restore(store, &slug).map_err(coded_refusal)?;
     match restored {
         Some(restored_from) => Ok(CommandOutcome::DiscussRestore(DiscussRestoreOutcome { slug, restored_from })),
         None => Err(CommandError::new(
@@ -1978,6 +2117,42 @@ fn run_discuss_restore(store: &dyn Store, slug: String) -> Result<CommandOutcome
             format!("discussion '{slug}' has no archived record to restore"),
         )),
     }
+}
+
+/// The error of a verb whose refusals are part of its contract (`discuss
+/// restore`, `discuss set-cut`): a [`crate::discuss::WriteRefusal`] carries the
+/// code of its kind, not the plain `error` the other discussion writes file it
+/// under.
+fn coded_refusal(e: anyhow::Error) -> CommandError {
+    let code = e.downcast_ref::<crate::discuss::WriteRefusal>().map_or(ErrorCode::Error, |r| r.kind.code());
+    CommandError { code, message: e.to_string(), source: Some(e) }
+}
+
+/// `discuss set-cut`: the change names of one cut of the conclusion.
+///
+/// Sharp-edges audit (discuss-set-cut 6.1):
+/// - A name is written only when it passes the change-name check (kebab-case),
+///   so it cannot carry a backtick, `**` or a line break: the rewritten line
+///   keeps its structure.
+/// - `<cut>` is only matched against the cut numbers; the record gets the
+///   number as the conclusion writes it, never the caller's text.
+/// - The slug is checked to be one name before any read, so it cannot point at
+///   another key.
+/// - The rewrite touches only the line the cut parser reports, and only when
+///   the record has that line once; a rewrite that would not parse back to the
+///   same cut with the new names is refused ([`crate::discuss::cuts::set_cut_names`]).
+/// - The length of the list and of each name is bounded by the request body
+///   limit on the wire, and by the argument list locally.
+/// - On the wire the route is editor-only and checks the revision precondition,
+///   like every discussion write.
+/// - No change's metadata is written, so no change is flagged for re-ingest.
+fn run_discuss_set_cut(
+    store: &dyn Store,
+    slug: &str,
+    cut: &str,
+    changes: &[String],
+) -> Result<CommandOutcome, CommandError> {
+    crate::discuss::set_cut(store, slug, cut, changes).map(CommandOutcome::DiscussSetCut).map_err(coded_refusal)
 }
 
 fn run_discuss_show(store: &dyn Store, slug: &str) -> Result<CommandOutcome, CommandError> {
@@ -2050,12 +2225,7 @@ fn run_new_artifact(
     new_capability: bool,
 ) -> Result<CommandOutcome, CommandError> {
     let type_ok = ["proposal", "design", "tasks", "spec"].contains(&kind);
-    let type_err = || {
-        CommandError::new(
-            ErrorCode::InvalidArgv,
-            format!("Unknown artifact type '{kind}'. Valid types: proposal, design, tasks, spec"),
-        )
-    };
+    let type_err = || crate::newcmd::unknown_type(kind);
     // Frozen order: with an explicit --change, validate the type before
     // existence; when auto-detecting, resolve the change first (so "No active
     // changes" wins over a bad type). Change-not-found here has NO trailing period.
@@ -2124,6 +2294,9 @@ fn run_task_flip(
             format!("tasks.md not found for change '{change_name}'"),
         ));
     }
+    // A path that leads to some other folder with a tasks.md (an archived
+    // change, a neighbour of the project) is no change.
+    crate::model::ensure_change_name(&change_name).map_err(classify)?;
     // Closed dual value domain: pure digits → ordinal (frozen behavior),
     // tsk_ prefix → stable-ID lookup, anything else refuses.
     let addr = if task_id.starts_with("tsk_") {

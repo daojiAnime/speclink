@@ -5,11 +5,13 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Verify that an implementation matches the change artifacts (specs, tasks, design).
 
@@ -49,6 +51,25 @@ Every checking round shows one model line in the station's presentation, at the 
 
 The model line belongs to the presentation only; it never enters the ticket.
 
+**Merge recheck**
+
+`/speclink-worktree-merge` can have this station check again the files that a merge changed. Such a call says that it is a merge recheck and gives a list of files, and when its first round starts, this station has a stamp and no ticket. The steps below hold for it, with these differences, which take precedence over the steps and the guardrails:
+
+- **Only the listed files are checked.** Freeze the scope as usual, then use only the hunks of the listed files: the briefs and the round's `**Scope**:` line hold the listed files only. The other files of the frozen patch are not something to check, and the presentation names them as left out.
+- **A listed file that is no longer in the worktree** has no content in the frozen patch. The briefs say that the merge removed it, and ask whether anything still uses it.
+- **A round with no must-fix finding ends the call.** Record it, take the **stop without stamping** exit, ask nothing, and return to the caller. The ticket stays: the caller uses it up.
+- **A round with a must-fix finding stops and asks as usual**, but leave out the option to accept as-is and stamp, and no finding gets the `(accepted)` token: a stamp that is carried over a merge takes no reservations.
+- **A later round checks the listed files and the files that the fixes touched**, and nothing else.
+- **The scope reports `needsInput`** → read the reasons on stderr, which are the lines that start with `- `. Every one of them says `active change '<other>' also claims` → go on without a question: the starting point is the pre-merge HEAD, so the candidate holds only this change's edits, and there is nothing to sort out. Freeze the scope again with `--candidate-hash <candidateHash>` and one `--include-hunk <id>` for every hunk in the `files` of the payload. Any other reason → report it verbatim and stop, as the station's steps say.
+- **A command fails** → report its message verbatim and stop.
+
+**A ticket that a merge recheck left behind.** Such a ticket covers a few files, so a stamp made from it would cover a few files too. `/speclink-worktree-merge` marks its recheck with a local ref. A call that is not a merge recheck looks for it once, before its first round: `git rev-parse --verify --quiet "refs/speclink/recheck/<name>"`. Take the first case that applies:
+
+- **It prints nothing** → there is no such ticket. Work as the steps say.
+- **It prints a commit, and neither station has a ticket** → that recheck is over. Delete the ref with `git update-ref -d "refs/speclink/recheck/<name>"`, and work as the steps say.
+- **It prints a commit, and one of the two stations has a ticket and had its stamp when that merge began** → stop, also when the ticket is the other station's: record no round and do not stamp. The merge would take a ticket that this station records now for one of its own, and discard it. Say that a merge stopped halfway, and recommend `/speclink-worktree-merge <name>`, which clears the ticket and goes on. The stamp of that time stands in the data file of the change on the last commit: `git show "HEAD:./speclink/changes/<name>/.meta.yaml"` has the line `reviewed_at:` for the review station, `verified_at:` for the verify station.
+- **None of these** → work as the steps say.
+
 **Verification gate**
 
 After the fixes of a fix-and-revalidate answer, build the project and run the affected tests, and get both green before this station freezes the scope of its next round — a fix-introduced regression must never flow into the next round. The build always runs. Pick the tests in this order:
@@ -61,7 +82,32 @@ Report which test commands ran and which scope was skipped, and say that CI guar
 
 - **The code changes to meet the artifact** → leave the artifacts alone.
 - **The artifact wording is wrong but its intent stays** → change the artifact in the main thread with a write-back (see **Write-back** below) and get `speclink validate "<name>"` to pass before the next round; report which passages changed, and paste them verbatim into the next round's checking briefs.
-- **The intent or scope changes** (the fix needs a new task, or changes what a Requirement means) → end this station as **scope changed**: keep the ticket, record no new round, do not stamp, and recommend `/speclink-ingest <name>` before running the station again. Do not add or reopen tasks inside this loop.
+- **The intent or scope changes** (the fix needs a new task, or changes what a Requirement means) → finish the fix in this same run, by the steps below. Do not send the user to `/speclink-ingest` or `/speclink-apply` for it. A Requirement that no task covers and no code implements needs a new task.
+
+  **One exception, which takes precedence**: a `no-spec-change` change cannot switch its schema while its verify ticket is open, so a fix that changes behavior a canonical spec promises cannot finish here. It ends at the third stop below, and the repair order in the behavior check of `/speclink-verify` (step 8) applies to it, its `/speclink-ingest` step included. The list in step 1 says so.
+
+**A fix that adds a task or changes what a Requirement means**
+
+1. **List it before you ask.** Before the user chooses what to fix, show for each such finding the tasks the fix adds, one sentence each, and the Requirements it changes, each by name with what it changes to. The user's choice to fix the finding authorizes what the list shows; do not ask again.
+2. **Update the artifacts** by steps 4 to 8 of `/speclink-ingest`, with the chosen findings as the source: open that skill's instructions and follow them. Its other steps do not apply here, because the source and the change are known and this skill reports the result. When the findings say too little for an artifact section, do not ask a separate question: that is the first stop below. In step 7, fix only what this fix brought in, and report the analyzer's other findings. Go on only when `speclink validate "<name>"` passes.
+3. **Do the new tasks** by steps 5 and 7 of `/speclink-apply`: only the non-`[M]` tasks this fix added, each checked off with `speclink task done --change "<name>" <task-id>`. Every task that was there before keeps its checkbox as it is. After the last one, go on to step 4: that skill's completion report and its suggestions do not apply here.
+4. **Pass this gate** — the build and the affected tests — and start the next round. Its checking briefs carry the changed passages and the text of the new tasks verbatim, because the patch leaves the spec directory out. When an earlier session made the fix, find both again before you write the briefs: read the artifacts that the last round's findings name, and take the passages and the tasks that answer them. A file that first changed after the last round stands in the patch with `attribution: "new"`: a file that a new task created, an existing file that this fix changed for the first time, or an edit of another session. The briefs say to judge from the findings and the task text whether it belongs to this fix, and to report one that does not as a regression. Do not commit between the two rounds: a commit can drop a new file from the patch.
+
+End this station as **scope changed** — keep the ticket, record no new round, do not stamp — and say what is done and what is missing, when one of these stops the fix:
+
+- The fix can go two or more ways, or needs a Requirement changed that the list does not show → explain the ways and your recommendation, and let the user choose. The fixes already made stay.
+- The fix needs work only the user can do → write it into the tasks as an `[M]` task, finish the other chosen fixes, then name the task. When the tasks already hold an `[M]` task for that work, add no second one. Do not check it off for the user.
+- A write-back or a schema switch is refused, or `speclink validate` still fails after you corrected what it reports → report the error verbatim; **Write-back** below says how to treat a refusal.
+
+**A fix that stopped halfway** waits for the user, and its open tasks stay unchecked while the user decides. The answer decides what happens to it:
+
+- **The user says that they do not want the fix, or that they will not do its `[M]` task** → withdraw the whole fix:
+  1. Put back the code and the artifact passages that only this fix changed.
+  2. When the fix added tasks, rewrite the lines of all of them in one write-back, the checked ones and the `[M]` ones included: keep each number, `[M]` marker, checkbox and identity comment, and say in the language of the tasks that the task was withdrawn by the user's decision and that its edits were put back. The rule of `/speclink-ingest` that a completed task keeps its text does not apply to these lines. When every task of the change is checked, the write-back is refused, so open one first with `speclink task undone --change "<name>" <task-id>`.
+  3. Check off the open ones with `speclink task done --change "<name>" <task-id>`.
+- **The user picks a next step that goes on without the fix, and says neither** → When only `[M]` tasks of the fix are open, change nothing: they block neither a round nor a stamp. When anything else of it is unfinished, withdraw the fix by the same steps, but leave its `[M]` tasks as they are: an open code task blocks the next round and the stamp, and a half-done edit must not enter the round.
+
+In both cases the finding stays in the ticket.
 
 **Write-back: changing an artifact that already exists.** Every fix and update this skill makes to an artifact that already exists is a write-back. Read the artifact's full text with `speclink artifact cat <artifact-id> --change "<name>"` — a delta spec is `specs/<capability>`, which the `deltaSpecs` field of `speclink show <name> --json` lists as `<capability>/spec.md` — make the change on that full text, and write the whole result back with `--stdin --force`:
 
@@ -117,6 +163,8 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
 4. **Branch on the call: mid-flight check-in, closing stamp re-entry, or finished-work verification**
 
+   A merge recheck call, or a ticket that one left behind → the **Merge recheck** section above the steps says what is different.
+
    **Not every code task is done (`codeRemaining > 0`) → mid-flight progress check-in.** Run the three dimensions as a conversation report only (steps 6–9 below, reading whatever artifacts and code you need). Do not run `speclink verify scope`, do not run `speclink verify add-round`, and do NOT stamp. The verify ticket records the verification of finished work — a check-in round landing in it would make "open ticket" stop meaning "the product's verification is unfinished" and would trip the archive gate for nothing. Report and STOP after step 9.
 
    **The `/speclink-quality` timeline's closing stamp call, and the ticket's last round's must-fix set is empty** (`speclink verify show "<name>" --json` — `lastRound.findings` has no CRITICAL/WARNING entries; SUGGESTION-only counts as empty) → branch at the entry, do not walk the full flow: run `speclink verify scope "<name>" --json`. An empty movement patch (nothing moved since that round) → skip the checking pass entirely, run `speclink verify stamp "<name>" --agent claude` directly and report — do not record another empty round. A non-empty patch → continue from step 6 as a normal validation pass; on this call step 13's defer exception is off, so the cleared round stamps immediately. `needsInput` or a scope failure here follows step 5's disposals unchanged — never guess past them.
@@ -137,7 +185,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
 6. **Branch on `phase`**
 
-   Run the checking pass (steps 7–10) in ONE read-only sub-agent call (e.g. the Agent tool with a read-only agent) so its exploration stays out of the main thread's context. The call carries the model step 3's `subagentModel.verify.claude` cell names (the **Sub-agent model** rules). The report that follows — the step 10 report, or the conversation report of a mid-flight check-in — opens with the **Sub-agent model** line for this cell, right under its title, written in the `locale` language; in English it reads, for example, `Sub-agent model: sonnet (subagent_model.verify.claude)`. The sub-agent MUST NOT modify any file. If your harness cannot spawn sub-agents, run the checking pass yourself and keep its report separate from the triage that follows. The brief carries the resolved `locale` (step 3): finding descriptions are written in that language; severity labels, dimension prefixes, file paths, and command lines stay in English. It also carries step 2's `schemaName`, so the checking pass knows whether step 8's behavior check applies. When accepted findings exist in the ticket's last round (the `(accepted)` token), the brief also carries that list with a hard instruction: do NOT re-report these items or near-variants of them — they are already adjudicated.
+   Run the checking pass (steps 7–10) in ONE read-only sub-agent call (e.g. the Agent tool with a read-only agent) so its exploration stays out of the main thread's context. The call carries the model step 3's `subagentModel.verify.claude` cell names (the **Sub-agent model** rules). The report that follows — the step 10 report, or the conversation report of a mid-flight check-in — opens with the **Sub-agent model** line for this cell, right under its title. The sub-agent MUST NOT modify any file. If your harness cannot spawn sub-agents, run the checking pass yourself and keep its report separate from the triage that follows. The brief carries the resolved `locale` (step 3): finding descriptions are written in that language; severity labels, dimension prefixes, file paths, and command lines stay in English. It also carries step 2's `schemaName`, so the checking pass knows whether step 8's behavior check applies. When accepted findings exist in the ticket's last round (the `(accepted)` token), the brief also carries that list with a hard instruction: do NOT re-report these items or near-variants of them — they are already adjudicated.
 
    Inside the `/speclink-quality` timeline, compose the brief exactly as this step says; `/speclink-quality` sends it in one message together with the review station's two briefs, so three sub-agents run at once. Continue with step 10 once it reports.
 
@@ -145,7 +193,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    **Discovery (`phase: discovery`) — the one and only exploration pass.** Run the full three dimensions (steps 7–9) against every change artifact, using the frozen patch and the callers/tests needed to judge its direct impact as the code evidence.
 
-   **Validation (`phase: validation`) — remediation validation, never re-discovery.** Take ONLY the last round's unresolved findings (verbatim), the accepted list, the remediation patch frozen in step 5, the artifact passages the last fix edited (the **Verification gate**'s second artifact case — the patch leaves the spec directory out, so the brief is the only place the edit shows; judge the original finding against them), and the adjacent callers/tests needed to judge it. Decide per original finding: resolved or unresolved. Report only regressions the remediation patch directly introduces. Do not re-scan the whole change, the finding's whole file, or any unmodified area; do not raise new SUGGESTIONs or pre-existing issues in unchanged areas.
+   **Validation (`phase: validation`) — remediation validation, never re-discovery.** Take ONLY the last round's unresolved findings (verbatim), the accepted list, the remediation patch frozen in step 5, the artifact passages the last fix edited and the text of the tasks it added (the **Verification gate**'s second and third artifact cases — judge the original finding against them), and the adjacent callers/tests needed to judge it. Decide per original finding: resolved or unresolved. Report only regressions the remediation patch directly introduces. Do not re-scan the whole change, the finding's whole file, or any unmodified area; do not raise new SUGGESTIONs or pre-existing issues in unchanged areas.
 
    **Segments marked `attribution: "adjacent"`** are files the remediation moved that no finding named — a caller, a test, a regenerated artifact, or a parallel session's edit leaking in. Confirm segment by segment that each genuinely belongs to THIS remediation, and report anything that does not as a regression. Never adopt an adjacent segment silently.
 
@@ -185,7 +233,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    **Requirement Implementation Mapping**:
    - For each requirement from delta specs:
-     - Find implementation evidence in the same order as step 7: the frozen patch first, then a search by concrete names only when the patch holds none
+     - Find implementation evidence in the same order as step 7
      - If found, note file paths and line ranges
      - Assess if implementation matches requirement intent
      - If divergence detected:
@@ -260,7 +308,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
     **Final Assessment**:
     - If CRITICAL issues: "X critical issue(s) found. Fix before archiving."
-    - If only warnings: "No critical issues. Y warning(s) to consider. Ready for archive (with noted improvements)."
+    - If only warnings: "No critical issues. Y warning(s) to fix or accept before the stamp."
     - If all clear: "All checks passed. Ready for archive."
 
 11. **Triage every finding**
@@ -304,12 +352,12 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
       If the stamp refuses (e.g. tasks regressed meanwhile), report the reason and stop — the next session retries the stamp through step 5.
 
-      **Exception — inside the `/speclink-quality` timeline, before its closing stamp call**: when this station runs as a checking or re-validation step of `/speclink-quality`, do NOT stamp on a cleared round — neither a DISCOVERY round with no must-fix findings nor a VALIDATION round whose blocking set has just cleared. The round is already recorded (step 12); take the **stop without stamping** ending (the same exit as option 3 below: the verification ticket and its snapshot stay). The stamp lands at that skill's **closing stamp call**, which enters through step 4's closing-stamp branch — and on that call this exception is OFF: an untouched round whose must-fix set is empty stamps directly without a new round, a moved one clears its validation pass and stamps immediately. Called directly as a single station, a cleared round still stamps on the spot; this exception is only about the two-station ordering.
+      **Exception — inside the `/speclink-quality` timeline, before its closing stamp call**: when this station runs as a checking or re-validation step of `/speclink-quality`, do NOT stamp on a cleared round — neither a DISCOVERY round with no must-fix findings nor a VALIDATION round whose blocking set has just cleared. The round is already recorded (step 12); take the **stop without stamping** ending (the same exit as option 3 below: the verification ticket and its snapshot stay). The stamp lands at that skill's **closing stamp call**, which enters through step 4's closing-stamp branch — and on that call this exception is OFF: an untouched round whose must-fix set is empty stamps directly without a new round, a moved one clears its validation pass and stamps immediately. Called directly as a single station, a cleared round still stamps on the spot.
 
     - **Bn is empty but accepted must-fix findings remain** → recommend the user explicitly stamp with reservations — `speclink verify stamp "<name>" --accept --agent claude` — and report **passed with reservations**. Never run `--accept` unprompted.
 
-    - **Bn is strictly smaller than Bn-1** (or this is the first round with must-fix findings) → use the **AskUserQuestion tool** (plain text + wait if unavailable) with three options, the recommended one first and labelled "(Recommended)": recommend option 1 — outstanding must-fix findings are what brought the loop here. SUGGESTION-only rounds never reach this menu: they stamp directly through the first bullet.
-      1. **Fix and re-verify** — fixes happen HERE in the main thread, following the project's TDD discipline; the checking pass never edits files. Fix the must-fix list; discretionary items only when the user asks. A must-fix finding the user chooses not to fix is accepted and carried with the `(accepted)` token (step 12); unfixed SUGGESTIONs just carry forward (step 12). Then pass the **Verification gate** above the steps BEFORE looping back to step 5; step 5 then freezes the validation patch for the next round.
+    - **Bn is strictly smaller than Bn-1** (or this is the first round with must-fix findings) → first show the **Verification gate**'s list for every finding whose fix adds a task or changes what a Requirement means, then use the **AskUserQuestion tool** (plain text + wait if unavailable) with three options, the recommended one first and labelled "(Recommended)": recommend option 1 — outstanding must-fix findings are what brought the loop here. SUGGESTION-only rounds never reach this menu: they stamp directly through the first bullet.
+      1. **Fix and re-verify** — fixes happen HERE in the main thread, following the project's TDD discipline; the checking pass never edits files. Fix the must-fix list; discretionary items only when the user asks. A must-fix finding the user chooses not to fix is accepted and carried with the `(accepted)` token (step 12). Then pass the **Verification gate** above the steps BEFORE looping back to step 5; step 5 then freezes the validation patch for the next round.
       2. **Accept as-is and stamp** — `speclink verify stamp "<name>" --accept --agent claude` (stamps with reservations; the round's findings stay on record in the change history).
       3. **Stop without stamping** — end the session; the ticket and its frozen snapshot stay for a later session or another verifier (`speclink verify show <name> --json` hands them the last round).
 
@@ -341,7 +389,6 @@ Use clear markdown with:
 - Table for summary scorecard
 - Grouped lists for issues (CRITICAL/WARNING/SUGGESTION)
 - Code references in the report in format: `file.ts:123` (a ticket finding's path stays file-only — step 12)
-- Specific, actionable recommendations
 - No vague suggestions like "consider reviewing"
 
 **Guardrails**

@@ -16,8 +16,8 @@ function render(ui: ReactElement) {
 
 afterEach(cleanup);
 
-const prev = () => screen.getByRole("button", { name: "上一個" }) as HTMLButtonElement;
-const next = () => screen.getByRole("button", { name: "下一個" }) as HTMLButtonElement;
+const prev = () => screen.getByRole("button", { name: "上一个" }) as HTMLButtonElement;
+const next = () => screen.getByRole("button", { name: "下一个" }) as HTMLButtonElement;
 
 describe("DetailNav", () => {
   it("2/3：兩鈕可按、序位文字為「2 / 3」且為等寬 11px", () => {
@@ -27,7 +27,7 @@ describe("DetailNav", () => {
     const pos = screen.getByText("2 / 3");
     expect(pos.className).toContain("font-mono");
     expect(pos.className).toContain("text-[11px]");
-    expect(pos.getAttribute("aria-label")).toBe("第 2 個，共 3 個");
+    expect(pos.getAttribute("aria-label")).toBe("第 2 个，共 3 个");
   });
 
   it("1/3：‹ 停用、› 可按", () => {

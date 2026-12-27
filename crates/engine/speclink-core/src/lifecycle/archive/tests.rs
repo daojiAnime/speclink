@@ -1,5 +1,6 @@
 use super::{
     archive, merge_capability, merge_violations, skip_reason, ArchiveOptions, SkipReason,
+    TaskShortfall,
 };
 use crate::store::Store;
 use crate::tasks::TouchedRecord;
@@ -34,6 +35,7 @@ fn archive_preserves_started_fields_and_stamps_the_archived_station() {
             carry_verify: false,
             no_validate: true,
             mark_tasks_complete: false,
+            fields: Default::default(),
         },
         None,
     )
@@ -283,7 +285,7 @@ mod stale_stamp_gate {
 
     #[test]
     fn the_remote_channel_judges_only_the_task_anchor() {
-        // spec Scenario「remote 通道僅判任務錨」：無工作樹 → 內容錨跳過（放行），
+        // spec Scenario「沒有工作樹的執行端僅判任務錨」：無工作樹 → 內容錨跳過（放行），
         // 任務錨破仍拒絕。scope 檔在 remote 側根本讀不到，等同「改過」。
         let store = TestStore::with_meta("demo", &meta_with_stamps(&["reviewed"]));
         store.put_artifact("demo", "tasks.md", TASKS_ALL_DONE);
@@ -295,6 +297,144 @@ mod stale_stamp_gate {
         let err = try_archive(&remote_ws(), &store, skip_opts())
             .expect_err("task anchor still refuses on the remote channel");
         assert!(err.to_string().contains("review"), "{err}");
+    }
+}
+
+// --- 三道守門收事實（remote-stale-stamp-guard D1）：不讀儲存，給什麼事實就判什麼 ---
+
+mod archive_gates {
+    use super::*;
+    use crate::archive::{ArchiveBlock, ArchiveFacts, StationFacts};
+    use crate::model::ReviewedScopeEntry;
+    use crate::station::{content_fingerprint, StaleReason, StampAnchors, REVIEW, VERIFY};
+    use crate::tasks::Counts;
+
+    const PATH: &str = "src/a.rs";
+    const STAMPED: &str = "fn a() {}\n";
+
+    fn scope() -> Vec<ReviewedScopeEntry> {
+        vec![ReviewedScopeEntry { path: PATH.to_string(), hash: content_fingerprint(STAMPED) }]
+    }
+
+    /// 兩個寫碼任務，完成 `complete` 個。
+    fn two_tasks(complete: usize) -> Counts {
+        Counts {
+            total: 2,
+            complete,
+            remaining: 2 - complete,
+            code_total: 2,
+            code_complete: complete,
+            code_remaining: 2 - complete,
+        }
+    }
+
+    /// 一站的事實：`stamp` 是章記下的檔，空的就是沒有章。
+    fn station<'a>(st: &'static crate::station::Station, open_ticket: bool, stamp: &'a [ReviewedScopeEntry]) -> StationFacts<'a> {
+        let stamped = !stamp.is_empty();
+        StationFacts {
+            station: st,
+            open_ticket,
+            stamp: StampAnchors { stamped_at: stamped.then_some("2026-12-01"), tasks_total: stamped.then_some(2), scope: stamp },
+        }
+    }
+
+    fn unchanged(path: &str) -> Option<Vec<u8>> {
+        assert_eq!(path, PATH);
+        Some(STAMPED.as_bytes().to_vec())
+    }
+
+    fn edited(_: &str) -> Option<Vec<u8>> {
+        Some(b"fn a() { changed() }\n".to_vec())
+    }
+
+    #[test]
+    fn an_open_ticket_alone_is_the_reason() {
+        let facts = ArchiveFacts {
+            stations: [station(&REVIEW, true, &[]), station(&VERIFY, false, &[])],
+            counts: two_tasks(2),
+            read_file: Some(&unchanged),
+        };
+        let Some(block @ ArchiveBlock::OpenTickets(_)) = facts.first_block(&ArchiveOptions::default()) else {
+            panic!("the open ticket refuses");
+        };
+        let message = block.message("demo");
+        assert!(message.contains("change 'demo' has an open review ticket"), "{message}");
+        assert!(message.contains("--carry-review"), "{message}");
+        assert!(!message.contains("verify"), "the other station has none: {message}");
+
+        let carry = ArchiveOptions { carry_review: true, ..ArchiveOptions::default() };
+        assert!(facts.first_block(&carry).is_none(), "the flag lets it through");
+    }
+
+    #[test]
+    fn unfinished_tasks_come_before_a_stale_stamp() {
+        let scope = scope();
+        let facts = ArchiveFacts {
+            stations: [station(&REVIEW, false, &scope), station(&VERIFY, false, &[])],
+            counts: two_tasks(1),
+            read_file: Some(&edited),
+        };
+        let block = facts.first_block(&ArchiveOptions::default()).expect("refused");
+        assert!(matches!(block, ArchiveBlock::TasksIncomplete(TaskShortfall { complete: 1, total: 2 })), "{block:?}");
+        let message = block.message("demo");
+        assert!(message.contains("change 'demo' has 1/2 tasks complete"), "{message}");
+        assert!(!message.contains("stamp"), "{message}");
+    }
+
+    #[test]
+    fn mark_tasks_complete_skips_the_task_gate_and_not_the_stale_stamp() {
+        let scope = scope();
+        // 剩下的是 `[M]` 任務：寫碼任務全完成，任務錨沒有破，拒絕只能來自內容。
+        let counts = Counts { code_total: 1, code_complete: 1, code_remaining: 0, ..two_tasks(1) };
+        let facts = ArchiveFacts {
+            stations: [station(&REVIEW, false, &scope), station(&VERIFY, false, &scope)],
+            counts,
+            read_file: Some(&edited),
+        };
+        let mark = ArchiveOptions { mark_tasks_complete: true, ..ArchiveOptions::default() };
+        let block = facts.first_block(&mark).expect("the stale stamp refuses");
+        let ArchiveBlock::StaleStamps(stale) = &block else { panic!("{block:?}") };
+        let changed = StaleReason::ContentAnchor { path: PATH.to_string() };
+        let found: Vec<_> = stale.iter().map(|(st, reason)| (st.noun, reason.clone())).collect();
+        assert_eq!(found, [("review", changed.clone()), ("verify", changed)], "both stations are named");
+        let message = block.message("demo");
+        assert!(message.contains("carries a review stamp that no longer holds — 'src/a.rs' changed after the stamp"), "{message}");
+        assert_eq!(message.lines().count(), 2, "one line a station: {message}");
+    }
+
+    #[test]
+    fn without_a_work_tree_only_the_task_anchor_is_judged() {
+        let scope = scope();
+        let mut facts = ArchiveFacts {
+            stations: [station(&REVIEW, false, &scope), station(&VERIFY, false, &[])],
+            counts: two_tasks(2),
+            read_file: None,
+        };
+        assert!(facts.first_block(&ArchiveOptions::default()).is_none(), "the content is not judged");
+
+        facts.counts = Counts { total: 3, complete: 3, code_total: 3, code_complete: 3, ..two_tasks(2) };
+        let block = facts.first_block(&ArchiveOptions::default()).expect("the task anchor refuses");
+        assert!(block.message("demo").contains("tasks moved after the stamp (2 at stamp time, 3 now"), "{block:?}");
+    }
+
+    #[test]
+    fn nothing_blocks_a_change_that_passes_every_gate() {
+        let scope = scope();
+        let passes = |stations| ArchiveFacts { stations, counts: two_tasks(2), read_file: Some(&unchanged) };
+        for stations in [
+            [station(&REVIEW, false, &scope), station(&VERIFY, false, &scope)],
+            [station(&REVIEW, false, &[]), station(&VERIFY, false, &[])],
+        ] {
+            assert!(passes(stations).first_block(&ArchiveOptions::default()).is_none());
+        }
+        // 重開的工單取代了舊章：帶走工單時，舊章的內容不再攔路。
+        let reopened = ArchiveFacts {
+            stations: [station(&REVIEW, true, &scope), station(&VERIFY, false, &[])],
+            counts: two_tasks(2),
+            read_file: Some(&edited),
+        };
+        let carry = ArchiveOptions { carry_review: true, ..ArchiveOptions::default() };
+        assert!(reopened.first_block(&carry).is_none());
     }
 }
 
@@ -314,6 +454,7 @@ fn skip_opts() -> ArchiveOptions {
         mark_tasks_complete: false,
         carry_review: false,
         carry_verify: false,
+        fields: Default::default(),
     }
 }
 
@@ -1114,7 +1255,7 @@ fn skip_reason_picks_merge_then_validate_then_tasks_in_bulk_order() {
     let opts = ArchiveOptions { skip_specs: true, no_validate: true, ..apply_opts_validating() };
     let reason = skip_reason(&store, &change, &opts);
     assert!(
-        matches!(reason, Some(SkipReason::TasksIncomplete { complete: 1, total: 2 })),
+        matches!(reason, Some(SkipReason::TasksIncomplete(TaskShortfall { complete: 1, total: 2 }))),
         "--no-validate drops validate, tasks is last: {reason:?}"
     );
 
@@ -1661,4 +1802,236 @@ fn unterminated_before_note_refuses_archive() {
     let store = merge_store(&[("auth", delta)], &[("auth", CANON_R1)]);
     let msg = refuse_merge(&store);
     assert!(msg.contains("BEFORE"), "malformed BEFORE note named: {msg}");
+}
+
+// --- 封存併入宿主的欄位（before-command-archive-fields：封存命令在同一次寫入裡併入欄位）---
+
+fn fields_of(pairs: &[(&str, &str)]) -> crate::fields::Fields {
+    pairs.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect()
+}
+
+/// `demo` with `fields_block` in its metadata, a delta to merge and every task checked.
+fn fields_store(fields_block: &str) -> TestStore {
+    let store = trace_store();
+    store.metas.borrow_mut().insert(
+        "demo".to_string(),
+        format!("schema: spec-driven\ncreated: 2026-07-01\n{fields_block}"),
+    );
+    store
+}
+
+#[test]
+fn merged_fields_land_in_the_archived_metadata_over_the_same_keys() {
+    // Scenario「蓋過同名的鍵並保留其他鍵」＋「放行封存並記下依據」。
+    let t = TraceWs::new("merge-fields");
+    let store = fields_store("fields:\n  archive-reason: \"舊的原因\"\n  ticket: \"PROJ-1\"\n");
+    let change = crate::model::find_change(&store, "demo").unwrap();
+    let fields = fields_of(&[("archive-reason", "程式碼在另一個 repo"), ("host.archive-basis", "fingerprint")]);
+    let opts = ArchiveOptions { fields, ..apply_opts() };
+    let outcome = archive(&t.ws, &store, &change, &opts, None).unwrap();
+
+    let archived = store.read_archived_meta(&outcome.dated_name).unwrap();
+    let fields = crate::fields::read(&crate::keylines::KeyLines::whole(&archived));
+    assert_eq!(
+        fields,
+        fields_of(&[
+            ("archive-reason", "程式碼在另一個 repo"),
+            ("host.archive-basis", "fingerprint"),
+            ("ticket", "PROJ-1"),
+        ]),
+        "{archived}"
+    );
+    assert_eq!(archived_at_values(&archived).len(), 1, "{archived}");
+    assert_eq!(*store.meta_writes.borrow(), 1, "the fields ride the one archived_at write");
+}
+
+#[test]
+fn no_merged_fields_leave_the_metadata_as_archive_writes_it_today() {
+    // 回歸對照：沒有要併入的欄位時，手寫的區塊不被改寫（`PROJ-1` 沒有引號也留著），
+    // 封存的 metadata 就是原文加一行 archived_at。
+    let t = TraceWs::new("merge-fields-none");
+    let block = "fields:\n  ticket: PROJ-1 # hand edit\n";
+    let store = fields_store(block);
+    let before = store.read_change_meta("demo").unwrap();
+    let change = crate::model::find_change(&store, "demo").unwrap();
+    let outcome = archive(&t.ws, &store, &change, &apply_opts(), None).unwrap();
+
+    let archived = store.read_archived_meta(&outcome.dated_name).unwrap();
+    let stamp = archived_at_values(&archived)[0].to_string();
+    assert_eq!(archived, format!("{before}archived_at: {stamp}\n"));
+}
+
+/// Why an archive that merges fields ended before its first write.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum MergeEnd {
+    /// The fields break the rules of free fields by themselves.
+    FieldsBreakTheRules,
+    /// The fields are within the rules, and the change cannot take them.
+    ChangeCannotTakeThem,
+}
+
+/// How `err` ended the archive, by its type.
+fn merge_end(err: &anyhow::Error) -> Option<MergeEnd> {
+    if err.downcast_ref::<super::InvalidArchiveFields>().is_some() {
+        Some(MergeEnd::FieldsBreakTheRules)
+    } else if err.downcast_ref::<crate::command::Refusal>().is_some() {
+        Some(MergeEnd::ChangeCannotTakeThem)
+    } else {
+        None
+    }
+}
+
+#[test]
+fn merged_fields_that_cannot_land_end_the_archive_with_zero_writes() {
+    // 設計「失敗分成宿主的錯與變更的狀態」的失敗模式表，與 host-kit Example「各種放行回答對
+    // 封存的效果」的拒絕列：欄位自己不合規則是一類，欄位合規則但變更容不下是另一類。
+    let thirty_two: String = (0..32).map(|i| format!("  k{i:02}: \"v\"\n")).collect();
+    let thirty_three: crate::fields::Fields = (0..33).map(|i| (format!("k{i:02}"), "v".to_string())).collect();
+    let basis = || fields_of(&[("host.archive-basis", "commit")]);
+    let nested = "fields:\n  nested:\n    a: b\n";
+    use MergeEnd::{ChangeCannotTakeThem, FieldsBreakTheRules};
+    let cases: Vec<(&str, String, crate::fields::Fields, MergeEnd)> = vec![
+        ("a key outside the rule", String::new(), fields_of(&[("Bad Key", "x")]), FieldsBreakTheRules),
+        ("a value with a newline", String::new(), fields_of(&[("host.archive-basis", "a\nb")]), FieldsBreakTheRules),
+        ("33 keys of their own", String::new(), thirty_three, FieldsBreakTheRules),
+        ("both at once: the fields are named first", nested.to_string(), fields_of(&[("Bad Key", "x")]), FieldsBreakTheRules),
+        ("32 keys in the change and one more", format!("fields:\n{thirty_two}"), basis(), ChangeCannotTakeThem),
+        ("a block the read skips part of", nested.to_string(), basis(), ChangeCannotTakeThem),
+        (
+            "a block the read skips part of, and a merge that changes no key",
+            format!("{nested}  ticket: \"PROJ-1\"\n"),
+            fields_of(&[("ticket", "PROJ-1")]),
+            ChangeCannotTakeThem,
+        ),
+    ];
+    for (case, block, fields, end) in cases {
+        let t = TraceWs::new("merge-fields-refused");
+        let store = fields_store(&block);
+        let before = store.read_change_meta("demo").unwrap();
+        let change = crate::model::find_change(&store, "demo").unwrap();
+        let opts = ArchiveOptions { fields, ..apply_opts() };
+        let err = archive(&t.ws, &store, &change, &opts, None).expect_err(case);
+
+        assert_eq!(merge_end(&err), Some(end), "{case}: {err}");
+        if end == ChangeCannotTakeThem {
+            assert!(err.to_string().contains("'demo'"), "{case}: the refusal names the change: {err}");
+        }
+        assert!(store.change_exists("demo"), "{case}: the change stays in place");
+        assert!(store.archived_metas.borrow().is_empty(), "{case}: nothing archived");
+        assert!(store.canonical.borrow().is_empty(), "{case}: no canonical spec write");
+        assert_eq!(store.read_change_meta("demo").unwrap(), before, "{case}: metadata unchanged");
+        assert_eq!(*store.meta_writes.borrow(), 0, "{case}: zero meta writes");
+        assert_eq!(*store.artifact_writes.borrow(), 0, "{case}: zero artifact writes");
+    }
+}
+
+#[test]
+fn a_change_with_no_metadata_document_refuses_the_merged_fields() {
+    // 失敗模式表的最後一列：欄位合規則，變更沒有 metadata 文件可以放。
+    let t = TraceWs::new("merge-fields-no-meta");
+    let store = trace_store();
+    let change = crate::model::find_change(&store, "demo").unwrap();
+    *store.missing_meta.borrow_mut() = Some("demo".to_string());
+    let opts = ArchiveOptions { fields: fields_of(&[("host.archive-basis", "commit")]), ..apply_opts() };
+    let err = archive(&t.ws, &store, &change, &opts, None).expect_err("no metadata document");
+
+    assert_eq!(merge_end(&err), Some(MergeEnd::ChangeCannotTakeThem), "{err}");
+    assert!(err.to_string().contains("'demo'"), "{err}");
+    assert!(store.change_exists("demo") && store.canonical.borrow().is_empty(), "nothing moved or merged");
+}
+
+#[test]
+fn a_metadata_write_that_fails_on_the_merged_fields_keeps_its_type() {
+    // 寫入階段的失敗訊息不變；併入欄位的拒絕在這裡仍是拒絕，其他失敗不冒充它。
+    let merged = super::meta_write_failure(crate::command::Refusal("too many fields".to_string()).into(), "demo", None);
+    assert!(merged.downcast_ref::<crate::command::Refusal>().is_some(), "{merged}");
+    assert_eq!(merged.to_string(), "Failed to write archived_at for 'demo': too many fields — the change was not moved");
+
+    let backups = "pre-archive backups are under /snapshots".to_string();
+    let other = super::meta_write_failure(anyhow::anyhow!("disk full"), "demo", Some(&backups));
+    assert!(other.downcast_ref::<crate::command::Refusal>().is_none(), "{other}");
+    assert_eq!(
+        other.to_string(),
+        "Failed to write archived_at for 'demo': disk full — the change was not moved; pre-archive backups are under /snapshots"
+    );
+}
+
+// --- which `speclink/` branch's worktree a checkout is (remote-checkout-parity D2) ---
+
+mod linked_worktree {
+    use crate::workspace::{Workspace, DEFAULT_SPEC_DIR};
+    use std::path::{Path, PathBuf};
+
+    fn linked_worktree_branch(root: &Path) -> Option<String> {
+        let ws = Workspace { root: root.to_path_buf(), spec_dir_name: DEFAULT_SPEC_DIR.to_string() };
+        crate::archive::linked_worktree_branch(&ws)
+    }
+
+    fn git(root: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git").arg("-C").arg(root).args(args).output().expect("run git");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// A repo on `speclink/main-checkout` with one commit, and a place beside it
+    /// for its worktrees; removed on drop.
+    struct Repo(PathBuf);
+
+    impl Repo {
+        fn new(tag: &str) -> Repo {
+            let base = std::env::temp_dir().join(format!("speclink-linked-worktree-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&base);
+            let repo = Repo(base);
+            std::fs::create_dir_all(repo.main()).unwrap();
+            git(&repo.main(), &["init", "-q", "-b", "speclink/main-checkout"]);
+            for (key, value) in [("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")] {
+                git(&repo.main(), &["config", key, value]);
+            }
+            git(&repo.main(), &["commit", "-q", "--allow-empty", "-m", "first"]);
+            repo
+        }
+
+        fn main(&self) -> PathBuf {
+            self.0.join("main")
+        }
+
+        /// A linked worktree made with `args` (its branch, or none).
+        fn worktree(&self, name: &str, args: &[&str]) -> PathBuf {
+            let path = self.0.join(name);
+            let mut all = vec!["worktree", "add", "-q"];
+            all.extend(args);
+            all.push(path.to_str().expect("a UTF-8 path"));
+            git(&self.main(), &all);
+            assert!(path.join(".git").is_file(), "a linked worktree has a `.git` file");
+            path
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn only_a_linked_worktree_on_a_speclink_branch_gives_its_branch() {
+        let repo = Repo::new("cases");
+        assert_eq!(linked_worktree_branch(&repo.main()), None, "`.git` is a folder: the main checkout, on any branch");
+        let other = repo.worktree("other", &["-b", "feature/anything"]);
+        assert_eq!(linked_worktree_branch(&other), None, "a branch without the prefix");
+        let detached = repo.worktree("detached", &["--detach"]);
+        assert_eq!(linked_worktree_branch(&detached), None, "no branch at all");
+        let demo = repo.worktree("demo", &["-b", "speclink/demo"]);
+        assert_eq!(linked_worktree_branch(&demo).as_deref(), Some("speclink/demo"));
+    }
+
+    #[test]
+    fn a_folder_git_cannot_read_and_no_folder_give_no_branch() {
+        let repo = Repo::new("broken");
+        let broken = repo.0.join("broken");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join(".git"), "gitdir: ./gone\n").unwrap();
+        assert_eq!(linked_worktree_branch(&broken), None, "git fails: fail open");
+        // A run with no workspace must not judge the process's working directory.
+        assert_eq!(linked_worktree_branch(Path::new("")), None);
+    }
 }

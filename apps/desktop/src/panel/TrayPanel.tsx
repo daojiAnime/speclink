@@ -28,12 +28,14 @@ import {
   SEMANTIC_TONE,
   STAGE_BADGE,
   STAGE_BAR,
+  STAGE_GLYPH,
   STAGE_ICON,
   STAGES,
   VERIFY_ICON,
   VERIFY_LABEL_KEY,
   VERIFY_TONE,
   cn,
+  projectInitial,
   SectionHeader,
   useI18n,
   type ChangeItem,
@@ -43,13 +45,10 @@ import {
   AlertTriangle,
   ArrowUpRight,
   ChevronRight,
-  CircleCheckBig,
   Cloud,
   CloudOff,
   Folder,
   GitBranch,
-  Hammer,
-  Lightbulb,
   LoaderCircle,
   LogIn,
   MessageSquareText,
@@ -67,7 +66,6 @@ import {
   PROJECT_TILE_ACTIVE,
   PROJECT_TILE_IDLE,
   RAIL_SQUARE,
-  projectInitial,
 } from "../components/projectTile";
 import { OVERFLOW_LIMIT, tabStatusLabel, type TraySnapshot, type TrayTabSnapshot } from "../tray";
 import type { Platform } from "../platform";
@@ -79,13 +77,6 @@ import {
 } from "./sectionCollapse";
 import { tabRevealScrollLeft } from "./tabStrip";
 import { edgeFade, edgeFadeMask, type EdgeFadeSide, type ScrollMetrics } from "./edgeFade";
-
-/** 分區圖示與看板欄位同款（KanbanBoard）：提案中／進行中／已就緒。 */
-const STAGE_ICONS: Record<Stage, LucideIcon> = {
-  proposed: Lightbulb,
-  "in-progress": Hammer,
-  ready: CircleCheckBig,
-};
 
 export interface TrayPanelProps {
   /** 主視窗推送的快照；null＝尚未收到（lazy 建窗後的短暫空窗）。 */
@@ -606,7 +597,7 @@ export function TrayPanel({
   const promotedDiscussions = discussions.filter((d) => d.promoted);
   const staged = STAGES.map((stage) => ({
     stage,
-    Icon: STAGE_ICONS[stage],
+    Icon: STAGE_GLYPH[stage],
     items: changes.filter((c) => changeStage(c) === stage),
   }));
   const pendingTabKey = snapshot?.pendingTabKey ?? null;
@@ -984,6 +975,7 @@ function StationBadges({ c }: { c: ChangeItem }) {
     <>
       {review && (
         <span
+          role="img"
           aria-label={t(REVIEW_LABEL_KEY[review])}
           title={t(REVIEW_LABEL_KEY[review])}
           className={cn("shrink-0", REVIEW_TONE[review])}
@@ -993,6 +985,7 @@ function StationBadges({ c }: { c: ChangeItem }) {
       )}
       {verify && (
         <span
+          role="img"
           aria-label={t(VERIFY_LABEL_KEY[verify])}
           title={t(VERIFY_LABEL_KEY[verify])}
           className={cn("shrink-0", VERIFY_TONE[verify])}
@@ -1038,6 +1031,7 @@ function ChangeRow({
         <div className="flex items-baseline gap-2">
           {wave !== null && (
             <span
+              role="img"
               aria-label={planWaveLabel(wave, t)}
               title={planWaveLabel(wave, t)}
               className="shrink-0 text-[11px] font-semibold tabular-nums text-primary"
@@ -1052,6 +1046,7 @@ function ChangeRow({
               卡片同款（SEMANTIC_TONE.inProgress＋card.worktree），不另建對照。 */}
           {c.worktree && (
             <span
+              role="img"
               aria-label={t("card.worktree")}
               title={t("card.worktreeTitle").replace("{branch}", c.worktree.branch)}
               className={cn("shrink-0", SEMANTIC_TONE.inProgress)}

@@ -85,6 +85,29 @@ fn show_json_carries_the_stage_and_the_why_line_alike_in_both_modes() {
 }
 
 #[test]
+fn show_json_gives_the_task_counts_of_list_json_alike_in_both_modes() {
+    // verb-contract「show 帶任務數」Scenario「進行中的變更帶出任務數」：5 個任務、3 個已勾，
+    // 與 `list --json` 裡這一項的值相同。
+    let p = pair(
+        "show-task-counts",
+        &[
+            ("changes/demo/.meta.yaml", "schema: spec-driven\ncreated: 2026-11-01\n"),
+            ("changes/demo/tasks.md", "- [x] 1.1 a\n- [x] 1.2 b\n- [ ] 1.3 c\n- [x] 1.4 d\n- [ ] 1.5 e\n"),
+        ],
+    );
+    let shown = json_of(&p.same_ok(&["show", "demo", "--json"]));
+    assert_eq!((&shown["completedTasks"], &shown["totalTasks"]), (&serde_json::json!(3), &serde_json::json!(5)));
+    for project in [&p.fs, &p.remote] {
+        let listed = project.run(&["list", "--json"]);
+        assert!(listed.status.success(), "stderr: {}", stderr_of(&listed));
+        let listed = json_of(&listed);
+        let demo = &listed["changes"][0];
+        assert_eq!(demo["name"], "demo", "{listed}");
+        assert_eq!((&demo["completedTasks"], &demo["totalTasks"]), (&shown["completedTasks"], &shown["totalTasks"]));
+    }
+}
+
+#[test]
 fn remote_show_detail_sends_the_requests_show_sends() {
     let p = stamped_pair("show-detail-requests");
     assert!(p.remote.run(&["show", "demo", "--json"]).status.success());
@@ -106,6 +129,55 @@ fn show_and_list_without_the_flag_print_no_scope() {
     for item in json_of(&listed)["changes"].as_array().expect("changes") {
         for station in ["review", "verify"] {
             assert!(item.get(station).is_none_or(|s| s.get("scope").is_none()), "{item}");
+        }
+    }
+}
+
+#[test]
+fn the_recorded_facts_of_a_stamp_print_alike_in_both_modes() {
+    // verb-contract Scenario「連到遠端的 CLI 輸出相同」：殘留數、帶時間的蓋章時間與已不在的檔。
+    let mut docs = stamped_docs();
+    docs[0].1.push_str("reviewed_outstanding: 2\nreviewed_missing:\n  - src/old.rs\n");
+    let refs: Vec<(&str, &str)> = docs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let p = pair("show-detail-facts", &refs);
+    let detailed = json_of(&p.same_ok(&["show", "demo", "--json", "--detail"]));
+    let review = &detailed["review"];
+    assert_eq!(review["outstanding"], serde_json::json!(2), "{review}");
+    assert_eq!(review["stampedAtTime"], "2026-11-02T10:00:00+08:00", "{review}");
+    assert_eq!(review["missing"], serde_json::json!(["src/old.rs"]), "{review}");
+    let plain = json_of(&p.same_ok(&["show", "demo", "--json"]));
+    assert_eq!((&plain["review"]["outstanding"], &plain["review"]["stampedAtTime"]), (&review["outstanding"], &review["stampedAtTime"]));
+    assert!(plain["review"].get("missing").is_none(), "{plain}");
+    // The listed review is the same object in both modes, without `missing`.
+    let listed = |out: &std::process::Output| {
+        let list = json_of(out);
+        list["changes"].as_array().unwrap().iter().find(|c| c["name"] == "demo").expect("demo is listed")["review"].clone()
+    };
+    let local = listed(&p.fs.run(&["list", "--json", "--detail"]));
+    assert_eq!(local, listed(&p.remote.run(&["list", "--json", "--detail"])));
+    assert_eq!(local, plain["review"]);
+}
+
+#[test]
+fn a_carried_stamp_prints_its_time_alike_in_both_modes() {
+    // verb-contract「已蓋章關卡的沿用時間」：show 帶不帶 --detail、list --detail 都有。
+    let mut docs = stamped_docs();
+    docs[0].1.push_str("reviewed_carried_at: 2026-12-24T10:00:00+08:00\n");
+    let refs: Vec<(&str, &str)> = docs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let p = pair("show-carried", &refs);
+    let commands = [&["show", "demo", "--json"][..], &["show", "demo", "--json", "--detail"], &["list", "--json", "--detail"]];
+    for args in commands {
+        for project in [&p.fs, &p.remote] {
+            let out = project.run(args);
+            assert!(out.status.success(), "{args:?}: {}", stderr_of(&out));
+            let value = json_of(&out);
+            let demo = match value.get("changes") {
+                Some(changes) => changes.as_array().unwrap().iter().find(|c| c["name"] == "demo").expect("listed"),
+                None => &value,
+            };
+            assert_eq!(demo["review"]["carriedAt"], "2026-12-24T10:00:00+08:00", "{args:?}: {demo}");
+            assert_eq!(demo["review"]["stampedAt"], "2026-11-02", "{args:?}: {demo}");
+            assert!(demo["verify"].get("carriedAt").is_none(), "{args:?}: {demo}");
         }
     }
 }
@@ -157,6 +229,35 @@ fn remote_show_detail_against_a_server_without_stations_succeeds_with_no_station
 }
 
 #[test]
+fn remote_show_detail_against_a_server_without_the_recorded_facts_leaves_their_keys_out() {
+    // verb-contract Scenario「舊版 Server 不回報時鍵不出現」。
+    let fake = Fake::new();
+    let at = |suffix: &str| format!("/api/speclink/v1/projects/demo{suffix}");
+    fake.route(&at("/binding"), 200, BINDING)
+        .route(&at("/specs"), 200, r#"{"specs":[]}"#)
+        .route(
+            &at("/changes"),
+            200,
+            r#"{"changes":[{"name":"demo","status":"in-progress","completedTasks":1,"totalTasks":1}]}"#,
+        )
+        .route(
+            &at("/changes/demo"),
+            200,
+            r#"{"changeName":"demo","schemaName":"spec-driven","isComplete":false,"applyRequires":["tasks"],"artifacts":[],"created":"2026-11-01",
+                "review":{"state":"stamped","stampedAt":"2026-11-02","rounds":1,"tasksTotal":1,"scope":[{"path":"src/a.rs","hash":"aa"}]}}"#,
+        );
+    let p = TempProject::remote("show-detail-old-server-facts", &fake.project_url());
+    let out = p.run(&["show", "demo", "--json", "--detail"]);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    let review = json_of(&out)["review"].clone();
+    assert_eq!(review["state"], "stamped", "{review}");
+    assert_eq!(review["scope"], serde_json::json!([{ "path": "src/a.rs", "hash": "aa" }]), "{review}");
+    for key in ["outstanding", "stampedAtTime", "missing", "carriedAt"] {
+        assert!(review.get(key).is_none(), "{key}: {review}");
+    }
+}
+
+#[test]
 fn a_ticket_that_does_not_read_as_text_still_counts_as_open() {
     // The ticket is there, so the station is in progress, as `archive` judges
     // it; its rounds cannot be counted, so there is no `rounds`.
@@ -187,4 +288,32 @@ fn remote_show_detail_offline_fails_as_show_does() {
     assert_eq!(detailed.status.code(), plain.status.code());
     assert_eq!(stderr_of(&detailed), stderr_of(&plain));
     assert!(detailed.stdout.is_empty(), "{}", stdout_of(&detailed));
+}
+
+/// verb-contract「show 與清單的詳細輸出帶待決問題數」Scenario「輸出不隨語言改變」.
+#[test]
+fn show_json_gives_the_same_open_questions_under_every_locale() {
+    let design = "## Context\n\n背景。\n\n## Open Questions\n\n- 匯出要不要分頁？\n- 權限跟誰走？\n";
+    let outputs: Vec<String> = [Some("tw"), Some("ja"), Some("en"), None]
+        .into_iter()
+        .map(|locale| {
+            let config = locale.map(|locale| format!("schema: spec-driven\nlocale: {locale}\n"));
+            let mut docs = vec![
+                ("changes/add-demo/.meta.yaml", "schema: spec-driven\ncreated: 2026-11-01\n"),
+                ("changes/add-demo/proposal.md", "## Why\n\nA reason.\n"),
+                ("changes/add-demo/design.md", design),
+            ];
+            if let Some(config) = &config {
+                docs.push(("config.yaml", config));
+            }
+            let p = TempProject::local(&format!("show-open-questions-{}", locale.unwrap_or("unset")), &docs);
+            let out = p.run(&["show", "add-demo", "--json"]);
+            assert!(out.status.success(), "locale {locale:?}: {}", stderr_of(&out));
+            stdout_of(&out)
+        })
+        .collect();
+    assert!(outputs[0].contains("\"openQuestions\": 2"), "{}", outputs[0]);
+    for output in &outputs[1..] {
+        assert_eq!(output, &outputs[0], "the output does not follow the locale");
+    }
 }

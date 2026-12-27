@@ -5,10 +5,11 @@
 
 use super::{
     ChangeLandedOutcome, ChangeRankOutcome, CommandOutcome, DependsOutcome, DiscussArchiveOutcome, DiscussBindOutcome,
-    DiscussConcludeOutcome, DiscussPromoteOutcome, DiscussRestoreOutcome, DiscussRoundOutcome, DiscussShowOutcome,
+    DiscussConcludeOutcome, DiscussPromoteOutcome, DiscussRestoreOutcome, DiscussRoundOutcome, DiscussSetCutOutcome,
+    DiscussShowOutcome,
     DiscussSubjectOutcome, EvidenceShowOutcome, FieldsOutcome, InProgressOutcome, InProgressRemoveOutcome, InstructionsOutcome,
     LanguageReplaceOutcome, ListOutcome, NewArtifactOutcome, NewChangeOutcome, PlanReport, SchemaOutcome, ShowOutcome,
-    TaskFlipOutcome, ValidateOutcome, WorkflowConfigShowOutcome, WorkflowConfigWriteOutcome,
+    StampCarryOutcome, StampOutcome, TaskFlipOutcome, ValidateOutcome, WorkflowConfigShowOutcome, WorkflowConfigWriteOutcome,
 };
 use crate::analyzer::AnalyzeReport;
 use crate::archive::ArchiveOutcome;
@@ -81,6 +82,7 @@ fn variant_name(o: &CommandOutcome) -> &'static str {
         CommandOutcome::DiscussSeal(_) => "DiscussSeal",
         CommandOutcome::DiscussArchive(_) => "DiscussArchive",
         CommandOutcome::DiscussRestore(_) => "DiscussRestore",
+        CommandOutcome::DiscussSetCut(_) => "DiscussSetCut",
         CommandOutcome::DiscussDiscard(_) => "DiscussDiscard",
         CommandOutcome::DiscussFieldsEdit(_) => "DiscussFieldsEdit",
         CommandOutcome::ReviewAddRound(_) => "ReviewAddRound",
@@ -91,6 +93,7 @@ fn variant_name(o: &CommandOutcome) -> &'static str {
         CommandOutcome::VerifyShow(_) => "VerifyShow",
         CommandOutcome::VerifyStamp(_) => "VerifyStamp",
         CommandOutcome::VerifyDiscard(_) => "VerifyDiscard",
+        CommandOutcome::StampCarry(_) => "StampCarry",
         CommandOutcome::WorkflowConfigShow(_) => "WorkflowConfigShow",
         CommandOutcome::WorkflowConfigEdit(_) => "WorkflowConfigEdit",
         CommandOutcome::WorkflowConfigReplace(_) => "WorkflowConfigReplace",
@@ -162,7 +165,10 @@ typed_outcomes! {
     DiscussBindOutcome => [DiscussLink, DiscussSeal],
     DiscussArchiveOutcome => [DiscussArchive],
     DiscussRestoreOutcome => [DiscussRestore],
+    DiscussSetCutOutcome => [DiscussSetCut],
     LanguageReplaceOutcome => [LanguageReplace],
+    StampOutcome => [ReviewStamp, VerifyStamp],
+    StampCarryOutcome => [StampCarry],
     WorkflowConfigShowOutcome => [WorkflowConfigShow],
     WorkflowConfigWriteOutcome => [WorkflowConfigEdit, WorkflowConfigReplace],
 }

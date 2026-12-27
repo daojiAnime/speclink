@@ -6,11 +6,13 @@
 //! writes back guarded by that revision. Both share one rendering path, so the
 //! `--json` payload shape is asserted identically for each.
 
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 
+use crate::change_landing::git;
 use speclink_core::init::ASSET_VERSION;
 use speclink_core::testkit::{set_skill_version, write_skill_file};
 
@@ -74,6 +76,7 @@ impl TempProject {
             "SPECLINK_TDD",
             "SPECLINK_AUDIT",
             "SPECLINK_WORKTREE",
+            "SPECLINK_CONVERSATION",
             "SPECLINK_STORE_URL",
         ] {
             cmd.env_remove(key);
@@ -104,7 +107,7 @@ impl Drop for TempProject {
     }
 }
 
-fn run_with_stdin(mut cmd: Command, stdin: &str) -> Output {
+pub(crate) fn run_with_stdin(mut cmd: Command, stdin: &str) -> Output {
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -263,7 +266,7 @@ fn set_rejects_an_unknown_key_without_touching_the_file() {
     let out = p.run(&["workflow-config", "set", "theme", "dark"]);
     assert!(!out.status.success(), "unknown key must exit non-zero");
     let err = stderr_of(&out);
-    for key in ["locale", "spec_locale", "tdd", "audit", "worktree"] {
+    for key in ["locale", "spec_locale", "tdd", "audit", "worktree", "conversation"] {
         assert!(err.contains(key), "stderr lists the accepted keys ({key}): {err}");
     }
     assert_eq!(p.config_bytes(), before, "config.yaml is byte-for-byte unchanged");
@@ -827,7 +830,7 @@ fn show_prints_the_review_line_after_rules() {
     assert!(out.status.success(), "stderr: {}", stderr_of(&out));
     assert_eq!(
         stdout_of(&out),
-        "Workflow config: speclink/config.yaml\n\n  schema       spec-driven\n  locale       tw\n  spec_locale  unset (specs in Simplified Chinese)\n  tdd          on\n  audit        unset (off)\n  worktree     unset (off)\n  context      2 lines\n  rules        design 2, tasks 1\n  review       none\n"
+        "Workflow config: speclink/config.yaml\n\n  schema       spec-driven\n  locale       tw\n  spec_locale  unset (specs in Simplified Chinese)\n  tdd          on\n  audit        unset (off)\n  worktree     unset (off)\n  conversation unset (plain)\n  context      2 lines\n  rules        design 2, tasks 1\n  review       none\n"
     );
     // Spec Example review 行的值.
     for (tag, review, value) in [
@@ -1503,6 +1506,297 @@ fn no_hint_on_dry_run_or_non_review_writes() {
     }
 }
 
+// --- conversation (fs) ---
+// Spec workflow-config「workflow-config conversation 動詞」與三層解析的對話用語情境。
+
+/// A project whose config is `schema` plus `line` (one more config line, or none).
+fn conversation_project(tag: &str, line: &str) -> TempProject {
+    TempProject::new(tag, &format!("schema: spec-driven\n{line}"))
+}
+
+#[test]
+fn conversation_resolves_through_the_three_layers() {
+    // Spec Example「對話用語的有效值」，逐列：exit 0、stdout 一行、stderr 無輸出。
+    let rows: [(Option<&str>, &str, &str); 8] = [
+        (None, "", "plain"),
+        (None, "conversation: technical\n", "technical"),
+        (None, "conversation: plain\n", "plain"),
+        (Some("technical"), "conversation: plain\n", "technical"),
+        (Some("plain"), "conversation: technical\n", "plain"),
+        (Some("Technical"), "", "technical"),
+        (Some("casual"), "conversation: technical\n", "technical"),
+        (Some(""), "conversation: technical\n", "technical"),
+    ];
+    for (i, (env, line, want)) in rows.into_iter().enumerate() {
+        let p = conversation_project(&format!("conv-layers-{i}"), line);
+        let envs: Vec<(&str, &str)> = env.map(|v| ("SPECLINK_CONVERSATION", v)).into_iter().collect();
+        let out = p.run_env(&["workflow-config", "conversation"], &envs);
+        assert!(out.status.success(), "row {i}: {}", stderr_of(&out));
+        assert_eq!(stdout_of(&out), format!("{want}\n"), "row {i}: env {env:?}, config {line:?}");
+        assert_eq!(stderr_of(&out), "", "row {i}");
+    }
+}
+
+#[test]
+fn conversation_prints_one_bare_line_with_or_without_color() {
+    // Spec scenario「人眼輸出一行有效值」。
+    let p = conversation_project("conv-human", "conversation: technical\n");
+    // stdout is a pipe here, so color is off unless forced: CLICOLOR_FORCE turns it on for the
+    // first run, and the line must still carry no escape codes.
+    for args in [&["workflow-config", "conversation"][..], &["workflow-config", "conversation", "--no-color"]] {
+        let mut cmd = p.cmd(args);
+        cmd.env_remove("NO_COLOR").env("CLICOLOR_FORCE", "1");
+        let out = cmd.output().expect("run speclink binary");
+        assert!(out.status.success(), "{args:?}: {}", stderr_of(&out));
+        assert_eq!(stdout_of(&out), "technical\n", "{args:?}");
+        assert_eq!(stderr_of(&out), "", "{args:?}");
+    }
+}
+
+#[test]
+fn conversation_json_has_exactly_the_one_field() {
+    // Spec scenario「--json 的 payload 形狀」。
+    let p = conversation_project("conv-json", "");
+    let out = p.run(&["workflow-config", "conversation", "--json"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(json_of(&out), serde_json::json!({ "conversation": "plain" }));
+}
+
+#[test]
+fn conversation_env_override_leaves_the_file_alone() {
+    // Spec scenario「環境變數覆寫有效值但不改檔案」。
+    let p = conversation_project("conv-env", "conversation: plain\n");
+    let before = p.config_bytes();
+    let out = p.run_env(&["workflow-config", "conversation"], &[("SPECLINK_CONVERSATION", "technical")]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(stdout_of(&out), "technical\n");
+    assert_eq!(p.config_bytes(), before);
+}
+
+#[test]
+fn conversation_output_does_not_follow_the_locale() {
+    // Spec scenario「輸出不隨 locale 改變」。
+    for (i, line) in ["locale: tw\n", "locale: ja\n", "locale: en\n", ""].into_iter().enumerate() {
+        let p = conversation_project(&format!("conv-locale-{i}"), line);
+        let out = p.run(&["workflow-config", "conversation"]);
+        assert!(out.status.success(), "{line:?}: {}", stderr_of(&out));
+        assert_eq!(stdout_of(&out), "plain\n", "{line:?}");
+    }
+}
+
+#[test]
+fn conversation_fails_closed_on_a_broken_config_even_with_the_env_set() {
+    // Spec scenario「壞 config fail-closed」與「對話用語的值不是字串時 fail-closed」。
+    for (tag, doc) in [("conv-bad-yaml", BAD_YAML), ("conv-bad-type", "conversation: [plain, technical]\n")] {
+        let p = TempProject::new(tag, doc);
+        let out = p.run_env(&["workflow-config", "conversation"], &[("SPECLINK_CONVERSATION", "technical")]);
+        assert!(!out.status.success(), "{doc:?} must exit non-zero");
+        assert!(stderr_of(&out).contains("speclink/config.yaml"), "{doc:?}: {}", stderr_of(&out));
+        assert_eq!(stdout_of(&out), "", "{doc:?}");
+    }
+}
+
+#[test]
+fn conversation_refuses_an_extra_word() {
+    // Spec scenario「多帶參數時拒絕」。
+    let p = conversation_project("conv-extra", "");
+    let before = p.config_bytes();
+    let out = p.run(&["workflow-config", "conversation", "technical"]);
+    assert!(!out.status.success(), "an extra word must exit non-zero");
+    assert!(stderr_of(&out).contains("unexpected argument 'technical'"), "{}", stderr_of(&out));
+    assert_eq!(stdout_of(&out), "");
+    assert_eq!(p.config_bytes(), before);
+}
+
+#[test]
+fn conversation_outside_the_set_reads_as_plain_and_breaks_nothing() {
+    // Spec scenario「設定檔的對話用語不在合法值內時視為未設定」。
+    let p = conversation_project("conv-casual", "conversation: casual\n");
+    let out = p.run(&["workflow-config", "conversation"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(stdout_of(&out), "plain\n");
+    let change = p.dir.join("speclink").join("changes").join("any-change");
+    std::fs::create_dir_all(&change).unwrap();
+    std::fs::write(change.join(".meta.yaml"), "schema: spec-driven\ncreated: 2026-12-03\n").unwrap();
+    let out = p.run(&["instructions", "proposal", "--change", "any-change", "--json"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let _ = json_of(&out);
+    assert_eq!(stderr_of(&out), "", "no warning");
+}
+
+#[test]
+fn conversation_in_the_app_config_is_inert() {
+    // Spec scenario「.speclink.yaml 的 conversation 不生效」。
+    let p = conversation_project("conv-app", "");
+    std::fs::write(p.dir.join(".speclink.yaml"), "tools:\n  - claude\nconversation: technical\n").unwrap();
+    let out = p.run(&["workflow-config", "conversation"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(stdout_of(&out), "plain\n");
+    assert_eq!(stderr_of(&out), "");
+}
+
+#[test]
+fn set_conversation_writes_and_show_reflects_the_canonical_value() {
+    // Spec scenario「設定對話用語」與「顯示對話用語的正典值」。
+    let p = conversation_project("conv-set", "locale: tw\n");
+    let out = p.run(&["workflow-config", "set", "conversation", "technical"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(stdout_of(&out), "✓ conversation = technical\n");
+    assert_eq!(p.config_text(), "schema: spec-driven\n\nconversation: technical\n\nlocale: tw\n");
+    let shown = p.run(&["workflow-config", "show", "--no-color"]);
+    assert!(stdout_of(&shown).contains("  worktree     unset (off)\n  conversation technical\n  context      none\n"), "{}", stdout_of(&shown));
+    assert_eq!(json_of(&p.run(&["workflow-config", "show", "--json"]))["conversation"], "technical");
+}
+
+#[test]
+fn set_conversation_plain_keeps_the_line_and_empty_removes_it() {
+    // Spec scenarios「明寫 plain 時保留鍵行」「空字串移除對話用語的鍵」「空值移除對話用語的鍵」。
+    let p = conversation_project("conv-plain", "# wording\nconversation: technical\n");
+    let out = p.run(&["workflow-config", "set", "conversation", "plain"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(p.config_text(), "schema: spec-driven\n# wording\nconversation: plain\n");
+    let out = p.run(&["workflow-config", "set", "conversation", ""]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(p.config_text(), "schema: spec-driven\n# wording\n");
+    let shown = p.run(&["workflow-config", "show", "--json"]);
+    assert!(shown.status.success(), "{}", stderr_of(&shown));
+    assert!(json_of(&shown)["conversation"].is_null());
+}
+
+#[test]
+fn set_conversation_refuses_an_invalid_value_even_on_a_dry_run() {
+    // Spec scenario「非法的對話用語值拒絕」。
+    let p = conversation_project("conv-invalid", "");
+    let before = p.config_bytes();
+    for args in [
+        &["workflow-config", "set", "conversation", "白話"][..],
+        &["workflow-config", "set", "conversation", "白話", "--dry-run"],
+    ] {
+        let out = p.run(args);
+        assert!(!out.status.success(), "{args:?} must exit non-zero");
+        assert_eq!(stdout_of(&out), "", "{args:?}: no diff");
+        assert!(
+            stderr_of(&out).contains("Value for 'conversation' must be one of plain, technical (got '白話')"),
+            "{args:?}: {}",
+            stderr_of(&out)
+        );
+        assert_eq!(p.config_bytes(), before, "{args:?}");
+    }
+}
+
+#[test]
+fn show_does_not_apply_the_conversation_env_override() {
+    // Spec scenario「show 不套用 SPECLINK_CONVERSATION」。
+    let p = conversation_project("conv-show-env", "");
+    let out = p.run_env(&["workflow-config", "show", "--json"], &[("SPECLINK_CONVERSATION", "technical")]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert!(json_of(&out)["conversation"].is_null());
+}
+
+#[test]
+fn an_out_of_set_value_of_another_key_does_not_block_a_write() {
+    // Spec scenario「其他政策鍵的值域外現值不擋寫入」：讀取寬鬆（手改的值讀成未設定），
+    // 寫入只檢查這次指定的鍵——別的鍵的值不檢查，也不動。
+    let p = conversation_project("conv-kept", "locale: 繁體中文\nconversation: casual\n");
+    let out = p.run(&["workflow-config", "set", "tdd", "true"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    // The new key goes in as its own block under schema; the two lines stay as they are.
+    assert_eq!(p.config_text(), "schema: spec-driven\n\ntdd: true\n\nlocale: 繁體中文\nconversation: casual\n");
+}
+
+#[test]
+fn a_value_with_control_characters_of_another_key_does_not_block_a_write() {
+    // 同一個情境在值帶控制字元時：`|` 區塊的值尾巴帶換行，改別的鍵照樣成功，值讀回來不變。
+    let p = conversation_project("conv-kept-block", "conversation: |\n  casual\n");
+    let out = p.run(&["workflow-config", "set", "tdd", "true"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let shown = json_of(&p.run(&["workflow-config", "show", "--json"]));
+    assert_eq!((shown["tdd"].clone(), shown["conversation"].clone()), (serde_json::json!(true), serde_json::json!("casual\n")));
+}
+
+#[test]
+fn an_out_of_set_value_cannot_be_written_again_through_set() {
+    // Spec scenario「值域外的現值不能經 set 再寫入」：打的值一律檢查，和檔案的現值相同也一樣。
+    let doc = "schema: spec-driven\nlocale: 繁體中文\nconversation: casual\n";
+    let p = conversation_project("conv-not-again", "locale: 繁體中文\nconversation: casual\n");
+    for (key, value, message) in [
+        ("conversation", "casual", "Error: Value for 'conversation' must be one of plain, technical (got 'casual')\n"),
+        ("locale", "繁體中文", "Error: Value for 'locale' must be one of cn, tw, ja, en (got '繁體中文')\n"),
+    ] {
+        let out = p.run(&["workflow-config", "set", key, value]);
+        assert!(!out.status.success(), "{key}");
+        assert_eq!(stderr_of(&out), message);
+        assert_eq!(p.config_text(), doc, "nothing lands");
+    }
+}
+
+#[test]
+fn remote_set_keeps_an_out_of_set_value_of_another_key() {
+    // 同一條規則在 remote 模式：用戶端以 server 的文件為現值規劃，送出的內容保留那個值。
+    let mock = mock_server(vec![
+        ("GET", "/config", 200, config_response_of("schema: spec-driven\nconversation: casual\n")),
+        ("PUT", "/config", 200, r#"{"revision":8}"#.into()),
+    ]);
+    let p = RemoteProject::new("conv-remote-kept", &mock.base);
+    let out = p.run(&["workflow-config", "set", "tdd", "true"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let body: serde_json::Value = serde_json::from_str(&mock.find("PUT", "/config").body).expect("PUT body is JSON");
+    assert_eq!(body["content"], "schema: spec-driven\n\ntdd: true\n\nconversation: casual\n");
+}
+
+/// Every file under `dir` with its bytes, sorted by path.
+fn files_under(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        for entry in std::fs::read_dir(&d).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                files.push((path, bytes));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn a_conversation_write_leaves_the_skill_files_as_they_are() {
+    // Spec scenario「改對話用語設定不改變技能檔」：技能在執行時讀有效值，設定改了技能檔不過期。
+    let p = conversation_project("conv-skills", "");
+    std::fs::write(p.dir.join(".speclink.yaml"), "tools:\n  - claude\n").unwrap();
+    generate_skills(&p, &[]);
+    let skills = p.dir.join(CLAUDE).join("skills");
+    let before = files_under(&skills);
+    assert!(!before.is_empty(), "update wrote the skill files");
+
+    let out = p.run(&["workflow-config", "set", "conversation", "technical"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(stderr_of(&out), "", "no stale hint");
+    let out = p.run(&["update"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(files_under(&skills), before);
+}
+
+#[test]
+fn set_help_says_what_conversation_takes() {
+    // Spec scenario「說明寫出空值的作用」。
+    let p = conversation_project("conv-help", "");
+    let out = p.run(&["workflow-config", "set", "--help"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let row = table_row(&stdout_of(&out), "<VALUE>");
+    for text in [
+        "an empty value unsets locale, spec_locale or conversation",
+        "conversation takes plain or technical",
+        "tdd/audit/worktree take true or false",
+    ] {
+        assert!(row.contains(text), "<VALUE> says {text:?}: {row}");
+    }
+}
+
 // --- remote mode ---
 
 #[derive(Clone, Debug)]
@@ -1622,6 +1916,7 @@ impl RemoteProject {
             "SPECLINK_TDD",
             "SPECLINK_AUDIT",
             "SPECLINK_WORKTREE",
+            "SPECLINK_CONVERSATION",
             "SPECLINK_STORE_URL",
         ] {
             cmd.env_remove(key);
@@ -1646,12 +1941,7 @@ impl Drop for RemoteProject {
 
 /// `GET /config` body carrying the fs fixture document at revision 7.
 fn config_response() -> String {
-    serde_json::json!({
-        "schema": "spec-driven",
-        "content": WF_YAML,
-        "revision": 7,
-    })
-    .to_string()
+    config_response_of(WF_YAML)
 }
 
 #[test]
@@ -1870,6 +2160,100 @@ fn remote_offline_fails_semantically_without_queueing() {
         !p.dir.join(".speclink").exists(),
         "nothing is queued or spooled locally"
     );
+}
+
+// --- conversation (remote) ---
+
+/// `GET /config` body carrying `content` at revision 7.
+fn config_response_of(content: &str) -> String {
+    serde_json::json!({ "schema": "spec-driven", "content": content, "revision": 7 }).to_string()
+}
+
+const UNAUTHENTICATED: &str = r#"{"status":401,"reason":"unauthenticated","message":"token expired"}"#;
+
+/// A remote project whose server is gone: the port refuses connections.
+fn offline_remote(tag: &str) -> RemoteProject {
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("probe port");
+        listener.local_addr().expect("addr").port()
+    };
+    RemoteProject::new(tag, &format!("http://127.0.0.1:{port}/api/speclink/v1/projects/demo"))
+}
+
+#[test]
+fn remote_conversation_applies_the_local_env_to_the_server_document() {
+    // Spec scenario「remote 模式套用本機的環境變數」（design D4）。
+    let mock = mock_server(vec![("GET", "/config", 200, config_response_of("schema: spec-driven\nconversation: plain\n"))]);
+    let p = RemoteProject::new("conv-env", &mock.base);
+    let out = p.run(&["workflow-config", "conversation", "--json"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(json_of(&out), serde_json::json!({ "conversation": "plain" }), "the server document's value");
+    let out = p
+        .cmd(&["workflow-config", "conversation", "--json"])
+        .env("SPECLINK_CONVERSATION", "technical")
+        .output()
+        .expect("run speclink binary");
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(json_of(&out), serde_json::json!({ "conversation": "technical" }), "the local env wins");
+    assert!(mock.none("PUT", "/config"), "a read writes nothing to the server");
+}
+
+#[test]
+fn remote_conversation_offline_or_unauthenticated_fails_without_printing_a_value() {
+    // Spec scenario「remote 模式離線或認證失效」：不以內建預設代替。
+    let mock = mock_server(vec![("GET", "/config", 401, UNAUTHENTICATED.into())]);
+    let dead_key = RemoteProject::new("conv-401", &mock.base);
+    let offline = offline_remote("conv-offline");
+    // Each failure names its cause: the refused key by its HTTP status, the dead server as
+    // a connection failure (the wording of remote_offline_fails_semantically_without_queueing).
+    for (p, causes) in [(&dead_key, &["HTTP 401"][..]), (&offline, &["unreachable", "connection"])] {
+        let out = p.run(&["workflow-config", "conversation"]);
+        assert!(!out.status.success(), "must exit non-zero");
+        let err = stderr_of(&out);
+        assert!(causes.iter().any(|cause| err.contains(cause)), "stderr names the cause {causes:?}: {err}");
+        assert_eq!(stdout_of(&out), "", "no plain stands in for the server's value");
+    }
+}
+
+#[test]
+fn remote_set_conversation_under_four_connection_states() {
+    // Spec scenario「remote 模式寫入對話用語」。
+    let doc = "schema: spec-driven\nlocale: tw\n";
+    let set = ["workflow-config", "set", "conversation", "technical"];
+
+    let mock = mock_server(vec![
+        ("GET", "/config", 200, config_response_of(doc)),
+        ("PUT", "/config", 200, r#"{"revision":8}"#.into()),
+    ]);
+    let p = RemoteProject::new("conv-set-ok", &mock.base);
+    let out = p.run(&set);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let body: serde_json::Value = serde_json::from_str(&mock.find("PUT", "/config").body).expect("PUT body is JSON");
+    assert_eq!(body["expectedRevision"], 7);
+    assert!(body["content"].as_str().unwrap().contains("conversation: technical\n"), "{body}");
+
+    let conflict = mock_server(vec![
+        ("GET", "/config", 200, config_response_of(doc)),
+        ("PUT", "/config", 409, r#"{"status":409,"reason":"revision_conflict","message":"stale write"}"#.into()),
+    ]);
+    let p = RemoteProject::new("conv-set-conflict", &conflict.base);
+    let out = p.run(&set);
+    assert!(!out.status.success());
+    let err = stderr_of(&out);
+    assert!(err.contains("updated by someone else") && err.contains("re-run"), "{err}");
+
+    let dead_key = mock_server(vec![("GET", "/config", 401, UNAUTHENTICATED.into())]);
+    let p = RemoteProject::new("conv-set-401", &dead_key.base);
+    let out = p.run(&set);
+    assert!(!out.status.success());
+    assert!(!stderr_of(&out).trim().is_empty());
+    assert!(dead_key.none("PUT", "/config"), "nothing is written");
+
+    let p = offline_remote("conv-set-offline");
+    let out = p.run(&set);
+    assert!(!out.status.success());
+    assert!(!stderr_of(&out).trim().is_empty());
+    assert!(!p.dir.join(".speclink").exists(), "nothing is queued or spooled locally");
 }
 
 // --- worktree 政策閘：技能足跡隨政策進出 ---
@@ -2172,4 +2556,380 @@ fn remote_write_that_changes_nothing_gives_no_stale_hint() {
     assert_eq!(stdout_of(&out), "✓ review.baseline = extend (default)\n");
     assert!(!stderr_of(&out).contains(STALE_HINT), "nothing changed: {}", stderr_of(&out));
     assert!(!server.none("PUT", "/config"), "the remote arm still sends its write");
+}
+
+// --- 移除鍵或區塊時收掉多出來的空行（desktop-conversation-wording-setting）---
+
+/// The shape `speclink init` writes: `schema`, a blank line, then comments only.
+const TEMPLATE_LIKE_YAML: &str = "\
+schema: spec-driven
+
+# Workflow policy (optional)
+# tdd: true
+
+# Per-artifact rules (optional)
+#   rules:
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+";
+
+#[test]
+fn add_then_remove_returns_the_original_through_each_writer() {
+    // Spec requirements「workflow-config set 政策欄位寫入」「workflow-config review 寫入」
+    // 「workflow-config subagent-model 寫入」under「移除鍵或區塊時收掉多出來的空行」:
+    // add then remove leaves the file byte for byte as before.
+    let p = TempProject::new("blank-round-trip", TEMPLATE_LIKE_YAML);
+    let original = p.config_bytes();
+    let check = |label: &str, add: Output, remove: Output| {
+        assert!(add.status.success(), "{label} add: {}", stderr_of(&add));
+        assert!(remove.status.success(), "{label} remove: {}", stderr_of(&remove));
+        assert_eq!(
+            p.config_text(),
+            TEMPLATE_LIKE_YAML,
+            "{label}: add then remove returns the original"
+        );
+        assert_eq!(p.config_bytes(), original);
+    };
+    check(
+        "set tdd",
+        p.run(&["workflow-config", "set", "tdd", "true"]),
+        p.run(&["workflow-config", "set", "tdd", "false"]),
+    );
+    check(
+        "review critical",
+        p.run_stdin(&["workflow-config", "review", "critical", "--stdin"], "x\n"),
+        p.run_stdin(&["workflow-config", "review", "critical", "--stdin"], ""),
+    );
+    check(
+        "subagent-model review",
+        p.run(&["workflow-config", "subagent-model", "review", "claude", "opus"]),
+        p.run(&["workflow-config", "subagent-model", "review", "claude", ""]),
+    );
+}
+
+#[test]
+fn set_dry_run_diff_shows_the_dropped_blank_line() {
+    // Spec scenario dry-run 的 diff 顯示多移除的空行.
+    let doc = "schema: spec-driven\n\ntdd: true\n\n# 註解\n";
+    let p = TempProject::new("blank-dry-run", doc);
+    let out = p.run(&["workflow-config", "set", "tdd", "false", "--dry-run"]);
+    assert!(out.status.success(), "dry-run exits 0: {}", stderr_of(&out));
+    let diff = stdout_of(&out);
+    let changed: Vec<&str> = diff
+        .lines()
+        .filter(|l| {
+            (l.starts_with('-') || l.starts_with('+'))
+                && !l.starts_with("---")
+                && !l.starts_with("+++")
+        })
+        .collect();
+    assert_eq!(changed.len(), 2, "exactly two changed lines: {diff}");
+    assert!(changed.contains(&"-tdd: true"), "the key line goes: {diff}");
+    assert!(changed.contains(&"-"), "one blank line goes: {diff}");
+    assert!(changed.iter().all(|l| l.starts_with('-')), "nothing is added: {diff}");
+    assert_eq!(p.config_text(), doc, "config.yaml is byte-for-byte unchanged");
+}
+
+#[test]
+fn clearing_a_block_after_a_context_that_ends_in_a_blank_line_is_not_refused() {
+    // Spec scenario 空行屬於前一個值時不收: the blank line that ends a `|+` context
+    // is part of its value, so clearing the rules appended after it leaves it alone.
+    let doc = "schema: spec-driven\n\ncontext: |+\n  foo\n\n";
+    let p = TempProject::new("blank-in-value", doc);
+    let add = p.run_stdin(&["workflow-config", "rules", "proposal", "--stdin"], "r1\n");
+    assert!(add.status.success(), "add: {}", stderr_of(&add));
+    assert_ne!(p.config_text(), doc, "the add step changes the file");
+    let remove = p.run_stdin(&["workflow-config", "rules", "proposal", "--stdin"], "");
+    assert!(remove.status.success(), "remove must not be refused: {}", stderr_of(&remove));
+    assert_eq!(p.config_text(), doc, "the file, and with it the context value, is as before the add");
+}
+
+// --- 連到遠端時切換 worktree 政策（先檢查、再寫入 Server、最後同步這個 checkout 的技能） ---
+
+/// Claude's skill files of a remote project, by path from its root.
+fn claude_skills(p: &RemoteProject) -> BTreeMap<String, Vec<u8>> {
+    let root = p.dir.join(".claude").join("skills");
+    if !root.exists() {
+        return BTreeMap::new();
+    }
+    files_under(&root)
+        .into_iter()
+        .map(|(path, bytes)| (path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"), bytes))
+        .collect()
+}
+
+fn has_worktree_skills(p: &RemoteProject) -> bool {
+    let files = claude_skills(p);
+    let has = |skill: &str| files.contains_key(&format!("{skill}/SKILL.md"));
+    let both = [has("speclink-apply-with-worktree"), has("speclink-worktree-merge")];
+    assert_eq!(both[0], both[1], "the two come and go together");
+    both[0]
+}
+
+/// A checkout of `url` that has claude for its tool.
+fn remote_with_claude(tag: &str, url: &str) -> RemoteProject {
+    let p = RemoteProject::new(tag, url);
+    std::fs::write(p.dir.join(".speclink.yaml"), format!("tools:\n  - claude\nremote:\n  url: {url}\n  repo: backend\n"))
+        .unwrap();
+    p
+}
+
+/// Make the checkout a git repo with a worktree on `branch`. It holds no spec
+/// folder: the change is on the Server.
+fn remote_worktree(p: &RemoteProject, branch: &str) {
+    git(&p.dir, &["init", "-q", "-b", "main"]);
+    for (key, value) in [("user.name", "t"), ("user.email", "t@example.test"), ("commit.gpgsign", "false")] {
+        git(&p.dir, &["config", key, value]);
+    }
+    git(&p.dir, &["commit", "-q", "--allow-empty", "-m", "seed"]);
+    let path = p.dir.join("wt");
+    git(&p.dir, &["worktree", "add", "-q", "-b", branch, path.to_str().unwrap()]);
+}
+
+/// 2026-11-12T03:00:00Z, in milliseconds.
+const DOOR_AT: u64 = 1_794_452_400_000;
+
+fn door_with_policy(worktree: &str) -> crate::door::Door {
+    let config = format!("schema: spec-driven\n{worktree}");
+    crate::door::door(
+        &[
+            ("config.yaml", config.as_str()),
+            ("changes/add-auth/.meta.yaml", "schema: spec-driven\ncreated: 2026-11-01\n"),
+            ("changes/add-auth/proposal.md", "## Why\n\nseed\n"),
+        ],
+        DOOR_AT,
+    )
+}
+
+const WORKTREE_ON: [&str; 4] = ["workflow-config", "set", "worktree", "true"];
+const WORKTREE_OFF: [&str; 4] = ["workflow-config", "set", "worktree", "false"];
+
+fn policy_on_the_server(p: &RemoteProject) -> serde_json::Value {
+    json_of(&p.run(&["workflow-config", "show", "--json"]))["worktree"].clone()
+}
+
+#[test]
+fn remote_set_worktree_moves_this_checkouts_skills_with_the_policy() {
+    let door = door_with_policy("");
+    let p = remote_with_claude("wt-on", &door.base);
+    let out = p.run(&WORKTREE_ON);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert_eq!(stderr_of(&out), "");
+    let lines: Vec<String> = stdout_of(&out).lines().map(str::to_string).collect();
+    assert_eq!(lines.len(), 2, "the write, then the sync: {lines:?}");
+    assert!(lines[0].contains("worktree"), "{lines:?}");
+    assert_eq!(lines[1], "✓ skills synced (claude)");
+    assert_eq!(
+        door.verb_calls(),
+        ["GET /config", "PUT /config", "POST /skills"],
+        "turning it on asks for no change list"
+    );
+    assert_eq!(policy_on_the_server(&p), true);
+    assert!(has_worktree_skills(&p));
+
+    // What `speclink update` makes of the same Server.
+    let updated = remote_with_claude("wt-on-update", &door.base);
+    assert!(updated.run(&["update"]).status.success());
+    assert_eq!(claude_skills(&p), claude_skills(&updated));
+
+    let out = p.run(&WORKTREE_OFF);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert_eq!(policy_on_the_server(&p), false);
+    assert!(!has_worktree_skills(&p) && claude_skills(&p).contains_key("speclink-apply/SKILL.md"));
+}
+
+#[test]
+fn remote_set_worktree_false_is_refused_while_a_worktree_is_open() {
+    let door = door_with_policy("worktree: true\n");
+    let p = remote_with_claude("wt-open", &door.base);
+    assert!(p.run(&["update"]).status.success());
+    remote_worktree(&p, "speclink/add-auth");
+    let (skills, asked) = (claude_skills(&p), door.verb_calls().len());
+
+    let out = p.run(&WORKTREE_OFF);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(stdout_of(&out), "");
+    // The path as git lists it: the only spelling that holds on every platform.
+    let path = speclink_core::testkit::listed_worktrees(&p.dir).remove(0);
+    let listed = format!("\n  - add-auth (speclink/add-auth) at {}\n", path.display());
+    let err = stderr_of(&out);
+    assert!(err.contains(&listed), "{err}");
+    assert!(err.contains("speclink-worktree-merge"), "{err}");
+    assert_eq!(door.verb_calls()[asked..], ["GET /config", "GET /changes"], "nothing was written");
+    assert_eq!(claude_skills(&p), skills);
+    assert_eq!(policy_on_the_server(&p), true);
+
+    // A dry run checks nothing, writes nothing and syncs nothing.
+    let asked = door.verb_calls().len();
+    let out = p.run(&["workflow-config", "set", "worktree", "false", "--dry-run"]);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert_eq!(door.verb_calls()[asked..], ["GET /config"]);
+    assert_eq!(claude_skills(&p), skills);
+}
+
+#[test]
+fn remote_set_worktree_false_does_not_wait_for_an_archived_change() {
+    let door = door_with_policy("worktree: true\n");
+    door.put("archive/changes/2026-11-10-old/.meta.yaml", "schema: spec-driven\ncreated: 2026-11-01\n", DOOR_AT);
+    let p = remote_with_claude("wt-archived", &door.base);
+    assert!(p.run(&["update"]).status.success());
+    assert!(has_worktree_skills(&p));
+    remote_worktree(&p, "speclink/old");
+
+    let out = p.run(&WORKTREE_OFF);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert_eq!(policy_on_the_server(&p), false);
+    assert!(!has_worktree_skills(&p));
+    for skill in ["speclink-apply-with-worktree", "speclink-worktree-merge"] {
+        assert!(!p.dir.join(".claude").join("skills").join(skill).exists(), "{skill}: the folder is gone too");
+    }
+}
+
+#[test]
+fn remote_set_worktree_false_does_not_wait_for_a_worktree_whose_folder_is_gone() {
+    let door = door_with_policy("worktree: true\n");
+    let p = remote_with_claude("wt-gone", &door.base);
+    remote_worktree(&p, "speclink/add-auth");
+    // Git still lists a locked one, and does not call it prunable.
+    git(&p.dir, &["worktree", "lock", "wt"]);
+    std::fs::remove_dir_all(p.dir.join("wt")).unwrap();
+    assert_eq!(speclink_core::testkit::listed_worktrees(&p.dir).len(), 1);
+
+    let out = p.run(&WORKTREE_OFF);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert_eq!(policy_on_the_server(&p), false);
+}
+
+#[test]
+fn remote_worktree_writes_that_change_nothing_and_other_keys_leave_the_skills_alone() {
+    let door = door_with_policy("");
+    let p = remote_with_claude("wt-other-key", &door.base);
+    remote_worktree(&p, "speclink/add-auth");
+    // Off already: no worktree can lose its merge skill.
+    for args in [WORKTREE_OFF, ["workflow-config", "set", "tdd", "true"]] {
+        let asked = door.verb_calls().len();
+        let out = p.run(&args);
+        assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+        assert_eq!(stdout_of(&out).lines().count(), 1, "{}", stdout_of(&out));
+        assert_eq!(door.verb_calls()[asked..], ["GET /config", "PUT /config"], "{args:?}");
+        assert_eq!(claude_skills(&p), BTreeMap::new());
+    }
+}
+
+/// The routes of a server that takes the write and answers `/skills` with
+/// `skills`; its handshake declares skills when there are any.
+fn policy_server(put: (u16, &str), skills: Option<(u16, String)>) -> MockServer {
+    let mut routes = vec![
+        ("GET", "/config", 200, config_response_of("schema: spec-driven\n")),
+        ("PUT", "/config", put.0, put.1.to_string()),
+    ];
+    if let Some((status, body)) = skills {
+        let declared = r#""capabilities":{"skills":{"version":"v1.58.0"},"#;
+        routes.push(("GET", "/binding", 200, BINDING_BODY.replace(r#""capabilities":{"#, declared)));
+        routes.push(("POST", "/skills", status, body));
+    }
+    mock_server(routes)
+}
+
+const WRITTEN: (u16, &str) = (200, r#"{"revision":8}"#);
+
+#[test]
+fn remote_set_worktree_uses_the_local_templates_when_the_server_gives_no_skills() {
+    let mock = policy_server(WRITTEN, None);
+    let p = remote_with_claude("wt-old-server", &mock.base);
+    let out = p.run(&WORKTREE_ON);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert!(mock.find("PUT", "/config").body.contains("worktree: true"));
+    assert!(mock.none("POST", "/skills"));
+    let err = stderr_of(&out);
+    assert_eq!(err.lines().count(), 1, "one line: {err}");
+    for part in ["this CLI's templates", "do not follow the server's worktree policy", "does not provide skills"] {
+        assert!(err.contains(part), "{part:?}: {err}");
+    }
+
+    let updated = remote_with_claude("wt-old-server-update", &mock.base);
+    assert!(updated.run(&["update"]).status.success());
+    assert!(!claude_skills(&p).is_empty());
+    assert!(!has_worktree_skills(&p), "the local templates do not follow the Server's policy");
+    assert_eq!(claude_skills(&p), claude_skills(&updated));
+}
+
+#[test]
+fn remote_set_worktree_says_that_the_policy_stands_when_the_sync_fails() {
+    let mock = policy_server(WRITTEN, Some((500, "{}".to_string())));
+    let p = remote_with_claude("wt-sync-fails", &mock.base);
+    let skill = p.dir.join(".claude").join("skills").join("speclink-apply").join("SKILL.md");
+    std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    std::fs::write(&skill, "as it was").unwrap();
+    let before = claude_skills(&p);
+
+    let out = p.run(&WORKTREE_ON);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(mock.find("PUT", "/config").body.contains("worktree: true"), "the Server has the new value");
+    assert_eq!(stdout_of(&out).lines().count(), 1, "the write is reported: {}", stdout_of(&out));
+    let err = stderr_of(&out);
+    for part in ["config.yaml written", "could not get the skills from the server", "re-run `speclink update`"] {
+        assert!(err.contains(part), "{part:?}: {err}");
+    }
+    assert_eq!(claude_skills(&p), before);
+}
+
+#[test]
+fn remote_set_worktree_syncs_nothing_when_the_write_was_refused() {
+    const CONFLICT: &str = r#"{"status":409,"reason":"revision_conflict","message":"stale write"}"#;
+    const DENIED: &str = r#"{"status":403,"reason":"permission_denied","message":"only an admin changes it"}"#;
+    for (put, says) in [((409, CONFLICT), "re-run this command"), ((403, DENIED), "only an admin changes it")] {
+        let mock = policy_server(put, Some((200, "{}".to_string())));
+        let p = remote_with_claude(&format!("wt-refused-{}", put.0), &mock.base);
+        let out = p.run(&WORKTREE_ON);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(stdout_of(&out), "");
+        assert!(stderr_of(&out).contains(says), "{}", stderr_of(&out));
+        assert!(mock.none("POST", "/skills"));
+        assert_eq!(claude_skills(&p), BTreeMap::new());
+    }
+}
+
+#[test]
+fn remote_set_worktree_says_which_tool_the_server_gave_no_skills_and_which_version_it_replaced() {
+    let skill = |version: &str| format!("---\nname: speclink-apply\nmetadata:\n  version: \"{version}\"\n---\n");
+    let answer = serde_json::json!({ "version": "v1.58.0", "targets": [
+        { "tool": "claude", "skills": [{ "name": "apply", "digest": "sha256:00", "content": skill("v1.58.0") }] },
+        { "tool": "codex", "skills": [] },
+    ]});
+    let mock = policy_server(WRITTEN, Some((200, answer.to_string())));
+    let p = remote_with_claude("wt-partial", &mock.base);
+    let config = std::fs::read_to_string(p.dir.join(".speclink.yaml")).unwrap();
+    std::fs::write(p.dir.join(".speclink.yaml"), config.replace("  - claude\n", "  - claude\n  - codex\n")).unwrap();
+    let file = p.dir.join(".claude").join("skills").join("speclink-apply").join("SKILL.md");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, skill("v1.60.0")).unwrap();
+
+    let out = p.run(&WORKTREE_ON);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert!(stdout_of(&out).ends_with("✓ skills synced (claude)\n"), "{}", stdout_of(&out));
+    let err = stderr_of(&out);
+    assert!(err.contains("the server's version v1.58.0 (this checkout had v1.60.0)"), "{err}");
+    assert!(err.contains("the server gives no skills for: codex"), "{err}");
+
+    // No tool at all is not "no tools configured".
+    let nothing = serde_json::json!({ "version": "v1.58.0", "targets": [{ "tool": "claude", "skills": [] }] });
+    let mock = policy_server(WRITTEN, Some((200, nothing.to_string())));
+    let p = remote_with_claude("wt-nothing", &mock.base);
+    let out = p.run(&WORKTREE_ON);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert!(stdout_of(&out).ends_with("✓ skills synced (the server gave none)\n"), "{}", stdout_of(&out));
+}
+
+#[test]
+fn remote_set_worktree_without_a_tool_asks_for_no_skills() {
+    let door = door_with_policy("");
+    let p = RemoteProject::new("wt-no-tool", &door.base);
+    std::fs::write(p.dir.join(".speclink.yaml"), format!("tools: []\nremote:\n  url: {}\n  repo: backend\n", door.base))
+        .unwrap();
+    let out = p.run(&WORKTREE_ON);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    assert_eq!(stderr_of(&out), "");
+    assert!(stdout_of(&out).ends_with("✓ skills synced (no tools configured)\n"), "{}", stdout_of(&out));
+    assert_eq!(door.verb_calls(), ["GET /config", "PUT /config"]);
 }

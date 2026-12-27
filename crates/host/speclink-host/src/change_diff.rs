@@ -138,6 +138,16 @@ fn write_current_baseline(
     Ok(baseline)
 }
 
+/// The checkout `review prepare --base --from` carries snapshots over from.
+#[derive(Debug, Clone, Copy)]
+pub struct CarrySource<'a> {
+    /// The path as the user gave it, for a message about it.
+    pub given: &'a Path,
+    /// The folder a relative `given` starts from. An empty path leaves `given`
+    /// as it is: it then starts from the process's current directory.
+    pub relative_to: &'a Path,
+}
+
 /// Reset the Apply baseline to a trusted commit, optionally carrying both
 /// stations' snapshots over from another checkout (`review prepare --base
 /// [--from]`). `open_tickets` names the stations (`review`, `verify`) whose
@@ -153,14 +163,8 @@ pub fn prepare_at(
     change: &str,
     base_rev: &str,
     open_tickets: &[&str],
-    from: Option<&Path>,
+    from: Option<CarrySource>,
 ) -> Result<Baseline> {
-    // git must never read the rev as an option.
-    if base_rev.starts_with('-') {
-        anyhow::bail!(
-            "--base '{base_rev}' starts with '-' — pass a commit SHA, branch, or tag"
-        );
-    }
     // The same guard as prepare: a project nested inside an ancestor repo has
     // no fixed point of its own, and its snapshots would not sit where --from
     // looks for them.
@@ -187,11 +191,12 @@ pub fn prepare_at(
         }
     }
     if let Some(from) = from {
+        let source = from.relative_to.join(from.given);
         // A folder that is not a checkout holds no snapshots: carrying from it
         // would "succeed" with nothing carried.
-        let problem = if !from.is_dir() {
+        let problem = if !source.is_dir() {
             Some("does not exist")
-        } else if !from.join(".git").exists() {
+        } else if !source.join(".git").exists() {
             Some("is not a git checkout")
         } else {
             None
@@ -199,17 +204,17 @@ pub fn prepare_at(
         if let Some(problem) = problem {
             anyhow::bail!(
                 "--from '{}' {problem} — pass the worktree folder the change was applied in",
-                from.display()
+                from.given.display()
             );
         }
-        carry_snapshots(ws, change, from)?;
+        carry_snapshots(ws, change, &source)?;
     }
     write_current_baseline(ws, change, Some(base), Confidence::Initial)
 }
 
 /// `git merge-base --is-ancestor`: exit 0 = ancestor, 1 = not; anything else
 /// is git failing, not an answer.
-fn is_ancestor_of_head(ws: &Workspace, sha: &str) -> Result<bool> {
+pub(crate) fn is_ancestor_of_head(ws: &Workspace, sha: &str) -> Result<bool> {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(&ws.root)
@@ -224,6 +229,17 @@ fn is_ancestor_of_head(ws: &Workspace, sha: &str) -> Result<bool> {
             String::from_utf8_lossy(&out.stderr).trim()
         ),
     }
+}
+
+/// Whether the history of HEAD lacks the commit `sha`: it is on another branch,
+/// or this repo has never seen it. `false` when git cannot say — no git, no
+/// repo, no commit yet, or a `sha` that is no commit id.
+pub fn head_lacks_commit(ws: &Workspace, sha: &str) -> bool {
+    if speclink_core::model::checked_commit(sha).is_err() || resolve_rev(ws, "HEAD", "HEAD").is_err() {
+        return false;
+    }
+    // HEAD resolves, so git failing here means the sha names nothing.
+    !is_ancestor_of_head(ws, sha).unwrap_or(false)
 }
 
 /// Copy both stations' frozen snapshots of `change` from the checkout at
@@ -400,6 +416,19 @@ pub fn non_review_dirs(ws: &Workspace) -> [&str; 2] {
     [ws.spec_dir_name.as_str(), ".speclink"]
 }
 
+/// The files the rounds of a ticket covered, normalized the way the engine does
+/// it, split by whether they are still in the work tree: what is there and what
+/// is gone. Every path that records or compares the commit of a stamp starts
+/// here: both stamp routes of the CLI, and the check of a carried stamp.
+pub fn split_scope<'a>(root: &Path, paths: impl IntoIterator<Item = &'a str>) -> (Vec<String>, Vec<String>) {
+    speclink_core::station::scope_union(paths)
+        .into_iter()
+        .partition(|p| {
+            speclink_core::station::ensure_repo_relative(p).is_ok()
+                && root.join(p).symlink_metadata().is_ok()
+        })
+}
+
 /// `\`→`/` normalized, sorted, deduped touched paths with the non-review
 /// folders excluded — never review targets.
 fn normalize_targets(ws: &Workspace, touched_paths: &[String]) -> Vec<String> {
@@ -424,11 +453,21 @@ fn resolve_worktree_candidate(ws: &Workspace, base_commit: &str) -> Result<Candi
 }
 
 fn verify_base(ws: &Workspace, base_commit: &str) -> Result<String> {
+    resolve_rev(ws, "base commit", base_commit)
+}
+
+/// The full SHA of the commit `rev` names; `label` says in the error which
+/// input it came from.
+pub(crate) fn resolve_rev(ws: &Workspace, label: &str, rev: &str) -> Result<String> {
+    // git must never read the rev as an option.
+    if rev.starts_with('-') {
+        anyhow::bail!("{label} '{rev}' starts with '-' — pass a commit SHA, branch, or tag");
+    }
     Ok(String::from_utf8_lossy(&git_bytes(
         &ws.root,
-        &["rev-parse", "--verify", &format!("{base_commit}^{{commit}}")],
+        &["rev-parse", "--verify", &format!("{rev}^{{commit}}")],
     )
-    .map_err(|e| anyhow::anyhow!("cannot resolve base commit '{base_commit}': {e}"))?)
+    .map_err(|e| anyhow::anyhow!("cannot resolve {label} '{rev}': {e}"))?)
     .trim()
     .to_string())
 }
@@ -1505,7 +1544,7 @@ pub fn clear_snapshots(ws: &Workspace, change: &str, ns: StationNs) -> std::io::
 /// This is the contract, not a census of call sites — anything needing a
 /// different one (a tolerated non-zero exit, or core's HEAD and dirty-listing
 /// helpers) necessarily invokes git for itself.
-fn git_bytes(root: &std::path::Path, args: &[&str]) -> Result<Vec<u8>> {
+pub(crate) fn git_bytes(root: &std::path::Path, args: &[&str]) -> Result<Vec<u8>> {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(root)
@@ -3200,6 +3239,11 @@ mod tests {
         assert!(!scope_dir(&nested, "demo").exists(), "zero writes");
     }
 
+    /// A source given by its whole path: nothing is relative.
+    fn whole(path: &Path) -> CarrySource<'_> {
+        CarrySource { given: path, relative_to: Path::new("") }
+    }
+
     #[test]
     fn carry_snapshots_copies_both_stations_skips_existing_and_never_the_baseline() {
         let src = TempRepo::new("carry-src");
@@ -3251,7 +3295,7 @@ mod tests {
             .expect("git clone");
         assert!(cloned.success());
         let dst_ws = dst.ws();
-        prepare_at(&dst_ws, "demo", &base, &[], Some(&src.root)).expect("baseline + carry");
+        prepare_at(&dst_ws, "demo", &base, &[], Some(whole(&src.root))).expect("baseline + carry");
         let mut req = scope_req(&["src/lib.rs"]);
         req.ticket = Some(TicketBinding {
             patch_hash_chain: vec![r1.patch_hash.clone()],
@@ -3271,12 +3315,12 @@ mod tests {
         // 第二個檔案的目標位置被目錄佔住：rename 失敗。
         let review = snapshots_dir(&dst_ws, "demo", StationNs::Review);
         std::fs::create_dir_all(review.join("bbb.json")).unwrap();
-        let err = prepare_at(&dst_ws, "demo", "HEAD", &[], Some(&src.root));
+        let err = prepare_at(&dst_ws, "demo", "HEAD", &[], Some(whole(&src.root)));
         assert!(err.is_err(), "the blocked copy fails the call");
         assert!(review.join("aaa.json").is_file(), "the first copy stays");
         assert!(!baseline_path(&dst_ws, "demo").exists(), "baseline is written last");
         std::fs::remove_dir(review.join("bbb.json")).unwrap();
-        prepare_at(&dst_ws, "demo", "HEAD", &[], Some(&src.root)).expect("rerun completes");
+        prepare_at(&dst_ws, "demo", "HEAD", &[], Some(whole(&src.root))).expect("rerun completes");
         assert_eq!(std::fs::read_to_string(review.join("bbb.json")).unwrap(), "second");
         assert!(baseline_path(&dst_ws, "demo").exists());
     }
@@ -3286,11 +3330,10 @@ mod tests {
         let repo = TempRepo::new("at-missing-src");
         let ws = repo.ws();
         let gone = repo.root.join("no-such-worktree");
-        let err = prepare_at(&ws, "demo", "HEAD", &[], Some(&gone)).expect_err("missing --from");
+        let err = prepare_at(&ws, "demo", "HEAD", &[], Some(whole(&gone))).expect_err("missing --from");
         assert!(format!("{err:#}").contains("no-such-worktree"), "{err:#}");
         assert!(!scope_dir(&ws, "demo").exists(), "zero writes");
     }
-
     // --- gitlink (mode 160000 submodule) discovery, needsInput, and validation ---
 
     fn git_in(dir: &Path, args: &[&str]) -> String {
@@ -3768,5 +3811,20 @@ mod tests {
         assert_eq!(f_ren.before_hash, expected);
         assert_eq!(f_ren.after_hash, expected);
         assert!(f_ren.hunks.is_empty());
+    }
+    #[test]
+    fn a_relative_source_starts_from_the_folder_the_caller_names() {
+        let src = TempRepo::new("at-relative-src");
+        let dst = TempRepo::new("at-relative-dst");
+        put_snapshot(&src.ws(), StationNs::Review, "aaa.json", "review-a");
+        let given = Path::new("..").join(src.root.file_name().unwrap());
+        let from = |relative_to| Some(CarrySource { given: &given, relative_to });
+        let ws = dst.ws();
+        let elsewhere = dst.root.join("src");
+        let err = prepare_at(&ws, "demo", "HEAD", &[], from(&elsewhere)).expect_err("not there");
+        // The message has the path as it was given.
+        assert!(err.to_string().starts_with(&format!("--from '{}' does not exist", given.display())), "{err}");
+        prepare_at(&ws, "demo", "HEAD", &[], from(&dst.root)).expect("beside the checkout");
+        assert!(snapshots_dir(&ws, "demo", StationNs::Review).join("aaa.json").is_file());
     }
 }

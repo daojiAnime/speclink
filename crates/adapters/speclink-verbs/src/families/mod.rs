@@ -26,6 +26,7 @@ pub mod query;
 pub mod station;
 pub mod trace;
 pub mod workflow_config;
+pub mod worktree;
 
 // Every top-level spec verb; the CLI flattens this into its own command list
 // and sets the `--help` order there. No doc comments on clap-derived types:
@@ -80,6 +81,8 @@ pub enum SpecVerb {
     /// Workflow config commands (<spec dir>/config.yaml)
     #[command(name = "workflow-config")]
     WorkflowConfig(workflow_config::WorkflowConfigArgs),
+    /// Inspect local git worktree, submodule, and merge readiness
+    Worktree(worktree::WorktreeArgs),
 }
 
 impl SpecVerb {
@@ -109,6 +112,7 @@ impl SpecVerb {
             SpecVerb::Review(a) => a.name(),
             SpecVerb::Verify(a) => a.name(),
             SpecVerb::WorkflowConfig(a) => a.name(),
+            SpecVerb::Worktree(a) => a.name(),
         }
     }
 
@@ -131,7 +135,8 @@ impl SpecVerb {
             | SpecVerb::Status(_)
             | SpecVerb::Instructions(_)
             | SpecVerb::Task(_)
-            | SpecVerb::InProgress(_) => StdinPolicy::Never,
+            | SpecVerb::InProgress(_)
+            | SpecVerb::Worktree(_) => StdinPolicy::Never,
             SpecVerb::Language(a) => a.stdin_policy(),
             SpecVerb::New(a) => a.stdin_policy(),
             SpecVerb::Discuss(a) => a.stdin_policy(),
@@ -173,6 +178,7 @@ impl ToCommand for SpecVerb {
             SpecVerb::Review(a) => a.to_command(inputs),
             SpecVerb::Verify(a) => a.to_command(inputs),
             SpecVerb::WorkflowConfig(a) => a.to_command(inputs),
+            SpecVerb::Worktree(a) => a.to_command(inputs),
         }
     }
 }
@@ -231,8 +237,11 @@ mod tests {
         let rows: &[(&[&str], LocalOnlyReason)] = &[
             (&["drift", "demo"], NeedsCheckout),
             (&["review", "prepare", "demo"], NeedsCheckout),
+            (&["review", "carry", "demo", "--base", "M", "--stamped", "S"], NeedsCheckout),
             (&["review", "scope", "demo"], NeedsCheckout),
             (&["verify", "scope", "demo"], NeedsCheckout),
+            (&["worktree", "status"], NeedsCheckout),
+            (&["worktree", "preflight", "demo"], NeedsCheckout),
             (&["instructions", "--skill", "tdd"], CliSkillText),
         ];
         for (argv, want) in rows {

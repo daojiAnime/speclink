@@ -29,7 +29,7 @@ describe("UpdateRailButton", () => {
     render(<UpdateRailButton state={{ phase: "available", version: "0.5.1" }} onClick={vi.fn()} />);
     expect(icon().classList.contains("lucide-download")).toBe(true);
     expect(dot()?.className).toContain("bg-status-warning");
-    expect(button().getAttribute("aria-label")).toBe("有新版本 0.5.1 — 到設定 › 更新");
+    expect(button().getAttribute("aria-label")).toBe("有新版本 0.5.1 — 到设置 › 更新");
   });
 
   it("下載中：轉圈、無點", () => {
@@ -37,14 +37,14 @@ describe("UpdateRailButton", () => {
     expect(icon().classList.contains("lucide-loader-circle")).toBe(true);
     expect(icon().classList.contains("animate-spin")).toBe(true);
     expect(dot()).toBeNull();
-    expect(button().getAttribute("aria-label")).toBe("正在下載 0.5.1");
+    expect(button().getAttribute("aria-label")).toBe("正在下载 0.5.1");
   });
 
   it("待重啟：重啟箭頭＋琥珀點", () => {
     render(<UpdateRailButton state={{ phase: "restartPending", version: "0.5.1" }} onClick={vi.fn()} />);
     expect(icon().classList.contains("lucide-rotate-cw")).toBe(true);
     expect(dot()?.className).toContain("bg-status-warning");
-    expect(button().getAttribute("aria-label")).toBe("0.5.1 已就緒，到設定安裝並重新啟動");
+    expect(button().getAttribute("aria-label")).toBe("0.5.1 已就绪，到设置安装并重启");
   });
 
   it("失敗：紅色警示、無點（spec「錯誤態以紅呈現」）", () => {
@@ -52,12 +52,12 @@ describe("UpdateRailButton", () => {
     expect(icon().classList.contains("lucide-triangle-alert")).toBe(true);
     expect(icon().getAttribute("class")).toContain("text-destructive");
     expect(dot()).toBeNull();
-    expect(button().getAttribute("aria-label")).toBe("更新失敗 — 到設定 › 更新查看");
+    expect(button().getAttribute("aria-label")).toBe("更新失败 — 到设置 › 更新查看");
   });
 
   it.each<[string, UpdaterState]>([
     ["閒置", { phase: "idle" }],
-    ["檢查中", { phase: "checking", manual: true }],
+    ["检查中", { phase: "checking", manual: true }],
     ["已是最新", { phase: "upToDate" }],
     ["檢查失敗", { phase: "checkFailed" }],
   ])("%s：不渲染", (_label, state) => {

@@ -584,6 +584,227 @@ fn an_archive_through_the_door_moves_the_change_and_reports_it() {
     assert!(content(&door, "s1", "specs/user-auth/spec.md").is_some(), "the delta landed in the specs");
 }
 
+// --- 封存端點接受封存旗標（remote-archive-flags） ---
+
+const AUTH_CANON: &str = "# auth Specification\n\n## Purpose\n\nAuth.\n\n## Requirements\n\n### Requirement: R1\n\nIt SHALL work.\n\n#### Scenario: ok\n\n- **WHEN** used\n- **THEN** works\n";
+const AUTH_CHANGED: &str = "## MODIFIED Requirements\n\n### Requirement: R1\n\nIt SHALL work better.\n\n#### Scenario: ok\n\n- **WHEN** used\n- **THEN** works\n";
+/// Changes a requirement the canonical spec does not have: the merge check refuses.
+const AUTH_STALE: &str = "## MODIFIED Requirements\n\n### Requirement: R9\n\nIt SHALL work.\n\n#### Scenario: ok\n\n- **WHEN** used\n- **THEN** works\n";
+
+/// A marker after the task number: the structural check refuses the change.
+const MISPLACED_MARKER: &str = "- [x] 1.1 [M] try it\n";
+
+/// A scope with the canonical spec auth and change demo, with these tasks
+/// and this delta for auth.
+fn with_auth_change(door: &Door, tasks: &str, delta: &str) {
+    seed(
+        door,
+        "s1",
+        &[
+            ("changes/demo/.meta.yaml", "schema: spec-driven\ncreated: 2026-07-01\n"),
+            ("changes/demo/tasks.md", tasks),
+            ("changes/demo/specs/auth/spec.md", delta),
+            ("specs/auth/spec.md", AUTH_CANON),
+        ],
+    );
+}
+
+fn archive_with(door: &Door, query: &str) -> HttpResponse {
+    let mut req = request(Method::Post, &alpha("changes/demo/archive"));
+    req.query = Some(query.to_string());
+    answer(door, &req, Some(&alice()))
+}
+
+/// demo is where it was, and the store took no commit.
+fn assert_not_archived(door: &Door, tasks: &str) {
+    assert!(content(door, "s1", "changes/demo/.meta.yaml").is_some(), "demo is still active");
+    assert_eq!(content(door, "s1", "changes/demo/tasks.md").as_deref(), Some(tasks), "the task list is unchanged");
+    assert_eq!(content(door, "s1", "specs/auth/spec.md").as_deref(), Some(AUTH_CANON), "the spec is unchanged");
+    assert!(door.store.calls().commits.is_empty(), "no commit");
+}
+
+/// The text of an archived document of demo, by the dated name the archive answered.
+fn archived_content(door: &Door, archived: &HttpResponse, rel: &str) -> String {
+    assert_eq!(archived.status, 200, "{:?}", String::from_utf8_lossy(&archived.body));
+    assert_eq!(content(door, "s1", "changes/demo/.meta.yaml"), None, "demo left the active changes");
+    let dated = json(archived)["datedName"].as_str().expect("the dated name").to_string();
+    let key = format!("archive/changes/{dated}/{rel}");
+    content(door, "s1", &key).unwrap_or_else(|| panic!("no document at {key}"))
+}
+
+#[test]
+fn an_archive_with_the_three_flags_does_all_three() {
+    // 「三個參數都交給引擎」：這個變更三道檢查都過不了，少一個旗標就封存不了。
+    let open_and_misplaced = MISPLACED_MARKER.replace("[x]", "[ ]");
+    for two in ["noValidate=true&markTasksComplete=true", "skipSpecs=true&markTasksComplete=true", "skipSpecs=true&noValidate=true"] {
+        let door = door(one_repo());
+        with_auth_change(&door, &open_and_misplaced, AUTH_STALE);
+        assert_ne!(archive_with(&door, two).status, 200, "{two}");
+        assert_not_archived(&door, &open_and_misplaced);
+    }
+    let door = door(one_repo());
+    with_auth_change(&door, &open_and_misplaced, AUTH_STALE);
+
+    let response = archive_with(&door, "skipSpecs=true&noValidate=true&markTasksComplete=true");
+
+    assert_eq!(archived_content(&door, &response, "tasks.md"), MISPLACED_MARKER, "every task is checked");
+    assert_eq!(json(&response)["specs"], json!([]), "no spec was applied");
+    assert_eq!(content(&door, "s1", "specs/auth/spec.md").as_deref(), Some(AUTH_CANON), "the spec is unchanged");
+    assert_eq!(door.store.calls().commits.len(), 1, "the check marks and the move are one commit");
+}
+
+#[test]
+fn each_archive_flag_lifts_its_own_check_and_no_other() {
+    const DONE: &str = "- [x] 1.1 done\n";
+    // (the tasks, the delta, the one flag that lets this change through)
+    let cases = [
+        (DONE, AUTH_STALE, "skipSpecs"),
+        (MISPLACED_MARKER, AUTH_CHANGED, "noValidate"),
+        (OPEN_TASKS, AUTH_CHANGED, "markTasksComplete"),
+    ];
+    for (tasks, delta, lifts) in cases {
+        for flag in ["skipSpecs", "noValidate", "markTasksComplete"] {
+            let door = door(one_repo());
+            with_auth_change(&door, tasks, delta);
+
+            let response = archive_with(&door, &format!("{flag}=true"));
+
+            if flag != lifts {
+                assert_ne!(response.status, 200, "{flag} does not lift the check of {lifts}");
+                assert_not_archived(&door, tasks);
+                continue;
+            }
+            assert!(!archived_content(&door, &response, "tasks.md").contains("[ ]"), "{flag}");
+            let applied = content(&door, "s1", "specs/auth/spec.md").unwrap() != AUTH_CANON;
+            assert_eq!(applied, flag != "skipSpecs", "only skipSpecs leaves the spec alone: {flag}");
+        }
+    }
+}
+
+#[test]
+fn an_absent_or_false_archive_flag_is_the_archive_as_it_was() {
+    // 「缺席讀作 false」
+    for query in ["", "markTasksComplete=false", "skipSpecs=false&noValidate=false&markTasksComplete=false"] {
+        let door = door(one_repo());
+        with_auth_change(&door, OPEN_TASKS, AUTH_CHANGED);
+
+        let (status, reason, message) = error(&archive_with(&door, query));
+
+        assert_eq!((status, reason.as_str()), (409, "refused"), "{query}");
+        assert!(message.starts_with("change 'demo' has 0/1 tasks complete — archive refuses"), "{message}");
+        assert_not_archived(&door, OPEN_TASKS);
+    }
+}
+
+#[test]
+fn an_archive_flag_that_is_not_a_boolean_is_400_and_archives_nothing() {
+    // 「值不是布林」
+    for flag in ["skipSpecs", "noValidate", "markTasksComplete"] {
+        for value in ["maybe", "1", "TRUE", ""] {
+            let door = door(one_repo());
+            with_auth_change(&door, "- [x] 1.1 done\n", AUTH_CHANGED);
+            let (status, reason, _) = error(&archive_with(&door, &format!("{flag}={value}")));
+            assert_eq!((status, reason.as_str()), (400, "invalid_argument"), "{flag}={value}");
+            assert_not_archived(&door, "- [x] 1.1 done\n");
+        }
+    }
+}
+
+#[test]
+fn the_before_hook_sees_the_archive_flags_the_request_has() {
+    // 「掛鉤收到旗標」；每個旗標各自對到自己的鍵。
+    let all = ["skipSpecs", "noValidate", "markTasksComplete", "carryReview", "carryVerify"];
+    for on in all {
+        let seen = Arc::new(Seen::default());
+        let door = door_with(one_repo(), recording(&seen, deny("archive", "封存要套用規格")));
+        with_auth_change(&door, OPEN_TASKS, AUTH_CHANGED);
+
+        let (status, reason, message) = error(&archive_with(&door, &format!("{on}=true")));
+
+        assert_eq!((status, reason.as_str(), message.as_str()), (409, "refused", "封存要套用規格"));
+        assert_not_archived(&door, OPEN_TASKS);
+        let asked = seen.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1, "asked once: {asked:?}");
+        assert_eq!(asked[0].0, "archive");
+        for flag in all {
+            assert_eq!(asked[0].1[flag], flag == on, "{flag} of {}", asked[0].1);
+        }
+    }
+}
+
+#[test]
+fn a_refused_archive_that_marks_the_tasks_leaves_them_open() {
+    // 「封存被拒絕時任務不會被勾選」
+    let door = door(one_repo());
+    with_auth_change(&door, OPEN_TASKS, AUTH_STALE);
+
+    let (status, reason, message) = error(&archive_with(&door, "markTasksComplete=true"));
+
+    assert_eq!((status, reason.as_str()), (409, "refused"), "{message}");
+    assert_not_archived(&door, OPEN_TASKS);
+}
+
+#[test]
+fn a_change_whose_documents_cannot_be_archived_is_refused_with_the_reason() {
+    // 「文件不合格的拒絕也是 409」：訊息是引擎的原文，用戶端才印得出原因。
+    let empty_delta = "## MODIFIED Requirements\n";
+    let cases = [
+        (MISPLACED_MARKER, AUTH_CHANGED, "", "Validation failed:\n"),
+        ("- [x] 1.1 done\n", empty_delta, "", "Validation failed:\n"),
+        ("- [x] 1.1 done\n", empty_delta, "noValidate=true", "Failed to parse delta spec: "),
+    ];
+    for (tasks, delta, query, starts) in cases {
+        let door = door(one_repo());
+        with_auth_change(&door, tasks, delta);
+
+        let (status, reason, message) = error(&archive_with(&door, query));
+
+        assert_eq!((status, reason.as_str()), (409, "refused"), "{message}");
+        assert!(message.starts_with(starts), "{message}");
+        assert_not_archived(&door, tasks);
+    }
+
+    // A change of the same name that was archived today already. Tomorrow's
+    // name is taken too, for a midnight between here and the archive.
+    let door = door(one_repo());
+    for days in [0, 1] {
+        let date = (chrono::Local::now() + chrono::Duration::days(days)).format("%Y-%m-%d");
+        seed(&door, "s1", &[(&format!("archive/changes/{date}-demo/.meta.yaml"), META)]);
+    }
+    with_auth_change(&door, "- [x] 1.1 done\n", AUTH_CHANGED);
+    let (status, reason, message) = error(&archive_with(&door, ""));
+    assert_eq!((status, reason.as_str()), (409, "refused"), "{message}");
+    assert!(message.starts_with("Archived change '") && message.ends_with("-demo' already exists"), "{message}");
+    assert_not_archived(&door, "- [x] 1.1 done\n");
+}
+
+#[test]
+fn the_archive_flags_give_a_caller_no_way_around_the_other_answers() {
+    const ALL: &str = "skipSpecs=true&noValidate=true&markTasksComplete=true";
+    let reader = door(switches(false, false));
+    with_auth_change(&reader, OPEN_TASKS, AUTH_CHANGED);
+    let (status, reason, _) = error(&archive_with(&reader, ALL));
+    assert_eq!((status, reason.as_str()), (403, "permission_denied"));
+    assert_not_archived(&reader, OPEN_TASKS);
+
+    // An open ticket has flags of its own: these three do not carry it along.
+    let ticketed = door(one_repo());
+    with_auth_change(&ticketed, OPEN_TASKS, AUTH_CHANGED);
+    seed(&ticketed, "s1", &[("changes/demo/review.md", "# Review: demo\n")]);
+    let (status, reason, message) = error(&archive_with(&ticketed, ALL));
+    assert_eq!((status, reason.as_str()), (409, "refused"));
+    assert!(message.contains("--carry-review"), "{message}");
+    assert_not_archived(&ticketed, OPEN_TASKS);
+
+    let empty = door(one_repo());
+    let (status, reason, _) = error(&archive_with(&empty, ALL));
+    assert_eq!((status, reason.as_str()), (404, "not_found"));
+
+    let mut req = request(Method::Post, &alpha("changes/demo/archive"));
+    req.query = Some(ALL.to_string());
+    assert_eq!(error(&answer(&empty, &req, None)).0, 401);
+}
+
 #[test]
 fn head_answers_like_get_without_a_body() {
     let door = door(one_repo());
@@ -757,6 +978,22 @@ fn without_policy_write_a_policy_key_change_is_403_and_a_context_change_lands() 
 }
 
 #[test]
+fn without_policy_write_a_conversation_change_is_403() {
+    // conversation is a policy key like the other five: the same refusal, the config unchanged.
+    let door = door(switches(true, false));
+    with_demo(&door);
+    let revision = json(&answer(&door, &get(&alpha("config")), Some(&alice())))["revision"].as_u64().unwrap();
+    let conversation = send(
+        Method::Put,
+        &alpha("config"),
+        json!({ "content": format!("{CONFIG}conversation: technical\n"), "expectedRevision": revision }),
+    );
+    let (status, reason, _) = error(&answer(&door, &conversation, Some(&alice())));
+    assert_eq!((status, reason.as_str()), (403, "permission_denied"));
+    assert_eq!(content(&door, "s1", "config.yaml").as_deref(), Some(CONFIG), "the config is unchanged");
+}
+
+#[test]
 fn the_handshake_declares_what_the_switches_allow() {
     let caps = |options| {
         let door = door(options);
@@ -767,7 +1004,7 @@ fn the_handshake_declares_what_the_switches_allow() {
     for field in ["policyWrite", "deleteChange", "moveTask"] {
         assert_eq!(reader[field], false, "{field}: {reader}");
     }
-    for field in ["contextSnapshots", "validate", "analyze"] {
+    for field in ["archiveFlags", "contextSnapshots", "stampCarry", "validate", "analyze"] {
         assert_eq!(reader[field], true, "{field}: {reader}");
     }
 
@@ -776,8 +1013,8 @@ fn the_handshake_declares_what_the_switches_allow() {
 
     let editor = caps(switches(true, true));
     assert_eq!(keys(&editor), [
-        "analyze", "authentication", "contextSnapshots", "deleteChange", "events", "fields", "moveTask", "policyWrite",
-        "skills", "validate"
+        "analyze", "archiveFlags", "authentication", "contextSnapshots", "deleteChange", "events", "fields", "moveTask",
+        "policyWrite", "skills", "stampCarry", "validate"
     ]);
     assert_eq!(editor["policyWrite"], true);
 }
@@ -992,6 +1229,7 @@ fn sample_request(method: Method, pattern: &str) -> HttpRequest {
         (Method::Put, "/changes/{name}/artifacts/{*artifact}") => json!({ "content": "## Why\n" }),
         (Method::Post, "/changes/{name}/review/rounds" | "/changes/{name}/verify/rounds") => json!({ "content": "x" }),
         (Method::Post, "/changes/{name}/review/stamp" | "/changes/{name}/verify/stamp") => json!({ "scope": [] }),
+        (Method::Post, "/changes/{name}/stamps/carry") => json!({ "headCommit": "0123456789ab", "stations": [] }),
         (Method::Post, "/changes/{name}/depends") => json!({ "on": ["base"] }),
         (Method::Post, "/changes/{name}/schema") => json!({ "schema": "spec-driven" }),
         (Method::Post, "/changes/{name}/rank") => json!({ "anchor": "base", "position": "before" }),
@@ -1002,6 +1240,7 @@ fn sample_request(method: Method, pattern: &str) -> HttpRequest {
         (Method::Put, "/changes/{name}/fields" | "/discussions/{slug}/fields") => json!({ "set": { "ticket": "PROJ-1" } }),
         (Method::Post, "/discussions/{slug}/rounds") => json!({ "mode": "round", "content": "x" }),
         (Method::Post, "/discussions/{slug}/conclude") => json!({ "content": "x" }),
+        (Method::Post, "/discussions/{slug}/set-cut") => json!({ "cut": "cut 1", "changes": ["demo"] }),
         (Method::Post, "/discussions/{slug}/promote") => json!({}),
         (Method::Put, "/config") => json!({ "content": "schema: spec-driven\ntdd: true\n", "expectedRevision": 0 }),
         (Method::Put, "/board-order") => json!({ "content": "{}" }),
@@ -1067,9 +1306,11 @@ fn coverage_routes_are_in_the_table_and_run_their_command() {
 /// hook by an Engine command's name and params, and do not run it (spec
 /// host-kit「入口的文件讀取先問執行前掛鉤」). The command's place on the
 /// wire is not one of them.
-const ASKED_AS_A_COMMAND: [&str; 5] = [
+const ASKED_AS_A_COMMAND: [&str; 7] = [
+    "/changes/{name}/stamps",
     "/config",
     "/specs/{capability}/document",
+    "/archived/{name}",
     "/archived/{dated_name}/artifacts/{*artifact}",
     "/archived",
     "/archived/{dated_name}/capabilities",
@@ -1449,6 +1690,116 @@ fn a_create_only_artifact_write_does_not_replace_a_document_that_just_appeared()
     assert_eq!(kept.content, "## Context\n\nfirst writer\n");
 }
 
+// --- 文件寫入請求帶新 capability 的確認（remote-archive-flags） ---
+
+const NEW_DELTA: &str = "## Purpose\n\n這個能力管理權杖的輪替與撤銷，涵蓋簽發、驗證與失效三段生命週期的可觀察行為與清理時機。\n\n## ADDED Requirements\n\n### Requirement: Fresh\n\nIt SHALL work.\n\n#### Scenario: ok\n\n- **WHEN** used\n- **THEN** works\n";
+
+/// A create-only write of `artifact` in demo with this body.
+fn put_new(door: &Door, artifact: &str, body: Value) -> HttpResponse {
+    let put = send(Method::Put, &alpha(&format!("changes/demo/artifacts/{artifact}")), body).header("if-match", "0");
+    answer(door, &put, Some(&alice()))
+}
+
+#[test]
+fn a_write_that_does_not_declare_a_new_capability_meets_the_naming_gate() {
+    const KEY: &str = "changes/demo/specs/authentication/spec.md";
+    // (the declaration, whether the write lands)
+    let cases = [(None, true), (Some(true), true), (Some(false), false)];
+    for (declared, lands) in cases {
+        let door = door(one_repo());
+        with_auth_change(&door, OPEN_TASKS, AUTH_CHANGED);
+        let mut body = json!({ "content": NEW_DELTA });
+        if let Some(declared) = declared {
+            body["newCapability"] = json!(declared);
+        }
+
+        let response = put_new(&door, "specs/authentication", body);
+
+        if lands {
+            assert_eq!(response.status, 200, "{declared:?}: {:?}", String::from_utf8_lossy(&response.body));
+            assert_eq!(keys(&json(&response)), ["artifact", "version"], "the response keeps its shape");
+            assert_eq!(content(&door, "s1", KEY).as_deref(), Some(NEW_DELTA));
+            continue;
+        }
+        let (status, reason, message) = error(&response);
+        assert_eq!((status, reason.as_str()), (409, "refused"));
+        assert!(message.starts_with("Capability 'authentication' is not in the canonical specs.\n"), "{message}");
+        assert!(message.contains("Similar existing names:\n  - auth (canonical): "), "{message}");
+        assert!(message.ends_with("re-run with --new."), "{message}");
+        assert_eq!(content(&door, "s1", KEY), None);
+        assert!(door.store.calls().commits.is_empty(), "no commit");
+    }
+}
+
+#[test]
+fn a_known_or_declared_name_passes_the_naming_gate() {
+    let door = door(one_repo());
+    seed(&door, "s1", &[("changes/demo/.meta.yaml", META), ("specs/auth/spec.md", AUTH_CANON)]);
+    // In the canonical specs.
+    let known = put_new(&door, "specs/auth", json!({ "content": AUTH_CHANGED, "newCapability": false }));
+    assert_eq!(known.status, 200, "{:?}", String::from_utf8_lossy(&known.body));
+    // Declared before by this change: a rewrite does not declare it again.
+    let first = put_new(&door, "specs/token", json!({ "content": NEW_DELTA, "newCapability": true }));
+    let version = json(&first)["version"].as_u64().expect("the version").to_string();
+    let rewrite = send(
+        Method::Put,
+        &alpha("changes/demo/artifacts/specs/token"),
+        json!({ "content": NEW_DELTA.replace("work", "work well"), "newCapability": false }),
+    )
+    .header("if-match", &version);
+    let response = answer(&door, &rewrite, Some(&alice()));
+    assert_eq!(response.status, 200, "{:?}", String::from_utf8_lossy(&response.body));
+}
+
+#[test]
+fn the_other_artifacts_do_not_read_the_new_capability_declaration() {
+    for (artifact, text) in [("proposal", "## Why\n\nBecause.\n"), ("design", "## Context\n\nHere.\n"), ("tasks", OPEN_TASKS)] {
+        for declared in [true, false] {
+            let seen = Arc::new(Seen::default());
+            let door = door_with(one_repo(), recording(&seen, allow));
+            seed(&door, "s1", &[("changes/demo/.meta.yaml", META)]);
+            let response = put_new(&door, artifact, json!({ "content": text, "newCapability": declared }));
+            assert_eq!(response.status, 200, "{artifact} {declared}: {:?}", String::from_utf8_lossy(&response.body));
+            // The host's hook reads what it read before, too.
+            assert_eq!(seen.asked.lock().unwrap()[0].1["newCapability"], true, "{artifact} {declared}");
+        }
+    }
+}
+
+#[test]
+fn a_new_capability_declaration_that_is_not_a_boolean_is_400_and_writes_nothing() {
+    for wrong in [json!("no"), json!(0), Value::Null] {
+        let door = door(one_repo());
+        seed(&door, "s1", &[("changes/demo/.meta.yaml", META)]);
+        let response = put_new(&door, "specs/brand-new", json!({ "content": NEW_DELTA, "newCapability": wrong }));
+        let (status, reason, message) = error(&response);
+        assert_eq!((status, reason.as_str()), (400, "invalid_argument"), "{message}");
+        assert_eq!(content(&door, "s1", "changes/demo/specs/brand-new/spec.md"), None);
+        assert!(door.store.calls().commits.is_empty(), "no commit");
+    }
+}
+
+#[test]
+fn the_before_hook_sees_the_new_capability_declaration() {
+    // 沒有宣告時，掛鉤看到的值和之前相同。
+    for (declared, asked_as) in [(None, true), (Some(true), true), (Some(false), false)] {
+        let seen = Arc::new(Seen::default());
+        let door = door_with(one_repo(), recording(&seen, deny("new-artifact", "文件凍結中")));
+        seed(&door, "s1", &[("changes/demo/.meta.yaml", META)]);
+        let mut body = json!({ "content": NEW_DELTA });
+        if let Some(declared) = declared {
+            body["newCapability"] = json!(declared);
+        }
+
+        let (status, _, message) = error(&put_new(&door, "specs/brand-new", body));
+
+        assert_eq!((status, message.as_str()), (409, "文件凍結中"), "the hook is asked before the gate");
+        let asked = seen.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 1);
+        assert_eq!((asked[0].0.as_str(), &asked[0].1["newCapability"]), ("new-artifact", &json!(asked_as)));
+    }
+}
+
 #[test]
 fn a_reads_etag_is_never_newer_than_what_it_read() {
     // Another writer lands when the command starts to read.
@@ -1577,6 +1928,145 @@ fn an_artifact_of_a_name_in_neither_place_keeps_its_message() {
         error(&design),
         (404, "not_found".to_string(), "artifact 'design' not found for change 'demo'".to_string())
     );
+}
+
+// --- 已封存變更的單筆讀取端點（show-task-counts-and-archived） ---
+
+const ARCHIVED_ADD_DEMO_META: &str = "schema: spec-driven\ncreated: 2026-11-01\n\
+reviewed_at: 2026-11-20\nreviewed_tasks_total: 1\nreviewed_scope:\n  - path: src/a.rs\n    hash: 0f9c\n\
+fields:\n  archive-reason: elsewhere\narchived_at: 2026-11-30T10:20:00+08:00\narchived_by: Ann <ann@example.com>\n";
+
+/// add-demo archived twice: an older 2026-11-01 one and the newest
+/// 2026-11-30 one, with a stamped review and an open verify ticket.
+fn with_archived_add_demo(door: &Door) {
+    seed(
+        door,
+        "s1",
+        &[
+            ("archive/changes/2026-11-01-add-demo/.meta.yaml", META),
+            ("archive/changes/2026-11-30-add-demo/.meta.yaml", ARCHIVED_ADD_DEMO_META),
+            ("archive/changes/2026-11-30-add-demo/tasks.md", "- [x] 1.1 a\n"),
+            ("archive/changes/2026-11-30-add-demo/verify.md", "# Verify — add-demo\n\n## Round 1\n\n**Scope**: src/a.rs\n"),
+            ("archive/changes/2026-11-30-add-demo/specs/auth/spec.md", "## ADDED Requirements\n"),
+            ("config.yaml", CONFIG),
+        ],
+    );
+}
+
+#[test]
+fn an_archived_change_reads_by_its_archived_name_with_its_fields_and_stations() {
+    // spec server-verb-api Scenario「以封存名稱讀取」。
+    let seen = Arc::new(Seen::default());
+    let door = door_with(one_repo(), recording(&seen, allow));
+    with_archived_add_demo(&door);
+    let response = answer(&door, &get(&alpha("archived/2026-11-30-add-demo")), Some(&alice()));
+    assert_eq!(response.status, 200, "{:?}", String::from_utf8_lossy(&response.body));
+    let body = json(&response);
+    assert_eq!(body["name"], "add-demo");
+    assert_eq!(body["archivedAs"], "2026-11-30-add-demo");
+    assert_eq!(body["archivedAt"], "2026-11-30T10:20:00+08:00");
+    assert_eq!(body["archivedBy"], "Ann <ann@example.com>");
+    assert_eq!(body["fields"], json!({ "archive-reason": "elsewhere" }));
+    assert_eq!(body["deltaCapabilities"], json!(["auth"]));
+    assert_eq!(body["review"]["state"], "stamped");
+    assert_eq!(body["review"]["scope"], json!([{ "path": "src/a.rs", "hash": "0f9c" }]));
+    assert_eq!(body["verify"], json!({ "state": "notPassed", "rounds": 1 }));
+    for document in ["proposal", "design", "tasks", "content"] {
+        assert!(body.get(document).is_none(), "no document content: {body}");
+    }
+    assert!(header(&response, "etag").is_some());
+    // The before hook is asked once, as `show`, and the read commits nothing.
+    let asked: Vec<String> = seen.asked.lock().unwrap().iter().map(|(command, _)| command.clone()).collect();
+    assert_eq!(asked, ["show"]);
+    assert!(door.store.calls().commits.is_empty(), "a read commits nothing");
+}
+
+#[test]
+fn an_archived_change_reads_by_its_own_name_as_the_newest_archive() {
+    // spec Scenario「以原本的名稱讀取最新的一筆」。
+    let door = door(one_repo());
+    with_archived_add_demo(&door);
+    let response = answer(&door, &get(&alpha("archived/add-demo")), Some(&alice()));
+    assert_eq!(response.status, 200, "{:?}", String::from_utf8_lossy(&response.body));
+    assert_eq!(json(&response)["archivedAs"], "2026-11-30-add-demo");
+}
+
+#[test]
+fn an_archived_read_is_not_hidden_by_an_active_change_of_the_name() {
+    // spec「`{name}` 用已封存名稱解析」：同名的進行中變更存在時，照樣回已封存的最新一筆。
+    let door = door(one_repo());
+    with_archived_add_demo(&door);
+    seed(&door, "s1", &[("changes/add-demo/.meta.yaml", META), ("changes/add-demo/tasks.md", OPEN_TASKS)]);
+    for name in ["add-demo", "2026-11-30-add-demo"] {
+        let response = answer(&door, &get(&alpha(&format!("archived/{name}"))), Some(&alice()));
+        assert_eq!(response.status, 200, "{name}: {:?}", String::from_utf8_lossy(&response.body));
+        assert_eq!(json(&response)["archivedAs"], "2026-11-30-add-demo", "{name}");
+    }
+    // The single-change route still answers the active one.
+    let active = answer(&door, &get(&alpha("changes/add-demo")), Some(&alice()));
+    assert_eq!(active.status, 200, "{:?}", String::from_utf8_lossy(&active.body));
+}
+
+#[test]
+fn an_archived_read_of_a_name_with_no_archive_is_404() {
+    // spec Scenario「找不到」與「進行中的變更不由這條端點回應」。
+    let door = door(one_repo());
+    with_archived_add_demo(&door);
+    with_demo(&door);
+    // A name that is not one path segment never reaches the archive, also
+    // when it is encoded: `archive`, `..`, and a slash inside the segment.
+    for name in ["ghost", "demo", "archive", "%2E%2E", "archive%2F2026-11-30-add-demo", "x%2Fadd-demo"] {
+        let response = answer(&door, &get(&alpha(&format!("archived/{name}"))), Some(&alice()));
+        let (status, reason, _) = error(&response);
+        assert_eq!((status, reason.as_str()), (404, "not_found"), "{name}");
+    }
+}
+
+#[test]
+fn a_hook_refusal_of_show_refuses_the_archived_read() {
+    // spec Scenario「掛鉤拒絕」：409、refused、掛鉤給的原因；儲存沒有被讀。
+    let seen = Arc::new(Seen::default());
+    let door = door_with(one_repo(), recording(&seen, deny("show", "封存的內容不公開")));
+    with_archived_add_demo(&door);
+    let response = answer(&door, &get(&alpha("archived/2026-11-30-add-demo")), Some(&alice()));
+    assert_eq!(error(&response), (409, "refused".to_string(), "封存的內容不公開".to_string()));
+    assert_eq!(seen.asked.lock().unwrap().len(), 1);
+    assert!(door.store.calls().is_empty(), "the store was not called: {:?}", door.store.calls());
+}
+
+#[test]
+fn an_archived_change_whose_metadata_does_not_parse_says_so_and_has_no_station() {
+    // client-protocol Scenario「metadata 無法解析的已封存變更」。
+    let door = door(one_repo());
+    seed(
+        &door,
+        "s1",
+        &[
+            ("archive/changes/2026-11-30-broken/.meta.yaml", "schema: [unclosed\n"),
+            ("archive/changes/2026-11-30-broken/verify.md", "# Verify — broken\n\n## Round 1\n"),
+            ("config.yaml", CONFIG),
+        ],
+    );
+    let response = answer(&door, &get(&alpha("archived/broken")), Some(&alice()));
+    assert_eq!(response.status, 200, "{:?}", String::from_utf8_lossy(&response.body));
+    let body = json(&response);
+    assert_eq!(body["metaUnreadable"], true);
+    for key in ["review", "verify", "readyAt"] {
+        assert!(body.get(key).is_none(), "{key}: {body}");
+    }
+    // A readable one does not send the key.
+    with_archived_add_demo(&door);
+    let readable = json(&answer(&door, &get(&alpha("archived/add-demo")), Some(&alice())));
+    assert!(readable.get("metaUnreadable").is_none(), "{readable}");
+}
+
+#[test]
+fn the_single_change_route_still_has_no_archived_change() {
+    // spec Scenario「單筆變更端點不變」。
+    let door = door(one_repo());
+    with_archived_add_demo(&door);
+    let response = answer(&door, &get(&alpha("changes/2026-11-30-add-demo")), Some(&alice()));
+    assert_eq!(error(&response).0, 404);
 }
 
 // --- 溯源與嚴格重疊的唯讀端點 ---
@@ -2019,6 +2509,154 @@ fn audit_the_reads_ask_the_before_hook_and_a_refusal_reads_nothing() {
         assert_eq!(seen.asked.lock().unwrap().last().unwrap().0, command, "{tail}");
     }
     assert!(door.store.calls().reads.is_empty(), "a refused read reads no document");
+}
+
+// --- GET /specs 帶摘要欄位（spec-list-detail-fields；spec server-verb-api
+// 「正式規格清單回應攜帶摘要欄位」）---
+
+const LISTED_AUTH: &str = "# auth\n\n## Purpose\n\n登入與工作階段的行為契約。\n\n## Requirements\n\n### Requirement: 登入\n\nIt SHALL work.\n\n<!-- @trace\nsource: add-login\nupdated: 2026-08-22\n-->\n\n---\n### Requirement: 單一登入\n\nIt SHALL work.\n\n<!-- @trace\nsource: add-sso\nupdated: 2026-11-20T10:00:00+08:00\n-->\n";
+const LISTED_SEARCH: &str = "# search\n\n## Requirements\n\n### Requirement: a\n\n### Requirement: b\n\n### Requirement: c\n";
+
+fn with_listed_specs(door: &Door) {
+    seed(door, "s1", &[("specs/auth/spec.md", LISTED_AUTH), ("specs/search/spec.md", LISTED_SEARCH)]);
+}
+
+fn detailed_spec_list() -> Command {
+    Command::List { sort: "name".to_string(), specs: true, changes: false, worktrees: Default::default(), detail: true, archived: false }
+}
+
+#[test]
+fn the_specs_route_carries_the_summary_fields_of_the_detailed_list() {
+    let seen = Arc::new(Seen::default());
+    let door = door_with(one_repo(), recording(&seen, allow));
+    with_listed_specs(&door);
+
+    let response = answer(&door, &get(&alpha("specs")), Some(&alice()));
+
+    assert_eq!(response.status, 200, "{:?}", String::from_utf8_lossy(&response.body));
+    assert!(header(&response, "etag").is_some());
+    let specs = json(&response)["specs"].clone();
+    assert_eq!(
+        specs,
+        json!([
+            {
+                "id": "auth",
+                "path": "specs/auth",
+                "purposeExcerpt": "登入與工作階段的行為契約。",
+                "requirementCount": 2,
+                "lastChange": "add-sso",
+                "lastChangeDate": "2026-11-20",
+            },
+            { "id": "search", "path": "specs/search", "requirementCount": 3 },
+        ])
+    );
+
+    // The hook is asked one time, about the detailed list (the deliberate
+    // change: `detail` was false).
+    let asked = seen.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].0, "list");
+    assert_eq!((&asked[0].1["specs"], &asked[0].1["detail"]), (&json!(true), &json!(true)), "{}", asked[0].1);
+
+    // The verb through the kit gives the same items.
+    let caller = Caller { identity: alice(), scope: scope_of("s1") };
+    let execution = door.kit.run(&caller, detailed_spec_list()).expect("the detailed list");
+    let speclink_core::command::CommandOutcome::List(speclink_core::command::ListOutcome::Sections { specs: Some(verb), .. }) =
+        execution.outcome
+    else {
+        panic!("expected a list outcome with the specs section");
+    };
+    assert_eq!(specs, verb);
+}
+
+#[test]
+fn the_specs_route_reads_every_spec_text_in_one_store_read() {
+    let door = door(one_repo());
+    with_listed_specs(&door);
+
+    let response = answer(&door, &get(&alpha("specs")), Some(&alice()));
+
+    assert_eq!(response.status, 200);
+    let spec_reads: Vec<Vec<String>> = door
+        .store
+        .calls()
+        .read_keys()
+        .into_iter()
+        .filter(|keys| keys.iter().any(|key| key.starts_with("specs/")))
+        .collect();
+    assert_eq!(spec_reads, [vec!["specs/auth/spec.md".to_string(), "specs/search/spec.md".to_string()]]);
+}
+
+#[test]
+fn polling_with_the_etag_of_the_specs_route_is_304_and_reads_no_document() {
+    // Scenario「用回應的 ETag 輪詢時照舊回 304」：the detailed list reads every spec
+    // document, and its ETag is still the scope's version.
+    let door = door(one_repo());
+    with_listed_specs(&door);
+    let listed = answer(&door, &get(&alpha("specs")), Some(&alice()));
+    let tag = header(&listed, "etag").expect("an ETag").to_string();
+    assert_eq!(etag_of(&listed), common::scope_version_in(&door.store.inner, &scope_of("s1")));
+    door.store.take();
+
+    let poll = answer(&door, &get(&alpha("sync-state")).header("if-none-match", &tag), Some(&alice()));
+
+    assert_eq!(poll.status, 304);
+    assert!(poll.body.is_empty());
+    assert!(door.store.calls().reads.is_empty(), "no document was read: {:?}", door.store.calls().reads);
+
+    // The route itself does not look at `If-None-Match`: that did not change.
+    let again = answer(&door, &get(&alpha("specs")).header("if-none-match", &tag), Some(&alice()));
+    assert_eq!((again.status, header(&again, "etag")), (200, Some(tag.as_str())));
+}
+
+#[test]
+fn the_last_change_of_imported_specs_is_the_one_of_the_source() {
+    // Scenario「匯入之後值不變」（verb-contract）：the store dates every imported
+    // document at the import, and the list still gives the day in the `@trace`.
+    let caller = Caller { identity: alice(), scope: scope_of("s1") };
+    let listed = |door: &Door| {
+        let execution = door.kit.run(&caller, detailed_spec_list()).expect("the detailed list");
+        let speclink_core::command::CommandOutcome::List(speclink_core::command::ListOutcome::Sections {
+            specs: Some(specs), ..
+        }) = execution.outcome
+        else {
+            panic!("expected a list outcome with the specs section");
+        };
+        specs
+    };
+    let source = door(one_repo());
+    with_listed_specs(&source);
+
+    let target = door(one_repo());
+    let imported = import(&target, keyed(&[("specs/auth/spec.md", LISTED_AUTH), ("specs/search/spec.md", LISTED_SEARCH)]));
+    assert_eq!(imported.status, 200, "{:?}", String::from_utf8_lossy(&imported.body));
+
+    let specs = listed(&target);
+    assert_eq!((&specs[0]["lastChange"], &specs[0]["lastChangeDate"]), (&json!("add-sso"), &json!("2026-11-20")));
+    assert_eq!(specs, listed(&source));
+}
+
+#[test]
+fn a_hook_refusal_of_the_specs_route_is_409_and_the_store_reads_nothing() {
+    let seen = Arc::new(Seen::default());
+    let door = door_with(one_repo(), recording(&seen, deny("list", "not today")));
+    with_listed_specs(&door);
+
+    let (status, reason, message) = error(&answer(&door, &get(&alpha("specs")), Some(&alice())));
+
+    assert_eq!((status, reason.as_str(), message.as_str()), (409, "refused", "not today"));
+    let calls = door.store.calls();
+    assert!(calls.reads.is_empty(), "a refused list reads no document: {:?}", calls.reads);
+    assert!(calls.lists.iter().all(|prefix| !prefix.starts_with("specs")), "and lists no spec: {:?}", calls.lists);
+}
+
+#[test]
+fn the_specs_route_without_an_identity_is_401() {
+    let door = door(one_repo());
+    with_listed_specs(&door);
+    let (status, reason, _) = error(&answer(&door, &get(&alpha("specs")), None));
+    assert_eq!((status, reason.as_str()), (401, "permission_denied"));
+    assert!(door.store.calls().is_empty());
 }
 
 
@@ -3694,6 +4332,57 @@ fn the_change_list_reads_the_proposals_in_the_read_it_already_makes() {
     }
 }
 
+// ======================================================================
+// 變更清單的回應帶待決問題數（design-open-questions-count；client-protocol
+// 「變更清單的回應帶待決問題數」）
+// ======================================================================
+
+#[test]
+fn the_change_list_counts_the_open_questions_in_the_read_it_already_makes() {
+    // Scenario「變更清單的回應帶出問題數」與「不為每個變更多讀一次儲存」。
+    use speclink_core::command::Command;
+    let door = door(one_repo());
+    seed(
+        &door,
+        "s1",
+        &[
+            ("changes/add-demo/.meta.yaml", META),
+            ("changes/add-demo/design.md", "## Context\n\nx\n\n## Open Questions\n\n- 匯出要不要分頁？\n- 權限跟誰走？\n"),
+            ("changes/add-zero/.meta.yaml", META),
+            ("changes/add-zero/design.md", "## Context\n\nx\n\n## Open Questions\n\n無。\n"),
+            ("changes/add-other/.meta.yaml", META),
+            ("config.yaml", CONFIG),
+        ],
+    );
+    let list = Command::List { sort: "name".to_string(), specs: false, changes: false, worktrees: Default::default(), detail: false, archived: false };
+    speclink_host::port_exec::execute(&*door.store, &scope_of("s1"), &common::host_ctx(), list).expect("the engine list");
+    let engine = door.store.take();
+    let response = answer(&door, &get(&alpha("changes")), Some(&alice()));
+    assert_eq!(response.status, 200);
+    let route = door.store.take();
+    let listed = json(&response);
+    let item = |name: &str| {
+        listed["changes"].as_array().and_then(|c| c.iter().find(|c| c["name"] == name)).cloned().expect(name)
+    };
+    assert_eq!(item("add-demo")["openQuestions"], 2, "{listed}");
+    assert_eq!(item("add-zero")["openQuestions"], 0, "{listed}");
+    assert!(item("add-other").get("openQuestions").is_none(), "no design, no key: {listed}");
+    // The designs are in the one read the route already makes.
+    assert_eq!(route.reads.len(), engine.reads.len() + 1, "engine {:?}\nroute {:?}", engine.reads, route.reads);
+    let extras = route.reads.last().expect("the read of the data files");
+    for key in ["changes/add-demo/design.md", "changes/add-zero/design.md"] {
+        assert!(extras.iter().any(|(k, _)| k == key), "{key} in {extras:?}");
+    }
+    // One change: no design read more.
+    assert_eq!(answer(&door, &get(&alpha("changes/add-demo")), Some(&alice())).status, 200);
+    let single = door.store.take();
+    assert!(
+        !single.reads.iter().flatten().any(|(k, _)| k.ends_with("/design.md")),
+        "the one-change route reads no design: {:?}",
+        single.reads
+    );
+}
+
 #[test]
 fn the_discussion_responses_carry_the_modified_time_and_the_identifier() {
     // Scenario「討論清單的回應帶出修改時間與識別」，單項與搜尋同樣帶出。
@@ -3730,4 +4419,256 @@ fn the_archived_list_carries_the_creator_identifier() {
     let archived = json(&answer(&door, &get(&alpha("archived")), Some(&alice())))["archived"].clone();
     assert_eq!(archived[1]["createdById"], "u_1", "{archived}");
     assert!(archived[0].get("createdById").is_none(), "{archived}");
+}
+
+// ======================================================================
+// Change archived-list-why-excerpt: GET /archived carries the why line
+// (spec server-verb-api「已封存清單回應攜帶說明欄位」).
+// ======================================================================
+
+const ARCHIVED_WHY: &str = "看板搜尋列缺席，跨卡找東西只能逐欄翻。";
+
+/// 2026-11-22-add-two with a proposal whose Why section has content, and
+/// 2026-11-10-old-one with no proposal.
+fn with_archived_why(door: &Door) {
+    let proposal = format!("## Why\n\n{ARCHIVED_WHY}\n\n## What Changes\n\n- 加搜尋列。\n");
+    seed(
+        door,
+        "s1",
+        &[
+            ("archive/changes/2026-11-22-add-two/.meta.yaml", META),
+            ("archive/changes/2026-11-22-add-two/proposal.md", &proposal),
+            ("archive/changes/2026-11-10-old-one/.meta.yaml", META),
+        ],
+    );
+}
+
+#[test]
+fn the_archived_list_carries_the_why_excerpt_the_verb_gives() {
+    let seen = Arc::new(Seen::default());
+    let door = door_with(one_repo(), recording(&seen, allow));
+    with_archived_why(&door);
+    door.store.take();
+
+    let response = answer(&door, &get(&alpha("archived")), Some(&alice()));
+
+    assert_eq!(response.status, 200);
+    let archived = json(&response)["archived"].clone();
+    assert_eq!(archived[0]["datedName"], "2026-11-22-add-two", "{archived}");
+    assert_eq!(archived[0]["whyExcerpt"], ARCHIVED_WHY, "{archived}");
+    assert!(archived[1].get("whyExcerpt").is_none(), "an item with no proposal has no key: {archived}");
+
+    // The proposal comes in the one read the list had: no call more.
+    let calls = door.store.take();
+    assert_eq!(calls.lists, ["archive/changes/"]);
+    assert_eq!(calls.reads.len(), 1, "{:?}", calls.reads);
+    assert!(calls.read_keys()[0].iter().any(|key| key == "archive/changes/2026-11-22-add-two/proposal.md"));
+    assert!(calls.commits.is_empty());
+
+    // The hook is asked one time, as before: `list` with `archived` true.
+    let asked = seen.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!((asked[0].0.as_str(), &asked[0].1["archived"]), ("list", &json!(true)));
+
+    // The verb through the host kit gives the same value for the same item.
+    let caller = Caller { identity: alice(), scope: scope_of("s1") };
+    let outcome = door.kit.run(&caller, list_archived()).expect("the verb runs").outcome;
+    let speclink_core::command::CommandOutcome::List(speclink_core::command::ListOutcome::Archived(items)) = outcome else {
+        panic!("expected an archived list outcome");
+    };
+    let verb = serde_json::to_value(&items).unwrap();
+    assert_eq!(verb[0]["datedName"], archived[0]["datedName"]);
+    assert_eq!(verb[0]["whyExcerpt"], archived[0]["whyExcerpt"]);
+    assert!(verb[1].get("whyExcerpt").is_none(), "{verb}");
+}
+
+#[test]
+fn a_refused_archived_list_is_409_and_the_store_gets_no_list_or_read() {
+    let seen = Arc::new(Seen::default());
+    let door = door_with(one_repo(), recording(&seen, deny("list", "no lists")));
+    with_archived_why(&door);
+    door.store.take();
+
+    let (status, reason, _) = error(&answer(&door, &get(&alpha("archived")), Some(&alice())));
+
+    assert_eq!((status, reason.as_str()), (409, "refused"));
+    let calls = door.store.take();
+    assert!(calls.lists.is_empty() && calls.reads.is_empty(), "a refused list reads nothing: {calls:?}");
+    assert_eq!(seen.asked.lock().unwrap().len(), 1);
+}
+
+// ======================================================================
+// Change discuss-set-cut: POST /discussions/{slug}/set-cut
+// (spec server-verb-api「改寫結論一刀變更名稱的端點」).
+// ======================================================================
+
+use common::CUT_TALK;
+
+fn set_cut(door: &Door, slug: &str, body: Value, identity: &Identity) -> HttpResponse {
+    answer(door, &send(Method::Post, &alpha(&format!("discussions/{slug}/set-cut")), body), Some(identity))
+}
+
+#[test]
+fn a_set_cut_is_read_back() {
+    // Scenario「改寫後讀回」。
+    use speclink_protocol::events::InvalidationScope;
+    let door = door(one_repo());
+    seed(&door, "s1", &[("discussions/talk-a.md", CUT_TALK)]);
+
+    let written = set_cut(&door, "talk-a", json!({ "cut": "cut 3", "changes": ["b", "c"] }), &alice());
+
+    assert_eq!(written.status, 200, "{:?}", String::from_utf8_lossy(&written.body));
+    assert_eq!(
+        json(&written),
+        json!({
+            "slug": "talk-a", "cut": "cut 3", "changes": ["b", "c"],
+            "previousChanges": ["name-a"], "unpromoted": ["c"], "changed": true,
+        })
+    );
+    let after = CUT_TALK.replace("**cut 3 `name-a`**", "**cut 3 `b` `c`**");
+    assert_eq!(content(&door, "s1", "discussions/talk-a.md").as_deref(), Some(after.as_str()), "only the cut line changes");
+    // 一次提交、只有討論記錄這一筆，事件歸到這個討論。
+    let commits = door.store.take().commits;
+    assert_eq!(commits.len(), 1, "{commits:?}");
+    let keys: Vec<&str> = commits[0].ops().iter().map(|op| op.key().as_str()).collect();
+    assert_eq!(keys, ["discussions/talk-a.md"]);
+    assert_eq!(
+        resources_of(&commits[0]),
+        [("discussion-cut-set".to_string(), InvalidationScope::Discussion, "talk-a".to_string())]
+    );
+
+    let read_cut3 = |door: &Door| {
+        let read = json(&answer(door, &get(&alpha("discussions/talk-a")), Some(&alice())));
+        assert_eq!(read["content"], after.as_str());
+        read["cuts"].as_array().unwrap().iter().find(|c| c["cut"] == "cut 3").cloned().expect("cut 3 is in the cuts")
+    };
+    let cut3 = read_cut3(&door);
+    assert_eq!((&cut3["changes"], &cut3["unpromoted"]), (&json!(["b", "c"]), &json!(["c"])));
+    // 「server 重啟後讀取結果不變」。
+    let restarted = Door {
+        kit: HostKit::with_options(door.store.clone(), Hooks::default(), one_repo()).expect("the options name no unknown skill"),
+        store: door.store.clone(),
+    };
+    assert_eq!(read_cut3(&restarted), cut3);
+}
+
+#[test]
+fn a_set_cut_with_the_same_list_is_200_and_commits_nothing() {
+    let seen = Arc::new(Seen::default());
+    let door = door_with(one_repo(), recording(&seen, allow));
+    seed(&door, "s1", &[("discussions/talk-a.md", CUT_TALK)]);
+
+    let response = set_cut(&door, "talk-a", json!({ "cut": "Cut 3", "changes": ["name-a"] }), &alice());
+
+    assert_eq!(response.status, 200, "{:?}", String::from_utf8_lossy(&response.body));
+    assert_eq!(json(&response)["changed"], false);
+    assert_eq!(content(&door, "s1", "discussions/talk-a.md").as_deref(), Some(CUT_TALK));
+    assert!(door.store.calls().commits.is_empty(), "no commit");
+    let watched = seen.watched.lock().unwrap().clone();
+    assert!(
+        watched.iter().all(|(command, events)| command != "discuss-set-cut" || events.is_empty()),
+        "no event: {watched:?}"
+    );
+}
+
+#[test]
+fn a_set_cut_fails_with_the_engines_codes_and_writes_nothing() {
+    // Scenario「失敗的四種回應」，加上不合格的名稱與編號重複。
+    let door = door(one_repo());
+    let twin = CUT_TALK.replace("cut 1 `a`", "cut 3 `a`");
+    seed(
+        &door,
+        "s1",
+        &[
+            ("discussions/talk-a.md", CUT_TALK),
+            ("discussions/twin.md", twin.as_str()),
+            ("archive/discussions/2026-11-10-old-talk.md", CUT_TALK),
+        ],
+    );
+    let rows: [(&str, Value, u16, &str); 6] = [
+        ("talk-a", json!({ "cut": "cut 3", "changes": [] }), 400, "invalid_argument"),
+        ("talk-a", json!({ "cut": "cut 3", "changes": ["Add X"] }), 400, "invalid_argument"),
+        ("ghost", json!({ "cut": "cut 3", "changes": ["b"] }), 404, "not_found"),
+        ("talk-a", json!({ "cut": "cut 9", "changes": ["b"] }), 404, "not_found"),
+        ("old-talk", json!({ "cut": "cut 3", "changes": ["b"] }), 409, "refused"),
+        ("twin", json!({ "cut": "cut 3", "changes": ["b"] }), 409, "refused"),
+    ];
+    for (slug, body, want_status, want_reason) in rows {
+        let (status, reason, message) = error(&set_cut(&door, slug, body.clone(), &alice()));
+        assert_eq!((status, reason.as_str()), (want_status, want_reason), "{slug} {body}: {message}");
+    }
+    let (_, _, message) = error(&set_cut(&door, "old-talk", json!({ "cut": "cut 3", "changes": ["b"] }), &alice()));
+    assert!(message.contains("speclink discuss restore old-talk"), "{message}");
+    assert_eq!(content(&door, "s1", "discussions/talk-a.md").as_deref(), Some(CUT_TALK));
+    assert_eq!(content(&door, "s1", "discussions/twin.md").as_deref(), Some(twin.as_str()));
+    assert!(door.store.calls().commits.is_empty(), "no commit");
+}
+
+#[test]
+fn a_reader_sets_no_cut_and_a_hook_can_refuse_it() {
+    // Scenario「reader 被拒絕」。
+    let reader = door(switches(false, false));
+    seed(&reader, "s1", &[("discussions/talk-a.md", CUT_TALK)]);
+    let (status, reason, _) = error(&set_cut(&reader, "talk-a", json!({ "cut": "cut 3", "changes": ["b"] }), &alice()));
+    assert_eq!((status, reason.as_str()), (403, "permission_denied"));
+    assert_eq!(content(&reader, "s1", "discussions/talk-a.md").as_deref(), Some(CUT_TALK));
+    assert!(reader.store.calls().commits.is_empty(), "no commit");
+
+    let seen = Arc::new(Seen::default());
+    let door = door_with(one_repo(), recording(&seen, |info: &BeforeCommand| match info.command {
+        "discuss-set-cut" => Decision::Deny { reason: "結論的刀只由維護者改".to_string() },
+        _ => Decision::Allow,
+    }));
+    seed(&door, "s1", &[("discussions/talk-a.md", CUT_TALK)]);
+    let (status, reason, message) = error(&set_cut(&door, "talk-a", json!({ "cut": "cut 3", "changes": ["b", "c"] }), &alice()));
+    assert_eq!((status, reason.as_str(), message.as_str()), (409, "refused", "結論的刀只由維護者改"));
+    assert_eq!(
+        seen.asked.lock().unwrap().clone(),
+        vec![("discuss-set-cut".to_string(), json!({ "slug": "talk-a", "cut": "cut 3", "changes": ["b", "c"] }))]
+    );
+    assert_eq!(content(&door, "s1", "discussions/talk-a.md").as_deref(), Some(CUT_TALK));
+    assert!(door.store.calls().commits.is_empty(), "no commit");
+}
+
+#[test]
+fn a_set_cut_over_a_record_that_changed_meanwhile_is_409_revision_conflict() {
+    // 稽核（discuss-set-cut 6.1）：改寫和其他討論寫入走同一條樂觀並行規則。命令讀過記錄之後
+    // 別人改了它，提交不落地，記錄維持別人寫的內容。
+    let theirs = CUT_TALK.replace("第三刀", "別人改過的第三刀");
+    let other = theirs.clone();
+    let store = Arc::new(common::Recorder::new(MemoryStorePort::new()).before_first_commit(move |inner| {
+        common::write_in(inner, &scope_of("s1"), &[("discussions/talk-a.md", other.as_str())]);
+    }));
+    let kit = HostKit::with_options(store.clone(), Hooks::default(), one_repo()).expect("the options name no unknown skill");
+    let door = Door { kit, store };
+    seed(&door, "s1", &[("discussions/talk-a.md", CUT_TALK)]);
+
+    let (status, reason, _) = error(&set_cut(&door, "talk-a", json!({ "cut": "cut 3", "changes": ["b"] }), &alice()));
+
+    assert_eq!((status, reason.as_str()), (409, "revision_conflict"));
+    assert_eq!(content(&door, "s1", "discussions/talk-a.md").as_deref(), Some(theirs.as_str()));
+}
+
+// ======================================================================
+// 文件項目的必要標示（archive-skill-refusal-and-required-docs；client-protocol
+// 「單筆變更回應的文件項目帶必要標示」）
+// ======================================================================
+
+#[test]
+fn the_single_change_marks_each_artifact_as_required_or_not() {
+    // Scenario「回應帶必要標示」：design 是 false，proposal、specs、tasks 是 true。
+    let door = door(one_repo());
+    with_demo(&door);
+    let single = json(&answer(&door, &get(&alpha("changes/demo")), Some(&alice())));
+    let required: Vec<(String, Value)> = single["artifacts"]
+        .as_array()
+        .unwrap_or_else(|| panic!("artifacts: {single}"))
+        .iter()
+        .map(|a| (a["id"].as_str().unwrap().to_string(), a["required"].clone()))
+        .collect();
+    assert_eq!(
+        required,
+        [("proposal", true), ("design", false), ("specs", true), ("tasks", true)]
+            .map(|(id, r)| (id.to_string(), json!(r)))
+    );
 }

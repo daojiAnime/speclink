@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// 產物層的唯一版號：技能檔 frontmatter 的 version 同源於此，也是過期探測與
 /// 降級守門的比對基準。僅在內嵌資產（assets/skills）的 render 內容變動時遞增——
 /// 與 app／CLI 的發版號無關；`assets.lock` 鎖定測試把這條紀律變成紅燈。
-pub const ASSET_VERSION: &str = "v1.67.0";
+pub const ASSET_VERSION: &str = "v1.78.0";
 
 const APP_CONFIG_TEMPLATE: &str = concat!(
     "# Speclink application config
@@ -28,10 +28,10 @@ const APP_CONFIG_TEMPLATE: &str = concat!(
 ",
 );
 
-const WORKFLOW_CONFIG_TEMPLATE: &str = "schema: spec-driven
+pub(crate) const WORKFLOW_CONFIG_TEMPLATE: &str = "schema: spec-driven
 
 # Workflow policy (optional)
-# Personal/CI overrides: SPECLINK_LOCALE, SPECLINK_SPEC_LOCALE, SPECLINK_TDD, SPECLINK_AUDIT, SPECLINK_WORKTREE
+# Personal/CI overrides: SPECLINK_LOCALE, SPECLINK_SPEC_LOCALE, SPECLINK_TDD, SPECLINK_AUDIT, SPECLINK_WORKTREE, SPECLINK_CONVERSATION
 #
 # Language for AI-generated artifacts (default: Simplified Chinese)
 # locale: cn
@@ -43,6 +43,9 @@ const WORKFLOW_CONFIG_TEMPLATE: &str = "schema: spec-driven
 # tdd: true
 # audit: true
 # worktree: true
+#
+# How skills talk to you: plain or technical (default: plain)
+# conversation: technical
 
 # Project context (optional)
 # This is shown to AI when creating artifacts.
@@ -295,7 +298,7 @@ impl ToolSelection {
     }
 
     /// The names of the selected tools, in the order a sync writes them: the built-ins
-    /// (claude, codex, copilot, pi, cursor), then the descriptors in list order. A
+    /// (claude, codex, copilot, pi, cursor, agy, omp), then the descriptors in list order. A
     /// Server's answer names its tools by these.
     pub fn labels(&self) -> Vec<String> {
         let builtins = Tool::ALL.into_iter().filter(|tool| self.builtins.contains(tool)).map(|tool| tool.name().to_string());
@@ -338,27 +341,40 @@ fn spec_location(app: &crate::config::AppConfig) -> SpecLocation {
 }
 
 /// The managed skill set of ONE render target: `speclink-<name>` directory → SKILL.md
-/// content. This is the only producer of that set — generation, orphan cleanup, the
-/// staleness diff and the guard all read it through [`SyncPlan`].
-///
-/// Non-Claude/non-Agy targets skip `claude_only` skills; worktree-gated skills need the policy on.
-/// `location` is the render's project side (see [`spec_location`]).
-///
-/// Public for the host kit's HTTP door: a Server answers a skills request with this same
-/// set, with `worktree_on` read from the scope's workflow config ([`worktree_skills_on`]).
+/// content: [`rendered_skills`] as files. Generation, orphan cleanup, the staleness diff
+/// and the guard all read it through [`SyncPlan`].
 pub fn managed_skills(
     target: skills::RenderTarget,
     worktree_on: bool,
     spec_dir: &str,
     location: SpecLocation,
 ) -> Vec<(String, String)> {
+    rendered_skills(target, worktree_on, spec_dir, location)
+        .into_iter()
+        .map(|skill| (format!("speclink-{}", skill.name), skill.content))
+        .collect()
+}
+
+/// The skills of a tool, in the order of the registry. This is the only producer of that
+/// set: a sync installs it, and a caller that writes no file hands it on (the host kit's
+/// answer to a skills request, the engine of the Node SDK).
+///
+/// Non-Claude/non-Agy/non-Omp targets skip `claude_only` skills; worktree-gated skills need
+/// the policy on ([`worktree_skills_on`]). `location` is the render's project side (see
+/// [`spec_location`]).
+pub fn rendered_skills(
+    target: skills::RenderTarget,
+    worktree_on: bool,
+    spec_dir: &str,
+    location: SpecLocation,
+) -> Vec<RenderedSkill> {
     skills::registry()
         .into_iter()
         .filter(|s| s.is_supported_by(target))
         .filter(|s| !s.worktree_gated || worktree_on)
         .map(|s| {
             let content = skills::render_skill_file_for(target, &s, spec_dir, location);
-            (format!("speclink-{}", s.name), content)
+            RenderedSkill { name: s.name.to_string(), content }
         })
         .collect()
 }
@@ -371,8 +387,8 @@ pub struct RenderedTool {
     pub skills: Vec<RenderedSkill>,
 }
 
-/// One skill of a Server's answer: its name (`apply`, without the `speclink-` of its
-/// folder) and the text of its SKILL.md.
+/// One skill: its name (`apply`, without the `speclink-` of its folder) and the text of its
+/// SKILL.md.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderedSkill {
     pub name: String,
@@ -480,11 +496,7 @@ impl SyncPlan {
         if let Some(message) = &selection.descriptor_error {
             bail!("{message}");
         }
-        let answer: Vec<(&str, Vec<&str>)> = rendered
-            .iter()
-            .map(|tool| (tool.tool.as_str(), tool.skills.iter().map(|skill| skill.name.as_str()).collect()))
-            .collect();
-        check_answer(&selection.labels(), &answer)?;
+        check_rendered(&selection.labels(), &rendered)?;
         let mut by_tool: std::collections::HashMap<String, Vec<RenderedSkill>> =
             rendered.into_iter().map(|tool| (tool.tool, tool.skills)).collect();
         let files_of = |target: skills::RenderTarget| -> Result<_, std::convert::Infallible> {
@@ -1464,6 +1476,16 @@ pub struct ServedSkills {
 pub struct SkillDigest {
     pub name: String,
     pub digest: String,
+}
+
+/// [`check_answer`] on an answer with texts. [`SyncPlan::from_rendered`] makes this check;
+/// a caller that hands the skills on, and installs none, makes it here.
+pub fn check_rendered(labels: &[String], rendered: &[RenderedTool]) -> Result<()> {
+    let answer: Vec<(&str, Vec<&str>)> = rendered
+        .iter()
+        .map(|tool| (tool.tool.as_str(), tool.skills.iter().map(|skill| skill.name.as_str()).collect()))
+        .collect();
+    check_answer(labels, &answer)
 }
 
 /// Check that a Server's answer fits a checkout's tools, before anything reads or writes

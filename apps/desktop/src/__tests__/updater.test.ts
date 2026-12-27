@@ -139,10 +139,10 @@ describe("前景重檢節流判定（core/updater focusRecheckDue）", () => {
   });
 
   it.each([
-    ["09:20 未滿 1 小時 → 不重檢", 20 * MINUTES, false],
+    ["09:20 未滿 1 小时 → 不重檢", 20 * MINUTES, false],
     ["09:59:59.999 差 1 毫秒 → 不重檢", FOCUS_RECHECK_INTERVAL_MS - 1, false],
-    ["10:00:00 剛好滿 1 小時 → 重檢", FOCUS_RECHECK_INTERVAL_MS, true],
-    ["12:00 超過 1 小時 → 重檢", 180 * MINUTES, true],
+    ["10:00:00 剛好滿 1 小时 → 重檢", FOCUS_RECHECK_INTERVAL_MS, true],
+    ["12:00 超過 1 小时 → 重檢", 180 * MINUTES, true],
   ])("上次 09:00、切回 %s", (_label, elapsed, due) => {
     expect(focusRecheckDue(T0, T0 + elapsed)).toBe(due);
   });

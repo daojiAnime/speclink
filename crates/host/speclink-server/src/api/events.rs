@@ -383,6 +383,12 @@ mod tests {
                 "topic",
             ),
             (
+                "discussion-cut-set",
+                json!({ "slug": "topic", "cut": "cut 3" }),
+                InvalidationScope::Discussion,
+                "topic",
+            ),
+            (
                 "discussion-discarded",
                 json!({ "slug": "topic" }),
                 InvalidationScope::Discussion,
@@ -403,6 +409,12 @@ mod tests {
             ("verify-round-added", json!({ "change": "add-auth", "round": 1 }), InvalidationScope::Change, "add-auth"),
             ("verify-stamped", json!({ "change": "add-auth" }), InvalidationScope::Change, "add-auth"),
             ("verify-discarded", json!({ "change": "add-auth" }), InvalidationScope::Change, "add-auth"),
+            (
+                "stamps-carried",
+                json!({ "change": "add-auth", "commit": "0123456789ab", "stations": ["review"] }),
+                InvalidationScope::Change,
+                "add-auth",
+            ),
             (
                 "change-landed",
                 json!({ "change": "add-auth", "commit": "0123456789ab" }),

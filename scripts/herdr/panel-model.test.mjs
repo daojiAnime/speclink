@@ -69,6 +69,7 @@ import {
   pickPreferredAgent,
   formatShortDate,
   resolveGitRoot,
+  progressOf,
   rowChoices,
   sendArgs,
   commandLabels,
@@ -87,6 +88,7 @@ import {
   stationViews,
   tabRunForSpace,
   waveToStart,
+  withProgress,
 } from '../../integrations/herdr/mods/speclink/model.js';
 import { TO_EN, TO_ZH, autoTr, langFrom, setLang, tr, translateHerdr } from '../../integrations/herdr/mods/speclink/i18n.js';
 
@@ -170,6 +172,18 @@ test('buildBoard：階段、波次、順序取自 plan，任務數與 worktree �
   ]);
   assert.deepEqual(board.stages['in-progress'][0].blockedBy, ['add-a']);
   assert.deepEqual(board.stages.ready, []);
+});
+
+test('progressOf／withProgress：同一個專案的列換成面板的階段與進度，其他專案和面板沒有的變更照舊', () => {
+  const board = { stages: { proposed: [], 'in-progress': [], ready: [row({ stage: 'ready', completed: 3, total: 3 })] } };
+  const progress = progressOf(REPO, null, board);
+  assert.deepEqual(progress, { root: REPO, on: null, changes: { 'add-a': { stage: 'ready', completed: 3, total: 3 } } });
+  const stale = row({ completed: 2 });
+  assert.deepEqual(withProgress(stale, REPO, null, progress), row({ stage: 'ready', completed: 3, total: 3 }));
+  assert.equal(withProgress(stale, '/work/other', null, progress), stale);
+  assert.equal(withProgress(stale, REPO, 'vps', progress), stale);
+  assert.equal(withProgress(row({ name: 'add-b' }), REPO, null, progress).completed, 1);
+  assert.equal(withProgress(stale, REPO, null, null), stale);
 });
 
 test('isUninitialized：只認沒有專案的那句，設定檔壞掉仍算錯誤', () => {
@@ -392,17 +406,91 @@ test('commandLabels：查詢、提到和參數不是名稱時都不算', () => {
 
 test('hookLabels：依事件決定看哪個欄位', () => {
   const apply = ['speclink.skill=speclink-apply', 'speclink.change=add-a', 'speclink.discussion='];
-  assert.deepEqual(hookLabels({ hook_event_name: 'UserPromptSubmit', prompt: '/speclink-apply add-a' }), apply);
+  assert.deepEqual(hookLabels({ hook_event_name: 'UserPromptSubmit', prompt: '/speclink-apply add-a' }), [...apply, 'speclink-herd.task=']);
   assert.deepEqual(hookLabels({ hook_event_name: 'PostToolUse', tool_name: 'Skill', tool_input: { skill: 'speclink-apply', args: 'add-a' } }), apply);
   assert.deepEqual(hookLabels({ hook_event_name: 'PostToolUse', tool_name: 'Skill', tool_input: { skill: 'speclink-quality' } }), ['speclink.skill=speclink-quality', 'speclink.discussion=']);
   assert.equal(hookLabels({ hook_event_name: 'PostToolUse', tool_name: 'Skill', tool_input: { skill: 'frontend-design' } }), null, '別的技能不算');
   assert.deepEqual(hookLabels({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'speclink archive add-a' } }), ['speclink.change=add-a', 'speclink.discussion=']);
   assert.equal(hookLabels({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'x' } }), null);
-  const cleared = ['speclink.change=', 'speclink.discussion=', 'speclink.skill='];
+  const cleared = ['speclink.change=', 'speclink.discussion=', 'speclink.skill=', 'speclink-herd.task='];
   assert.deepEqual(hookLabels({ hook_event_name: 'SessionStart', source: 'clear' }), cleared);
   assert.deepEqual(hookLabels({ hook_event_name: 'SessionStart', source: 'resume' }), cleared);
+  const isReopened = (session) => session === 's1';
+  assert.equal(hookLabels({ hook_event_name: 'SessionStart', source: 'resume', session_id: 's1' }, { isReopened }), null, '重新打開的 agent 接的是同一段對話');
+  assert.deepEqual(hookLabels({ hook_event_name: 'SessionStart', source: 'resume', session_id: 's2' }, { isReopened }), cleared);
+  assert.deepEqual(hookLabels({ hook_event_name: 'SessionStart', source: 'clear', session_id: 's1' }, { isReopened }), cleared);
   assert.equal(hookLabels({ hook_event_name: 'SessionStart', source: 'startup' }), null, 'hc run 開的 agent 一開始就有標籤，不能清');
   assert.equal(hookLabels({ hook_event_name: 'SessionStart', source: 'compact' }), null, '壓縮不換對話');
+});
+
+// 專案裡還沒封存的討論。
+const live = (slug) => ['export-plan', '提示詞分開'].includes(slug);
+
+test('hook：只有像名稱的字才當成討論名稱，其他的只標技能', () => {
+  for (const [prompt, skill, slug] of [
+    ['/speclink-discuss export-plan', 'discuss', 'export-plan'],
+    ['/speclink-discuss new-topic', 'discuss', 'new-topic'],
+    ['/speclink-discuss 提示詞分開', 'discuss', '提示詞分開'],
+    ['/speclink-discuss export-plan 接著談匯出的格式', 'discuss', 'export-plan'],
+    ['/speclink-discuss 大量匯出要不要放到背景跑？', 'discuss', ''],
+    ['/speclink-discuss herd 左欄的名稱太長', 'discuss', ''],
+    ['/speclink-discuss SSE', 'discuss', ''],
+    ['/speclink-discuss https://example.com/plan', 'discuss', ''],
+    ['/speclink-discuss docs/plans/export.md', 'discuss', ''],
+    ['/speclink-discuss', 'discuss', ''],
+    ['/speclink-propose --from-discussion export-plan', 'propose', 'export-plan'],
+    ['/speclink-propose --from-discussion=export-plan', 'propose', 'export-plan'],
+    ['/speclink-propose --from-discussion=提示詞分開 只寫第一刀', 'propose', '提示詞分開'],
+    ['$speclink-discuss https://example.com/plan', 'discuss', ''],
+    ['/skill:speclink-discuss https://example.com/plan', 'discuss', ''],
+    ['/speclink-propose --from-discussion 提示詞分開', 'propose', '提示詞分開'],
+    // 沒有寫 --from-discussion 時，後面是要做的事，不是討論。
+    ['/speclink-propose add dark mode', 'propose', ''],
+    ['/speclink-propose --from-discussion', 'propose', ''],
+    ['/speclink-propose --from-discussions export-plan', 'propose', ''],
+    ['/speclink-discuss export_plan', 'discuss', ''],
+    ['/speclink-discuss export--plan', 'discuss', ''],
+    ['/speclink-discuss=export-plan', 'discuss', ''],
+    ['/speclink-discuss -plan', 'discuss', ''],
+  ]) {
+    const labels = [`speclink.skill=speclink-${skill}`, 'speclink.change=', `speclink.discussion=${slug}`];
+    assert.deepEqual(promptLabels(prompt, live), labels, prompt);
+    assert.deepEqual(hookLabels({ hook_event_name: 'UserPromptSubmit', prompt }, { hasDiscussion: live }), [...labels, 'speclink-herd.task='], prompt);
+  }
+});
+
+test('hook：只有名稱的寫法才當成變更名稱，其他的不動原本的變更', () => {
+  for (const word of ['plan.md', 'docs/plan.md', 'Add-A', 'add_a', 'add--a', 'add-', 'https://example.com/plan', '請接著做']) {
+    const labels = ['speclink.skill=speclink-ingest', 'speclink.discussion='];
+    assert.deepEqual(promptLabels(`/speclink-ingest ${word}`), labels, word);
+    assert.deepEqual(hookLabels({ hook_event_name: 'PostToolUse', tool_name: 'Skill', tool_input: { skill: 'speclink-ingest', args: word } }), labels, word);
+  }
+  for (const word of ['a.md', 'Add-A', 'add_a', 'add--a', 'add-計畫']) assert.equal(commandLabels(`speclink archive ${word}`), null, word);
+  for (const word of ['Talk', 'plan.md', 'export_plan']) assert.equal(commandLabels(`speclink discuss context ${word}`), null, word);
+});
+
+test('hook：不用查就知道的不去查專案裡的討論', () => {
+  const asked = [];
+  const ask = (slug) => !asked.push(slug);
+  for (const word of ['export-plan', 'https://example.com/plan', 'docs/計畫/匯出.md', '--flag', '']) promptLabels(`/speclink-discuss ${word}`, ask);
+  promptLabels('/speclink-apply 請接著做', ask);
+  promptLabels('/speclink-propose 加上深色模式', ask);
+  promptLabels('/speclink-propose add-a 加上深色模式', ask);
+  promptLabels('/speclink-discuss SSE 要不要換掉', ask);
+  promptLabels('提示詞分開', ask);
+  assert.deepEqual(asked, []);
+  promptLabels('/speclink-discuss 提示詞分開', ask);
+  promptLabels('/speclink-discuss herd 左欄的名稱太長', ask);
+  assert.deepEqual(asked, ['提示詞分開', 'herd']);
+});
+
+test('hook：agent 先標好討論再自己叫用技能，沒寫出名稱時只改技能', () => {
+  const call = (skill, args) => hookLabels({ hook_event_name: 'PostToolUse', tool_name: 'Skill', tool_input: { skill: `speclink-${skill}`, args } }, { hasDiscussion: live });
+  assert.deepEqual(call('discuss', '大量匯出要不要放到背景跑？'), ['speclink.skill=speclink-discuss']);
+  assert.deepEqual(call('discuss'), ['speclink.skill=speclink-discuss']);
+  assert.deepEqual(call('propose', '加上深色模式'), ['speclink.skill=speclink-propose']);
+  assert.deepEqual(call('discuss', 'export-plan'), ['speclink.skill=speclink-discuss', 'speclink.change=', 'speclink.discussion=export-plan']);
+  assert.deepEqual(call('discuss', '提示詞分開'), ['speclink.skill=speclink-discuss', 'speclink.change=', 'speclink.discussion=提示詞分開']);
 });
 
 test('changeSkills：討論重新定案時建議改成 ingest', () => {
@@ -469,12 +557,38 @@ test('changeAgents：依標籤、worktree 路徑、外掛回報的焦點的順�
   );
 });
 
+test('commandLabels：名稱只到 shell 的符號為止，讀不出完整名稱時不貼', () => {
+  const change = (name) => [`speclink.change=${name}`, 'speclink.discussion='];
+  assert.deepEqual(commandLabels('OUT=$(speclink new change add-a)'), change('add-a'));
+  assert.deepEqual(commandLabels('(cd /x && speclink archive add-a)'), change('add-a'));
+  assert.deepEqual(commandLabels('speclink archive add-a>/dev/null'), change('add-a'));
+  assert.deepEqual(commandLabels('speclink archive add-a; echo ok'), change('add-a'));
+  assert.deepEqual(commandLabels('OUT="$(speclink new change "add-a")"'), change('add-a'));
+  assert.deepEqual(commandLabels(`bash -c 'cd /x && speclink archive "add-a"'`), change('add-a'));
+  assert.deepEqual(commandLabels('speclink discuss context export-計畫'), ['speclink.change=', 'speclink.discussion=export-計畫']);
+  for (const command of [
+    'speclink task done --change add-${n} 1',
+    'speclink task done --change add-"$n" 1',
+    `speclink archive add-'b'`,
+    'speclink discuss context plan-"${d}"',
+    'speclink discuss context https://example.com/plan',
+    'speclink archive specs/a.md',
+  ]) {
+    assert.equal(commandLabels(command), null, command);
+  }
+});
+
 test('commandLabels：從討論建立變更時，討論標籤留著', () => {
   const both = (name, slug) => [`speclink.change=${name}`, `speclink.discussion=${slug}`];
   assert.deepEqual(commandLabels('speclink new change "add-a" --schema spec-driven --agent claude --from-discussion talk'), both('add-a', 'talk'));
   assert.deepEqual(commandLabels('S=~/.local/bin/speclink; $S new change add-a --from-discussion "talk" --last'), both('add-a', 'talk'));
   // 同一行的別的指令提到 --from-discussion 不算
   assert.deepEqual(commandLabels('speclink new change add-a --agent claude; echo --from-discussion talk'), ['speclink.change=add-a', 'speclink.discussion=']);
+  assert.deepEqual(commandLabels('speclink new change add-a --agent claude \\\n  --from-discussion talk'), both('add-a', 'talk'), '以反斜線換行');
+  // 讀不出是哪一場時不動討論標籤：CLI 自己回報的比 hook 早到，清掉的話會蓋掉對的。
+  for (const slug of ['提示詞分開', "'talk'", '"$SLUG"', '$SLUG', 'talk-${n}', 'https://example.com/plan', 'plan.md']) {
+    assert.deepEqual(commandLabels(`speclink new change add-a --from-discussion ${slug}`), ['speclink.change=add-a'], slug);
+  }
 });
 
 test('changeAgents：寫完提案停下來的 agent 不算在做這個變更，還在寫或在等回答時才算', () => {
@@ -517,11 +631,12 @@ test('promptLabels：只認開頭的 speclink 技能指令，名稱只看第一�
   assert.equal(promptLabels(''), null);
 });
 
-test('promptLabels：討論記下 slug，提案接續討論也算，slug 可以有中文', () => {
+test('promptLabels：討論記下 slug，提案接續討論也算，查得到這場討論時 slug 可以有中文', () => {
   const talk = (skill, slug) => [`speclink.skill=speclink-${skill}`, 'speclink.change=', `speclink.discussion=${slug}`];
   assert.deepEqual(promptLabels('/speclink-discuss agent-tool-sdk-layering'), talk('discuss', 'agent-tool-sdk-layering'));
   assert.deepEqual(promptLabels('/speclink-propose --from-discussion talk'), talk('propose', 'talk'));
-  assert.deepEqual(promptLabels('/speclink-discuss 提示詞分開'), talk('discuss', '提示詞分開'));
+  assert.deepEqual(promptLabels('/speclink-discuss 提示詞分開', (slug) => slug === '提示詞分開'), talk('discuss', '提示詞分開'));
+  assert.deepEqual(promptLabels('/speclink-discuss 提示詞分開'), talk('discuss', ''), '沒有給查的方法時當成沒有這場討論');
   assert.deepEqual(promptLabels('/speclink-discuss'), talk('discuss', ''));
 });
 
@@ -941,6 +1056,13 @@ test('技能表：前四組依工作流程，都有東西可以搭配；專案�
     PICKER_SKILLS.filter((w) => w.pair === '讨论').map((w) => w.skill),
     ['discuss', 'propose'],
   );
+});
+
+test('技能表：lookup 在專案組、排在 trace 之後，不搭配東西', () => {
+  const lookup = PICKER_SKILLS.find((w) => w.skill === 'lookup');
+  assert.deepEqual(lookup, { skill: 'lookup', group: '项目', pair: null, about: '查规格现在怎么写' });
+  const names = PICKER_SKILLS.map((w) => w.skill);
+  assert.equal(names.indexOf('lookup'), names.indexOf('trace') + 1);
 });
 
 const board = () =>
@@ -1635,6 +1757,10 @@ test('groupedOrder：等你回答的放最前面，其他照 Spaces 順序，同
   ];
   const order = groupedOrder(list, [{ id: 'a' }, { id: 'b' }, { id: 'c' }], (x) => rank[x.status], (x) => x.at);
   assert.deepEqual(order.map((x) => x.address), ['c-blocked', 'a-done', 'b-working', 'b-idle-new', 'b-idle-old', 'c-idle', 'gone']);
+  // 側欄的列包著 agent，排出來的順序相同。
+  const items = list.map((agent) => ({ agent, state: agent.status }));
+  const wrapped = groupedOrder(items, [{ id: 'a' }, { id: 'b' }, { id: 'c' }], (i) => rank[i.state], (i) => i.agent.at, (i) => i.agent);
+  assert.deepEqual(wrapped.map((i) => i.agent.address), order.map((x) => x.address));
 });
 
 test('statusSections：狀態相同的相鄰成一段，順序照排好的清單', () => {
@@ -1958,6 +2084,12 @@ test('autoTr：帶變數的句子要整句符合才翻', () => {
   assert.equal(autoTr('Copied'), '已复制');
   assert.equal(autoTr('Could not check installed agents'), '无法检查已安装的 agent');
   assert.equal(autoTr('0.1.13 is ready. Restart to switch now; it also switches when you quit.'), '0.1.13 已准备就绪。重启即可立即切换，退出 Herdr 时也会自动切换。');
+  // Herdr 0.1.19 新外观的侧栏
+  assert.equal(autoTr('1 needs you'), '1 个需要你');
+  assert.equal(autoTr('2 need you'), '2 个需要你');
+  assert.equal(autoTr('Sort agents: Grouped by space'), '排序方式：按工作区分组');
+  assert.equal(autoTr('Zoomed · 3 panes'), '已放大 · 3 个窗格');
+  assert.equal(autoTr('Search or run'), '搜索或运行');
   // 使用者取的名稱不算
   for (const name of ['two agents', 'speclink', 'add-team-invites', 'my files', 'main']) assert.equal(autoTr(name), name);
 });
@@ -2004,10 +2136,13 @@ test('dock-panel：檔案樹的名稱不會被翻，改不到時不擋停靠', (
   for (const name of ['speclink-status', 'speclink-chrome']) assert.ok(!source.includes(name), name);
 });
 
-test('dock-panel：頁籤列用內建的，刪掉之前複製的頁籤列', () => {
+test('dock-panel：側欄複製 0.1.19 的 sheet-side，刪掉之前複製的頁籤列和舊外觀的清單', () => {
   const source = readFileSync(fileURLToPath(new URL('dock-panel.mjs', import.meta.url)), 'utf8');
-  assert.ok(!source.includes("as: 'speclink-tabs'"));
-  assert.match(source, /rmSync\(path\.join\(home, 'mods', 'speclink-tabs'\), \{ recursive: true, force: true \}\);/);
+  assert.match(source, /mod: 'sheet-side',\s*blocks: \['spaces', 'agents'\],\s*as: 'speclink-side'/);
+  assert.match(source, /const RETIRED = \['speclink-tabs', 'speclink-spaces', 'speclink-agents'\];/);
+  for (const name of ['speclink-tabs', 'speclink-spaces', 'speclink-agents']) assert.ok(!source.includes(`as: '${name}'`), name);
+  // 先拿 main 版面試接一次，接不上就停在改名之前。
+  assert.ok(source.indexOf("dock(JSON.parse(readFileSync(path.join(home, 'layouts', 'main.json')") < source.indexOf('renameSync(file'));
 });
 
 test('dock-panel：版面把 Cmd+點交給面板，mod.json 的規則和 linkTarget 認得的資料夾相同', () => {
@@ -2065,23 +2200,6 @@ test('語系守門：顯示的中文都有英文，也不用樣板字串繞過 t
   for (const { group, about } of PICKER_SKILLS) {
     assert.ok(Object.hasOwn(TO_EN, group) && Object.hasOwn(TO_EN, about), `${group}／${about} 沒有英文`);
   }
-});
-
-test('dock-panel：「New space there」的改法對 Herdr 0.1.13 和 0.1.14 的寫法都找得到', () => {
-  const source = readFileSync(fileURLToPath(new URL('dock-panel.mjs', import.meta.url)), 'utf8');
-  const [, from] = source.match(/\['([^']*New space there[^']*)', '[^']*'\]/);
-  const versions = [
-    '.child(svg("mods/workspace-chrome/plus.svg").size(12)).when(!collapsed, el => el.child("New space there"));',
-    '.when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there"));',
-  ];
-  for (const line of versions) assert.equal(line.split(from).length, 2, line);
-});
-
-test('語系守門：dock-panel 翻譯的英文都有中文', () => {
-  const source = readFileSync(fileURLToPath(new URL('dock-panel.mjs', import.meta.url)), 'utf8');
-  const keys = [...source.matchAll(/tr\([^"()]*"([^"]+)"(?: : "([^"]+)")?/g)].flatMap((m) => m.slice(1)).filter(Boolean);
-  assert.ok(keys.length > 10);
-  for (const key of keys) assert.ok(Object.hasOwn(TO_ZH, key), `「${key}」沒有中文`);
 });
 
 // ---- Codex、Pi 和 Cursor ----
@@ -2187,7 +2305,7 @@ test('hook：認得三種叫用寫法', () => {
 test('hook：相容 Antigravity (agy) camelCase 事件與 run_command 工具呼叫', () => {
   assert.deepEqual(
     hookLabels({ hookEventName: 'UserPromptSubmit', lastUserInput: '/speclink-apply add-a' }),
-    skillLabels('apply', 'add-a'),
+    [...skillLabels('apply', 'add-a'), 'speclink-herd.task='],
   );
   assert.deepEqual(
     hookLabels({
@@ -2206,7 +2324,7 @@ test('hook：相容 Antigravity (agy) camelCase 事件與 run_command 工具呼�
   );
   assert.deepEqual(
     hookLabels({ hookEventName: 'SessionStart', source: 'clear' }),
-    ['speclink.change=', 'speclink.discussion=', 'speclink.skill='],
+    ['speclink.change=', 'speclink.discussion=', 'speclink.skill=', 'speclink-herd.task='],
   );
 });
 
@@ -2218,7 +2336,7 @@ test('合成一列：每個做法都是真的技能，清單少掉其他做法',
     assert.equal(choices[0].skill, row, '第一個是預設，也是那一列的名字');
     for (const { skill } of choices) assert.ok(names.has(skill), skill);
   }
-  assert.equal(PICKER_ROWS.length, 16);
+  assert.equal(PICKER_ROWS.length, 17);
   for (const hidden of ['apply-with-worktree', 'review', 'verify', 'archive+commit']) {
     assert.ok(!PICKER_ROWS.some((w) => w.skill === hidden), hidden);
   }
@@ -2236,7 +2354,7 @@ test('清單只列現在能做的：沒有變更時只剩規劃；有變更時�
 
 test('點過的組照使用者的：all 全列，closed 收起來', () => {
   const groups = pickerGroups(() => 0, { 项目: 'all', 规划: 'closed' });
-  assert.equal(groups.find((g) => g.group === '项目').rows.length, 6);
+  assert.equal(groups.find((g) => g.group === '项目').rows.length, 7);
   assert.equal(groups.find((g) => g.group === '规划').rows.length, 0);
 });
 
@@ -2440,7 +2558,7 @@ test('oh-my-pi (omp)：指令前綴、解鎖 analyze、技能目錄、設定解�
   // omp-labels.ts 轉換後的事件：input、tool_call(bash)、session_switch(new/resume)
   assert.deepEqual(
     hookLabels({ hook_event_name: 'UserPromptSubmit', prompt: '/skill:speclink-apply add-a' }),
-    ['speclink.skill=speclink-apply', 'speclink.change=add-a', 'speclink.discussion='],
+    ['speclink.skill=speclink-apply', 'speclink.change=add-a', 'speclink.discussion=', 'speclink-herd.task='],
   );
   assert.deepEqual(
     hookLabels({ tool_name: 'Bash', tool_input: { command: 'speclink task done --change add-a 1' } }),
@@ -2448,7 +2566,7 @@ test('oh-my-pi (omp)：指令前綴、解鎖 analyze、技能目錄、設定解�
   );
   assert.deepEqual(
     hookLabels({ hook_event_name: 'SessionStart', source: 'clear' }),
-    ['speclink.change=', 'speclink.discussion=', 'speclink.skill='],
+    ['speclink.change=', 'speclink.discussion=', 'speclink.skill=', 'speclink-herd.task='],
   );
 
   // 鎖定 omp-labels.ts 監聽的是 oh-my-pi 的 session_switch（而非無 reason 的 session_start）

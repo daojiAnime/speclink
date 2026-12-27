@@ -1,10 +1,13 @@
 //! Archive a completed change: apply deltas to canonical specs, inject @trace, snapshot, move.
 
+use crate::keylines::KeyLines;
 use crate::model::{self, Change};
+use crate::station::{self, ScopeReader, StaleReason, StampAnchors, Station, StationId};
 use crate::store::Store;
+use crate::tasks::Counts;
 use crate::util;
 use crate::workspace::Workspace;
-use anyhow::{bail, Result};
+use anyhow::Result;
 
 #[derive(Debug, Clone)]
 pub struct CapCounts {
@@ -44,78 +47,164 @@ pub struct ArchiveOptions {
     /// 工單並存」）；工單隨目錄搬入封存區，成為「曾驗證未通過」標示的化石證據。
     /// 與 `carry_review` 各自獨立——帶走哪種工單是兩個決定，可同時帶。
     pub carry_verify: bool,
+    /// Free fields merged into the change's own in the metadata write that
+    /// stamps `archived_at`, a merged key's value over the change's. Only the
+    /// host kit gives them (the before-command hook's allow); every other
+    /// caller leaves them empty, and empty writes what an archive wrote
+    /// before them. Fields that break the rules by themselves end the archive
+    /// as [`InvalidArchiveFields`]; fields the change cannot take, as a
+    /// refusal that names the change. Both end it before its first write.
+    pub fields: crate::fields::Fields,
 }
 
-/// 未結工單守門（design D4／D5；spec review-station「封存的未結工單守門」與
-/// verify-station「封存的驗證工單守門與雙工單並存」）：任一站工單存在且未帶
-/// 對應的 `--carry-*` → 拒絕、該站三處置齊列；兩站工單並存時兩組處置並列
-/// （只報一站會讓使用者處理完一張再撞一次同樣的牆）。帶旗標時工單隨目錄搬移，
-/// 成為封存側「曾審查／曾驗證未通過」標示的化石證據。皆無工單時零效果——行為
-/// 與導入前完全一致。守門只在此處：每個入口都經 `archive()`。
-fn guard_open_tickets(
-    store: &dyn Store,
-    name: &str,
-    carry_review: bool,
-    carry_verify: bool,
-) -> Result<()> {
-    let stations = [
-        (&crate::station::REVIEW, carry_review),
-        (&crate::station::VERIFY, carry_verify),
-    ];
-    let blocks: Vec<String> = stations
-        .iter()
-        .filter(|(st, carry)| !carry && store.artifact_exists(name, st.doc))
-        .map(|(st, _)| crate::station::open_ticket_disposal(st, name))
-        .collect();
-    if blocks.is_empty() {
-        return Ok(());
+/// The fields an archive merges ([`ArchiveOptions::fields`]) break the rules
+/// of free fields by themselves: a key, a value, or more than a document
+/// holds. The one caller that gives them, the host kit, knows its own defect
+/// by this type. A change that cannot take fields within the rules is not
+/// this: that is a refusal, for the user to clear.
+#[derive(Debug)]
+pub struct InvalidArchiveFields(pub String);
+
+impl std::fmt::Display for InvalidArchiveFields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
     }
-    Err(crate::command::Refusal(blocks.join("\n")).into())
 }
 
-/// 章失效守門（design D5；spec change-lifecycle「封存的章失效守門」）：兩站
-/// 各判一次，章齊備且判 stale → 拒絕並點名站別與破錨原因，指路重跑該站；兩章
-/// 皆 stale 時並列。無章與章欄位不全（Unknown）零效果——行為與導入前一致。
-/// 空 root＝無本地工作樹（remote 封存通道，沿 guard_linked_worktree 的慣例）：
-/// 內容錨無從判定，只判任務錨。
-fn guard_stale_stamps(ws: &Workspace, store: &dyn Store, change: &Change) -> Result<()> {
-    let counts = crate::tasks::counts_for(store, &change.name);
+impl std::error::Error for InvalidArchiveFields {}
+
+/// An archive that cannot be done with the documents as they are: the
+/// structural check found errors, a delta has no operation, or the dated name
+/// is taken. The command layer keeps its code for it (`error`); a host with
+/// status codes of its own knows by this type that the caller can clear it,
+/// and does not answer it as its own failure.
+#[derive(Debug)]
+pub struct NotArchivable(pub String);
+
+impl std::fmt::Display for NotArchivable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotArchivable {}
+
+/// 封存守門看一個品質站的事實。
+pub struct StationFacts<'a> {
+    pub station: &'static Station,
+    /// 這一站有未結的工單。
+    pub open_ticket: bool,
+    /// 這一站的章；沒有完整的章時（[`station::is_stamped`]）不判失效。
+    pub stamp: StampAnchors<'a>,
+}
+
+/// 三道和品質關卡有關的封存守門要的全部事實（remote-stale-stamp-guard D1）。本機的封存
+/// 從儲存組出來，連到遠端的 checkout 從 Server 的回應組出來，判斷只有
+/// [`ArchiveFacts::first_block`] 一份。
+pub struct ArchiveFacts<'a> {
+    pub stations: [StationFacts<'a>; 2],
+    pub counts: Counts,
+    /// None＝沒有工作樹可讀：內容錨不判，只判任務錨。
+    pub read_file: ScopeReader<'a>,
+}
+
+/// 擋下封存的那一道守門與它的證據。
+#[derive(Debug)]
+pub enum ArchiveBlock {
+    /// 有未結工單而沒有帶著走的站。
+    OpenTickets(Vec<&'static Station>),
+    TasksIncomplete(TaskShortfall),
+    /// 章已失效的站與各自的原因。
+    StaleStamps(Vec<(&'static Station, StaleReason)>),
+}
+
+impl ArchiveFacts<'_> {
+    /// 第一道拒絕的守門；全部通過時沒有。順序是未結工單、任務完成度、章失效：
+    ///
+    /// - 未結工單（spec review-station「封存的未結工單守門」、verify-station「封存的驗證
+    ///   工單守門與雙工單並存」）：沒帶對應的 `--carry-*` 就拒絕。兩站都有時一次列出，
+    ///   只報一站會讓使用者處理完一張再撞一次同樣的牆。帶旗標時工單隨目錄搬移，成為封存側
+    ///   「曾審查／曾驗證未通過」標示的化石證據。
+    /// - 任務完成度（spec「單筆封存的任務完成度守門」）：`--mark-tasks-complete` 放行，它的
+    ///   預寫在全部守門之後才做。
+    /// - 章失效（spec「封存的章失效守門」）：章齊備且判 stale 就拒絕。工單開立中的站不入
+    ///   判定：其舊章已被重開的工單取代，處置由未結工單守門承載——舊章在此攔路會把 carry
+    ///   處置堵成死路。
+    pub fn first_block(&self, opts: &ArchiveOptions) -> Option<ArchiveBlock> {
+        let carried = |st: &Station| match st.id {
+            StationId::Review => opts.carry_review,
+            StationId::Verify => opts.carry_verify,
+        };
+        let open: Vec<_> =
+            self.stations.iter().filter(|s| s.open_ticket && !carried(s.station)).map(|s| s.station).collect();
+        if !open.is_empty() {
+            return Some(ArchiveBlock::OpenTickets(open));
+        }
+        if !opts.mark_tasks_complete {
+            if let Some(shortfall) = shortfall(&self.counts) {
+                return Some(ArchiveBlock::TasksIncomplete(shortfall));
+            }
+        }
+        let stale: Vec<_> = self
+            .stations
+            .iter()
+            .filter(|s| !s.open_ticket && station::is_stamped(s.stamp))
+            .filter_map(|s| Some((s.station, station::stale_reason(s.stamp, &self.counts, self.read_file)?)))
+            .collect();
+        (!stale.is_empty()).then_some(ArchiveBlock::StaleStamps(stale))
+    }
+}
+
+impl ArchiveBlock {
+    /// 變更 `name` 的拒絕訊息：點名證據，並列出每一條出路。
+    pub fn message(&self, name: &str) -> String {
+        match self {
+            ArchiveBlock::OpenTickets(stations) => {
+                let disposals: Vec<_> = stations.iter().map(|st| station::open_ticket_disposal(st, name)).collect();
+                disposals.join("\n")
+            }
+            ArchiveBlock::TasksIncomplete(TaskShortfall { complete, total }) => format!(
+                "change '{name}' has {complete}/{total} tasks complete — archive refuses an \
+                 incomplete change; complete the remaining tasks, or pass \
+                 --mark-tasks-complete to check them all and archive"
+            ),
+            ArchiveBlock::StaleStamps(stale) => {
+                let lines: Vec<_> = stale.iter().map(|(st, reason)| stale_stamp_line(st, name, reason)).collect();
+                lines.join("\n")
+            }
+        }
+    }
+}
+
+/// 三道守門（見 [`ArchiveFacts::first_block`]），事實取自儲存與本地工作樹。每個入口都經
+/// [`archive`]，守門只在那裡。
+fn guard_quality_gates(ws: &Workspace, store: &dyn Store, change: &Change, opts: &ArchiveOptions) -> Result<()> {
     // 內容錨讀的是 repo 程式檔（host 側檔案，非 spec 文件）——沿 guard_linked_worktree
-    // 的作法走 util 的通用檔案 helper，引擎流程模組本身不直接呼叫檔案 API。
+    // 的作法走 util 的通用檔案 helper，引擎流程模組本身不直接呼叫檔案 API。空 root＝沒有
+    // 本地工作樹（remote 封存通道），內容錨無從判定。
     let read_file = |p: &str| util::read_scope_bytes(&ws.root, p);
-    let read_file: crate::station::ScopeReader<'_> =
-        if ws.is_local() { Some(&read_file) } else { None };
-
-    let blocks: Vec<String> = [&crate::station::REVIEW, &crate::station::VERIFY]
-        .into_iter()
-        .map(|st| (st, change.meta.anchors(st)))
-        // 工單開立中的站不入失效判定:其舊章已被重開的工單取代,該站的封存
-        // 處置(擋下或 --carry-* 帶走)由未結工單守門承載——舊章在此攔路會把
-        // carry 處置堵成死路。
-        .filter(|(st, _)| !store.artifact_exists(&change.name, st.doc))
-        .filter(|(_, anchors)| crate::station::is_stamped(*anchors))
-        .filter_map(|(st, anchors)| {
-            crate::station::stale_reason(anchors, &counts, read_file)
-                .map(|reason| stale_stamp_block(st, &change.name, &reason))
-        })
-        .collect();
-    if blocks.is_empty() {
-        return Ok(());
+    let facts = ArchiveFacts {
+        stations: [&station::REVIEW, &station::VERIFY].map(|st| StationFacts {
+            station: st,
+            open_ticket: store.artifact_exists(&change.name, st.doc),
+            stamp: change.meta.anchors(st),
+        }),
+        counts: crate::tasks::counts_for(store, &change.name),
+        read_file: if ws.is_local() { Some(&read_file) } else { None },
+    };
+    match facts.first_block(opts) {
+        Some(block) => Err(crate::command::Refusal(block.message(&change.name)).into()),
+        None => Ok(()),
     }
-    Err(crate::command::Refusal(blocks.join("\n")).into())
 }
 
 /// 一站的失效拒絕段落：點名站別、破錨原因與出路。
-fn stale_stamp_block(
-    st: &crate::station::Station,
-    name: &str,
-    reason: &crate::station::StaleReason,
-) -> String {
+fn stale_stamp_line(st: &Station, name: &str, reason: &StaleReason) -> String {
     let why = match reason {
-        crate::station::StaleReason::ContentAnchor { path } => {
+        StaleReason::ContentAnchor { path } => {
             format!("'{path}' changed after the stamp")
         }
-        crate::station::StaleReason::TaskAnchor {
+        StaleReason::TaskAnchor {
             stamped_total,
             total,
             code_complete,
@@ -136,36 +225,34 @@ fn stale_stamp_block(
 /// 那份常數活在 host，core 取用不到，故在此獨立持有）。
 const WORKTREE_BRANCH_PREFIX: &str = "speclink/";
 
-/// linked worktree 環境守門（design D2；spec change-lifecycle「封存的 linked
-/// worktree 環境守門」）：worktree 內封存會把解封存備份寫進 gitignored 的
-/// `.speclink/snapshots/`，隨 `git worktree remove` 一併蒸發，且 delta 套的是
-/// 分支點的過期正典——資料遺失級，故 fail-closed。
+/// 這個 checkout 是哪一個 `speclink/` 分支的 linked worktree；不是就沒有。
 ///
-/// 兩條件同時成立才拒絕：workspace root 的 `.git` 是檔案（linked worktree 特徵，
-/// 與 worktree overlay 的主副本判準同源），且當前分支具 `speclink/` 前綴。主
-/// checkout 在第一個條件即短路，不 spawn git。git 不可用、指令失敗或輸出為空
-/// （detached HEAD）→ 放行，沿 worktree discovery 的 fail-open 慣例。
-fn guard_linked_worktree(ws: &Workspace) -> Result<()> {
+/// 兩條件同時成立才算：`.git` 是檔案（linked worktree 特徵，與 worktree overlay 的
+/// 主副本判準同源），且當前分支具 `speclink/` 前綴。主 checkout 在第一個條件即短路，
+/// 不 spawn git。git 不可用、指令失敗或輸出為空（detached HEAD）→ 沒有，沿 worktree
+/// discovery 的 fail-open 慣例。
+fn linked_worktree_branch(ws: &Workspace) -> Option<String> {
     // 無 host workspace 的派發（Node host store）拿到的是空 root 的合成
     // Workspace——沒有本地環境可判；空 root 接上 ".git" 會變成以行程 cwd
     // 判定，cwd 恰在任何 speclink worktree 內就會誤拒不相干 store 的封存。
-    if !ws.is_local() {
-        return Ok(());
+    // 使用 util::is_linked_worktree 以區分 gitlink file 與真實 linked worktree。
+    if !ws.is_local() || !util::is_linked_worktree(&ws.root) {
+        return None;
     }
-    if !util::is_linked_worktree(&ws.root) {
-        return Ok(());
-    }
-    let Some(branch) = util::git(&ws.root, &["branch", "--show-current"]) else {
+    util::git(&ws.root, &["branch", "--show-current"]).filter(|branch| branch.starts_with(WORKTREE_BRANCH_PREFIX))
+}
+
+/// linked worktree 環境守門（spec change-lifecycle「封存的 linked worktree 環境守門」）。
+/// 規格在本機或在 Server，封存都先過它（speclink-checkout 的遠端封存也呼叫）；`harm` 是
+/// 在這裡封存會怎麼樣，接在「archiving here」後面，依規格的位置不同，由呼叫端給。判斷見
+/// [`linked_worktree_branch`]。
+pub fn guard_linked_worktree(ws: &Workspace, harm: &str) -> Result<()> {
+    let Some(branch) = linked_worktree_branch(ws) else {
         return Ok(());
     };
-    if !branch.starts_with(WORKTREE_BRANCH_PREFIX) {
-        return Ok(());
-    }
     Err(crate::command::Refusal(format!(
         "archive must not run inside a linked worktree — this checkout is on branch \
-         '{branch}', and archiving here writes the unarchive backup into the worktree's \
-         gitignored .speclink/snapshots/ (gone with the worktree) while merging deltas \
-         onto the branch point's stale canon;\n  \
+         '{branch}', and archiving here {harm};\n  \
          land the branch first:  speclink-worktree-merge, then archive from the main checkout"
     ))
     .into())
@@ -586,20 +673,20 @@ struct CapPlan {
 pub enum SkipReason {
     MergeRefused(Vec<MergeViolation>),
     StructuralInvalid,
-    TasksIncomplete { complete: usize, total: usize },
+    TasksIncomplete(TaskShortfall),
 }
 
-/// 未完成的任務計數：具名欄位，讓兩個呼叫端都不必靠 tuple 位置。
-struct TaskShortfall {
-    complete: usize,
-    total: usize,
+/// 未完成的任務計數：單筆封存的守門與 bulk 預檢帶同一份。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TaskShortfall {
+    pub complete: usize,
+    pub total: usize,
 }
 
 /// 任務完成度條件（單筆封存的任務守門與 bulk 預檢共用一支，兩處判斷同源）：
 /// 只有 total > 0 且未全勾才算未完成，零任務的 change 放行。
-fn incomplete_tasks(store: &dyn Store, name: &str) -> Option<TaskShortfall> {
-    let tasks_md = store.read_artifact(name, "tasks.md").unwrap_or_default();
-    let (total, complete, _) = crate::tasks::progress(&crate::tasks::parse(&tasks_md));
+fn shortfall(counts: &Counts) -> Option<TaskShortfall> {
+    let Counts { complete, total, .. } = *counts;
     (total > 0 && complete < total).then_some(TaskShortfall { complete, total })
 }
 
@@ -622,8 +709,7 @@ pub fn skip_reason(store: &dyn Store, change: &Change, opts: &ArchiveOptions) ->
     if opts.mark_tasks_complete {
         return None;
     }
-    incomplete_tasks(store, &change.name)
-        .map(|t| SkipReason::TasksIncomplete { complete: t.complete, total: t.total })
+    shortfall(&crate::tasks::counts_for(store, &change.name)).map(SkipReason::TasksIncomplete)
 }
 
 /// The canonical @trace block: where a requirement came from and when it last
@@ -646,41 +732,29 @@ pub fn archive(
 ) -> Result<ArchiveOutcome> {
     // Environment gate, ahead of every file effect: a linked worktree is the
     // wrong place to archive from at all (see guard_linked_worktree).
-    guard_linked_worktree(ws)?;
+    // worktree 內封存會把解封存備份寫進 gitignored 的 `.speclink/snapshots/`，隨
+    // `git worktree remove` 一併蒸發，且 delta 套的是分支點的過期正典——資料遺失級，
+    // 故 fail-closed。
+    guard_linked_worktree(
+        ws,
+        "writes the unarchive backup into the worktree's gitignored .speclink/snapshots/ (gone with \
+         the worktree) while merging deltas onto the branch point's stale canon",
+    )?;
 
     // Fail-closed gate: archiving stamps and moves the metadata document —
     // refuse a corrupt one before any validation or file effect.
     crate::model::require_valid_meta(store, change)?;
 
-    guard_open_tickets(store, &change.name, opts.carry_review, opts.carry_verify)?;
-
-    // Task-readiness gate (spec「單筆封存的任務完成度守門」): an incomplete change
-    // refuses to archive unless the --mark-tasks-complete flag rides along. The
-    // exemption is the flag itself; the pre-write it implies lands below, after
-    // every gate. Condition mirrors the bulk pre-filter: only total > 0 gates, a
-    // zero-task change passes.
-    if !opts.mark_tasks_complete {
-        if let Some(TaskShortfall { complete, total }) = incomplete_tasks(store, &change.name) {
-            return Err(crate::command::Refusal(format!(
-                "change '{}' has {complete}/{total} tasks complete — archive refuses an \
-                 incomplete change; complete the remaining tasks, or pass \
-                 --mark-tasks-complete to check them all and archive",
-                change.name
-            ))
-            .into());
-        }
-    }
-
-    // 章失效守門（design D5）：任務守門之後、任何檔案效果之前——任務未完成與
-    // 章失效並存時，任務守門先拒且訊息不變。
-    guard_stale_stamps(ws, store, change)?;
+    // 未結工單、任務完成度、章失效，依序；在任何檔案效果之前。`--mark-tasks-complete` 的
+    // 全勾寫入在下面，每一道守門之後。
+    guard_quality_gates(ws, store, change, opts)?;
 
     // One instant for the whole archive: the dated directory prefix and every
     // `@trace updated` stamp share it, so they never straddle midnight.
     let util::NowStamps { date, rfc3339: stamp } = util::now_stamps();
     let dated_name = format!("{date}-{}", change.name);
     if store.archived_change_exists(&dated_name) {
-        bail!("Archived change '{}' already exists", dated_name);
+        return Err(NotArchivable(format!("Archived change '{dated_name}' already exists")).into());
     }
 
     // Single-change archive validates first: a structurally invalid change refuses to
@@ -696,7 +770,7 @@ pub fn archive(
                 .iter()
                 .map(|e| e.replace(": Parse error: ", ": "))
                 .collect();
-            bail!("Validation failed:\n{}", details.join("\n"));
+            return Err(NotArchivable(format!("Validation failed:\n{}", details.join("\n"))).into());
         }
     }
 
@@ -720,10 +794,12 @@ pub fn archive(
             if store.artifact_exists(&change.name, &delta_rel)
                 && !model::has_delta_operation(&delta_text)
             {
-                bail!(
+                return Err(NotArchivable(
                     "Failed to parse delta spec: Invalid format: Delta spec must contain \
 at least one operation (ADDED, MODIFIED, REMOVED, or RENAMED)"
-                );
+                        .to_string(),
+                )
+                .into());
             }
 
             // Read the pre-apply canonical once: it decides fresh-vs-merge, feeds the
@@ -744,6 +820,17 @@ at least one operation (ADDED, MODIFIED, REMOVED, or RENAMED)"
     }
     if !violations.is_empty() {
         return Err(merge_refusal(&change.name, &violations));
+    }
+
+    // The fields to merge, checked with the other gates: by themselves first,
+    // then on a copy of the metadata — the metadata write below makes the
+    // same merge on the same text.
+    if !opts.fields.is_empty() {
+        crate::fields::check(&opts.fields).map_err(|e| InvalidArchiveFields(e.to_string()))?;
+        let Some(meta) = store.read_change_meta(&change.name) else {
+            return Err(cannot_take_fields(&change.name, "the change has no metadata document to hold them"));
+        };
+        merge_fields(store, &change.name, &mut KeyLines::whole(&meta), &opts.fields)?;
     }
 
     // --- 提交階段的第一個效果：--mark-tasks-complete 的代勾。所有守門與純讀計畫已過，
@@ -813,14 +900,13 @@ at least one operation (ADDED, MODIFIED, REMOVED, or RENAMED)"
     // archived_at lands before the move (process-cost-metrics design D3), from the same
     // instant as the dated name. A failed move leaves it on the in-progress change; the
     // retry's `set` replaces it in place, so the document keeps one line. When canonical
-    // specs were already written, a failure names the snapshot location too.
-    crate::model::edit_meta(store, &change.name, |m| m.set("archived_at", &stamp)).map_err(|e| {
-        let backups = backups.as_ref().map_or(String::new(), |b| format!("; {b}"));
-        anyhow::anyhow!(
-            "Failed to write archived_at for '{}': {e} — the change was not moved{backups}",
-            change.name
-        )
-    })?;
+    // specs were already written, a failure names the snapshot location too. The merged
+    // fields ride the same write; a retry merges them in place again.
+    crate::model::edit_meta(store, &change.name, |m| {
+        m.set("archived_at", &stamp)?;
+        merge_fields(store, &change.name, m, &opts.fields)
+    })
+    .map_err(|e| meta_write_failure(e, &change.name, backups.as_ref()))?;
 
     // Move change into the archive under its dated name. The in-progress marker
     // stays untouched on archive (frozen behavior).
@@ -879,6 +965,33 @@ at least one operation (ADDED, MODIFIED, REMOVED, or RENAMED)"
         archived_discussions,
         evidence_recorded,
     })
+}
+
+/// [`crate::fields::merge_change`] for an archive, of fields that are within
+/// the rules by themselves: what fails here is the change's own state (too
+/// many keys once merged, a `fields` block a write cannot replace), in the
+/// check before the first write and in the metadata write alike.
+fn merge_fields(store: &dyn Store, name: &str, lines: &mut KeyLines, fields: &crate::fields::Fields) -> Result<()> {
+    crate::fields::merge_change(store, name, lines, fields).map_err(|e| cannot_take_fields(name, &e.to_string()))
+}
+
+/// The refusal of an archive whose change cannot take the fields to merge.
+/// It names the change and says where the fields come from: the user who
+/// archives did not write them.
+fn cannot_take_fields(name: &str, why: &str) -> anyhow::Error {
+    crate::command::Refusal(format!("cannot archive '{name}' with the fields the host adds at the archive: {why}")).into()
+}
+
+/// The failure of the metadata write that stamps `archived_at`, with where the
+/// backups are when there are any. A refusal of the merged fields stays a
+/// refusal under this message.
+fn meta_write_failure(e: anyhow::Error, change: &str, backups: Option<&String>) -> anyhow::Error {
+    let backups = backups.map_or(String::new(), |b| format!("; {b}"));
+    let message = format!("Failed to write archived_at for '{change}': {e} — the change was not moved{backups}");
+    match e.downcast::<crate::command::Refusal>() {
+        Ok(_) => crate::command::Refusal(message).into(),
+        Err(_) => anyhow::anyhow!(message),
+    }
 }
 
 /// Parse a canonical spec into (header, requirement blocks). `header` is everything up to the

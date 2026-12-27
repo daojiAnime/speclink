@@ -9,7 +9,7 @@ import { changeList } from "./changeList";
 
 export const REMOTE_KEY = "remote:c1/demo/backend";
 
-/** remote capability 描述：直達／組合真、不支援假（決策 1 矩陣）。 */
+/** remote capability 描述：直達／組合真、不支持假（決策 1 矩陣）。 */
 export const REMOTE_CAPS: WorkspaceCapabilities = {
   listChanges: true,
   listSpecs: true,
@@ -40,7 +40,7 @@ export const REMOTE_CAPS: WorkspaceCapabilities = {
   liveUpdates: true,
 };
 
-/** 假 remote dataSource：直達方法回真值樣本；其餘不支援方法拒絕（鏡射 remote adapter）。 */
+/** 假 remote dataSource：直達方法回真值樣本；其餘不支持方法拒絕（鏡射 remote adapter）。 */
 export function fakeRemoteDs(over: Partial<SpeclinkDataSource> = {}): SpeclinkDataSource {
   const refuse = () => Promise.reject(new Error("此 server 尚未提供——功能已停用"));
   return {

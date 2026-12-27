@@ -126,7 +126,7 @@ describe("ProposalDoc 章節標籤", () => {
 
   it("提案模板章節渲染中文標籤，英文標題不直出", () => {
     render(<ProposalDoc content={PROPOSAL_MD} deltaCaps={[]} />);
-    for (const label of ["為什麼", "變更內容", "非目標", "能力", "影響"]) {
+    for (const label of ["为什么", "变更内容", "非目标", "能力", "影响"]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
     expect(screen.getByText("動機段落。")).toBeTruthy();
@@ -139,32 +139,32 @@ describe("ProposalDoc 章節標籤", () => {
     const md = "## Context\n\n背景內文。\n\n## Decisions\n\n決策內文。\n\n## Risks / Trade-offs\n\n風險內文。\n";
     render(<ProposalDoc content={md} deltaCaps={[]} />);
     expect(screen.getByText("背景")).toBeTruthy();
-    expect(screen.getByText("決策")).toBeTruthy();
-    expect(screen.getByText("風險與取捨")).toBeTruthy();
+    expect(screen.getByText("决策")).toBeTruthy();
+    expect(screen.getByText("风险与权衡")).toBeTruthy();
     expect(screen.queryByText("Context")).toBeNull();
     expect(screen.queryByText(/Trade-offs/)).toBeNull();
   });
 
   it("白名單外標題以原文成段（不翻譯），內文照排", () => {
-    const md = "## Decisions\n\n### D1 章節切分：白名單映射\n\n決策細節。\n\n## 自訂章節\n\n自訂內文。\n";
+    const md = "## Decisions\n\n### D1 章節切分：白名單映射\n\n決策細節。\n\n## 自定义章節\n\n自定义內文。\n";
     render(<ProposalDoc content={md} deltaCaps={[]} />);
-    expect(screen.getByText("決策")).toBeTruthy();
+    expect(screen.getByText("决策")).toBeTruthy();
     // 自訂決策標題照 prose 渲染；自訂章節以原文為段標題。
     expect(screen.getByText(/D1 章節切分/)).toBeTruthy();
-    expect(screen.getByText("自訂章節")).toBeTruthy();
-    expect(screen.getByText("自訂內文。")).toBeTruthy();
+    expect(screen.getByText("自定义章節")).toBeTruthy();
+    expect(screen.getByText("自定义內文。")).toBeTruthy();
   });
 
   it("模板附註 (optional) 於比對前剝除", () => {
     render(<ProposalDoc content={"## Non-Goals (optional)\n\n- 不做\n"} deltaCaps={[]} />);
-    expect(screen.getByText("非目標")).toBeTruthy();
+    expect(screen.getByText("非目标")).toBeTruthy();
     expect(screen.queryByText(/Non-Goals/)).toBeNull();
   });
 
   // spec「章節標題為 16px 粗體」（desktop-change-doc-views design D2 單一常數）。
   it("章節標題為 16px 粗體款式（引用共用常數）", () => {
     render(<ProposalDoc content={PROPOSAL_MD} deltaCaps={[]} />);
-    const label = screen.getByText("為什麼");
+    const label = screen.getByText("为什么");
     for (const cls of SECTION_HEADING_CLS.split(" ")) expect(label.className).toContain(cls);
     expect(label.className).toContain("text-base");
     expect(label.className).toContain("font-semibold");
@@ -188,6 +188,6 @@ describe("DocumentViewer", () => {
 
   it("shows an empty state when content is null", () => {
     render(<DocumentViewer content={null} />);
-    expect(screen.getByText(/選擇|no document|select/i)).toBeTruthy();
+    expect(screen.getByText(/选择|no document|select/i)).toBeTruthy();
   });
 });

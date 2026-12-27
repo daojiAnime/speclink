@@ -8,7 +8,7 @@ use crate::common;
 
 use speclink_protocol::command::ReviewScopeEntryDto;
 use speclink_protocol::error::{ErrorReason, ErrorResponse};
-use speclink_remote::client::Client;
+use speclink_remote::client::{ArchiveFlags, Client};
 use speclink_server::audit::AuditActor;
 use speclink_server::identity::MembershipRole;
 fn client(base: &str, token: &str) -> Client {
@@ -233,7 +233,8 @@ fn stamp_accepts_a_declared_missing_partition_and_rejects_a_bad_one() {
         .expect("declared-missing partition stamps");
     let meta = meta_doc(&f);
     assert!(meta.contains("- path: src/lib.rs"), "surviving file anchored: {meta}");
-    assert!(!meta.contains("src/gone.rs"), "declared-missing path must not anchor: {meta}");
+    assert!(!meta.contains("- path: src/gone.rs"), "declared-missing path must not anchor: {meta}");
+    assert!(meta.contains("reviewed_missing:\n  - src/gone.rs\n"), "the stamp records the declared-missing path: {meta}");
     assert!(ticket_doc(&f).is_none(), "stamp deletes the ticket");
 }
 
@@ -276,7 +277,8 @@ fn carry_review_rides_the_wire_so_remote_keeps_all_three_disposals() {
     let c = client(&f.base, &f.pat);
     c.station_add_round("review", "demo-change", CLEAN_ROUND).expect("round");
 
-    c.archive("demo-change", true, false).expect("carry-review archives over the wire");
+    c.archive("demo-change", ArchiveFlags { carry_review: true, ..Default::default() })
+        .expect("carry-review archives over the wire");
     assert!(ticket_doc(&f).is_none(), "the change (with its ticket) left the active area");
 }
 

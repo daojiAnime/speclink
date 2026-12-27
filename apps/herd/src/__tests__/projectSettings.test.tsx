@@ -1,0 +1,809 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { emit } from "@tauri-apps/api/event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { editorText, typeInEditor } from "../../../../packages/ui/src/__tests__/helpers/codemirror";
+import type { Board } from "../board";
+import type { ProjectSettings } from "../projectSettings";
+import type { HerdState, Project } from "../herdState";
+import { fakeTerminals, main } from "./fakeTerminals";
+import { onMac, press } from "./onMac";
+import { agentList, board, group, herdState, openApp, openMenu, project, row, scan, select, speclinkStatus } from "./openApp";
+import { isClosed, OPEN, openByKeys, option, pick, picker, submit } from "./pickerParts";
+
+type Commands = Parameters<typeof openApp>[1];
+
+const ACME = "/work/acme-web";
+
+/** 後端目前的设置檔。 */
+function projectSettings(workflow: Partial<ProjectSettings["workflow"]> = {}, extra: Partial<ProjectSettings> = {}): ProjectSettings {
+  return {
+    specDir: "speclink",
+    app: { tools: ["claude"], customTools: [], parseError: null },
+    workflow: {
+      locale: "tw",
+      specLocale: null,
+      tdd: true,
+      audit: false,
+      worktree: false,
+      conversation: null,
+      context: "這是原本的说明",
+      rules: { tasks: ["先寫失敗測試"] },
+      review: { baseline: "extend", critical: [], warning: [], suggestion: [] },
+      reviewBaselineSmells: [],
+      subagentModel: { review: {}, verify: {}, choices: {} },
+      builtinSubagentModels: { claude: ["opus"] },
+      schemaArtifacts: ["proposal", "tasks"],
+      schemaName: "spec-driven",
+      schemaKnown: true,
+      parseError: null,
+      ...workflow,
+    },
+    configAgents: ["claude"],
+    ...extra,
+  };
+}
+
+const projects = (acme: Partial<Project> = {}) =>
+  herdState({ projects: [project("acme-web", [row()], acme), project("acme-api", [row({ address: "t18k" })])] });
+
+/** 打开 app，並準備好可以換掉內容的设置檔。 */
+function start(commands: Commands = {}, first = projectSettings(), state: HerdState = projects()) {
+  const terminals = fakeTerminals();
+  const file = { now: first };
+  const app = openApp(state, { ...terminals.commands, read_project_settings: () => file.now, read_schemas: () => [], ...commands });
+  return {
+    app,
+    terminals,
+    /** 別人改了设置檔。 */
+    change: async (workflow: Partial<ProjectSettings["workflow"]>, extra: Partial<ProjectSettings> = {}) => {
+      file.now = projectSettings({ ...file.now.workflow, ...workflow }, extra);
+      await app.sendChanged("acme-web");
+    },
+  };
+}
+
+const openPage = async (name = "acme-web") => userEvent.click(within(await group(name)).getByRole("button", { name }));
+const button = (name: string | RegExp) => main().getByRole<HTMLButtonElement>("button", { name });
+const heading = (name: string) => main().findByRole("heading", { name });
+const page = (name: string) =>
+  userEvent.click(within(main().getByRole("navigation", { name: "项目设置分类" })).getByRole("button", { name }));
+
+/** 從看板打开项目设置。 */
+async function open(...args: Parameters<typeof start>) {
+  const started = start(...args);
+  await openPage();
+  await userEvent.click(await main().findByRole("button", { name: "项目设置" }));
+  await heading("项目说明");
+  return started;
+}
+/** 從左欄的菜单打开。 */
+const openFromMenu = async (name: string) =>
+  userEvent.click(await (await openMenu(name)).findByRole("menuitem", { name: "项目设置…" }));
+
+/** 编辑中的內容。 */
+const draft = () => editorText(screen.getByRole("main"));
+/** 改项目说明，不保存。 */
+async function edit(text = "我的说明") {
+  await userEvent.click(button("编辑"));
+  typeInEditor(screen.getByRole("main"), text);
+}
+const question = () => screen.findByRole("alertdialog", { name: "要放弃未保存的修改吗？" });
+const answer = async (name: string) => userEvent.click(within(await question()).getByRole("button", { name }));
+const asked = () => screen.queryByRole("alertdialog");
+/** 按 Esc 回去；焦點先離開编辑器，才不會當成正在打字。 */
+const goBack = async () => {
+  act(() => (document.activeElement as HTMLElement).blur());
+  await userEvent.keyboard("{Escape}");
+};
+/** 上方那一列的頁籤，與選取中的那一個。 */
+const bar = () => within(main().getByRole("tablist", { name: "项目的页面" }));
+const tabs = () => bar().getAllByRole("tab").map((tab) => tab.textContent);
+const tab = (name: string | RegExp) => bar().getByRole("tab", { name });
+const chosen = () => bar().queryByRole("tab", { selected: true })?.textContent;
+/** 正在设置哪個项目。 */
+const configured = () => document.querySelector("aside [aria-current]")!.textContent;
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("打开项目设置", () => {
+  it("從看板進入：上方那一列還在，「项目设置」是選取的；左欄照常列出 agent，並標出正在设置的项目", async () => {
+    const archived = [{ name: "2026-12-01-old", date: "2026-12-01" }] as Board["archivedChanges"];
+    const { app } = await open({ read_board: () => board([], { archivedChanges: archived }) });
+    expect(main().getByText("這是原本的说明")).toBeTruthy();
+    await waitFor(() => expect(tabs()).toEqual(["变更", "已归档1", "规范", "手册"]));
+    expect(chosen()).toBeUndefined();
+    expect(button("项目设置").getAttribute("aria-pressed")).toBe("true");
+    expect(within(await group("acme-api")).getByRole("button", { name: / t18k / })).toBeTruthy();
+    expect(configured()).toContain("acme-web");
+    expect(app.calls("read_project_settings")[0]).toEqual({ project: ACME });
+    await app.expectAccessible();
+
+    await goBack();
+    expect(await heading("提案中")).toBeTruthy();
+    expect(chosen()).toBe("变更");
+    expect(button("项目设置").getAttribute("aria-pressed")).not.toBe("true");
+  });
+
+  it("從別的项目的菜单進入，按 Esc 回去時是原本的终端，沒有重新連線", async () => {
+    const { terminals } = start();
+    await select("t17p");
+    await terminals.ready("t17p");
+    await openFromMenu("acme-api");
+    await heading("项目说明");
+    expect(configured()).toContain("acme-api");
+
+    await goBack();
+    expect(configured()).toContain("t17p");
+    expect(terminals.opened).toHaveLength(1);
+    expect(terminals.latest("t17p").closed).toBe(false);
+  });
+
+  it.each(["变更", "规范"])("按上方的「%s」：離開项目设置並打开那一頁", async (name) => {
+    await open();
+    await userEvent.click(tab(name));
+    await waitFor(() => expect(chosen()).toBe(name));
+    expect(main().queryByRole("heading", { name: "项目说明" })).toBeNull();
+    expect(asked()).toBeNull();
+  });
+
+  it("從別的项目的终端打开的，按上方的頁也是正在设置的那個项目", async () => {
+    const { terminals } = start();
+    await select("t17p");
+    await terminals.ready("t17p");
+    await openFromMenu("acme-api");
+    await heading("项目说明");
+    await userEvent.click(tab("规范"));
+    await waitFor(() => expect(chosen()).toBe("规范"));
+    expect(configured()).toContain("acme-api");
+  });
+
+  it("有修改時按上方的頁先問；「继续编辑」留在原地，「放弃」才過去", async () => {
+    await open();
+    await edit();
+    await userEvent.click(tab("变更"));
+    await answer("继续编辑");
+    expect(draft()).toBe("我的说明");
+    expect(chosen()).toBeUndefined();
+    await userEvent.click(tab("变更"));
+    await answer("放弃");
+    expect(await heading("提案中")).toBeTruthy();
+  });
+
+  it("归档了一個变更：上方的數量跟著變", async () => {
+    let archivedChanges: Board["archivedChanges"] = [];
+    const { app } = await open({ read_board: () => board([], { archivedChanges }) });
+    await waitFor(() => expect(tabs()[1]).toBe("已归档0"));
+    archivedChanges = [{ name: "2026-12-01-old", date: "2026-12-01" }] as Board["archivedChanges"];
+    await app.sendChanged("acme-web");
+    await waitFor(() => expect(tabs()[1]).toBe("已归档1"));
+  });
+
+  it("要不要放弃的對話框和「添加项目」是同一種樣子", async () => {
+    await open();
+    await edit();
+    await userEvent.click(tab("变更"));
+    const look = (dialog: HTMLElement, cancel: string) =>
+      [within(dialog).getByRole("heading"), within(dialog).getByRole("button", { name: cancel })].map((one) => one.className);
+    const asking = look(await question(), "继续编辑");
+    await answer("继续编辑");
+    await userEvent.click(screen.getByRole("button", { name: "添加项目" }));
+    expect(look(await screen.findByRole("alertdialog", { name: "添加项目" }), "取消")).toEqual(asking);
+    expect(asking[0]).toContain("text-lg");
+  });
+
+  it("鍵盤移到上方的頁籤時不會離開，按 Enter 才過去", async () => {
+    await open();
+    act(() => tab("规范").focus());
+    expect(await heading("项目说明")).toBeTruthy();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(chosen()).toBe("规范"));
+  });
+
+  it("再按一次「项目设置」沒有作用；按「技能」打开跳窗，修改都留著", async () => {
+    await open();
+    await edit();
+    await userEvent.click(button("项目设置"));
+    expect(asked()).toBeNull();
+    expect(draft()).toBe("我的说明");
+    await userEvent.click(button("技能"));
+    expect(picker().getByText("acme-web")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await isClosed();
+    expect(draft()).toBe("我的说明");
+  });
+
+  it("從项目设置打开 app 的设置，返回之後還在项目设置的同一頁；再按 Esc 回到原本的地方", async () => {
+    await open();
+    await page("产出规则");
+    await userEvent.click(screen.getByRole("button", { name: "设置" }));
+    expect(main().queryByRole("heading", { name: "产出规则" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "离开设置" }));
+    expect(await heading("产出规则")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(await heading("提案中")).toBeTruthy();
+  });
+
+  it("按 Esc 也回去；正在打字時不會，有沒保存的修改時先問", async () => {
+    await open();
+    await userEvent.keyboard("{Escape}");
+    expect(await heading("提案中")).toBeTruthy();
+
+    await userEvent.click(await main().findByRole("button", { name: "项目设置" }));
+    await heading("项目说明");
+    await edit();
+    act(() => main().getByRole("textbox").focus());
+    await userEvent.keyboard("{Escape}");
+    expect(asked()).toBeNull();
+    expect(draft()).toBe("我的说明");
+
+    await goBack();
+    await question();
+    // 對話框先用掉這個 Esc，等於「继续编辑」。
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(asked()).toBeNull());
+    expect(draft()).toBe("我的说明");
+  });
+
+  it("沒有技能的提示可以直接到那個项目的「AI 工具」；有沒保存的修改時先問", async () => {
+    await open({ start_agent: () => Promise.reject({ kind: "skillMissing", agent: "codex" }) });
+    await userEvent.click(screen.getByRole("button", { name: "在 acme-api 打开新的 agent" }));
+    await screen.findByText("acme-api 没有 Codex 的 Speclink 技能");
+    await edit();
+    await userEvent.click(screen.getByRole("button", { name: "到“AI 工具”安装" }));
+    await answer("放弃");
+    await heading("AI 工具");
+    expect(configured()).toContain("acme-api");
+  });
+
+  it("提示說的就是正在设置的项目時，只換到「AI 工具」那一頁，修改留著", async () => {
+    await open({ start_agent: () => Promise.reject({ kind: "skillMissing", agent: "codex" }) });
+    await edit();
+    await userEvent.click(screen.getByRole("button", { name: "在 acme-web 打开新的 agent" }));
+    await userEvent.click(await screen.findByRole("button", { name: "到“AI 工具”安装" }));
+    await waitFor(() => expect(screen.queryByText(/也可以在项目的 \.speclink\.yaml/)).toBeNull());
+    await heading("AI 工具");
+    expect(asked()).toBeNull();
+    await page("项目说明");
+    expect(draft()).toBe("我的说明");
+  });
+
+  it.each<[string, Commands]>([
+    ["還沒发送就知道沒有", { read_skills: () => ({ ...scan("claude"), skills: [] }) }],
+    ["发送時才發現沒有", { start_agent: () => Promise.reject({ kind: "skillMissing", agent: "claude" }) }],
+  ])("技能跳窗%s：也可以直接到「AI 工具」，跳窗關掉，修改留著", async (_, commands) => {
+    onMac();
+    await open(commands);
+    await edit();
+    await openByKeys();
+    await waitFor(() => option("discuss"));
+    await pick("lookup");
+    if (commands!.start_agent) await userEvent.click(submit(OPEN));
+    await userEvent.click(await picker().findByRole("button", { name: "到“AI 工具”安装" }));
+    await isClosed();
+    await heading("AI 工具");
+    await page("项目说明");
+    expect(draft()).toBe("我的说明");
+  });
+
+  it.each([{ state: "none" }, { state: "needsAdopt", renames: false }, { state: "remote" }])(
+    "$state 的项目沒有這一項",
+    async (status) => {
+      start({ project_speclink: () => speclinkStatus(status as never) });
+      await openPage();
+      await main().findByRole("tablist", { name: "项目的页面" });
+      await waitFor(() => expect(main().queryByText("读取中…")).toBeNull());
+      expect(main().queryByRole("button", { name: "项目设置" })).toBeNull();
+      expect((await openMenu("acme-web")).queryByRole("menuitem", { name: "项目设置…" })).toBeNull();
+    },
+  );
+
+  it("讀不懂设置檔的项目也有，打开之後说明原因", async () => {
+    const reason = "`remote:` 少了網址";
+    start({
+      project_speclink: () => speclinkStatus({ state: "broken", reason } as never),
+      read_project_settings: () => Promise.reject(reason),
+    });
+    await openFromMenu("acme-web");
+    expect(await main().findByText(reason)).toBeTruthy();
+    // 沒有看板，上方只有「Agent」與打开 agent 的按鈕。
+    expect(tabs()).toEqual(["Agent1"]);
+    expect([chosen(), button("项目设置").getAttribute("aria-pressed")]).toEqual([undefined, "true"]);
+    expect(button("打开 Claude Code")).toBeTruthy();
+    await userEvent.click(tab(/^Agent/));
+    await waitFor(() => expect(chosen()).toBe("Agent1"));
+    expect(main().getByText("读不懂这个项目的 Speclink 配置")).toBeTruthy();
+  });
+
+  it("设置檔壞掉時打开，修好之後上方換成四頁", async () => {
+    let state = "broken";
+    const { change } = start(
+      { project_speclink: () => speclinkStatus({ state, reason: "第 3 行讀不懂" } as never) },
+      projectSettings({ parseError: "第 3 行讀不懂" }),
+    );
+    await openFromMenu("acme-web");
+    await heading("项目说明");
+    expect(tabs()).toEqual(["Agent1"]);
+    state = "ready";
+    await change({ parseError: null });
+    await waitFor(() => expect(tabs()).toEqual(["变更", "已归档0", "规范", "手册"]));
+    expect(main().queryByRole("button", { name: "打开 Claude Code" })).toBeNull();
+  });
+
+  it("设置檔壞掉，hc 又停了：不能打开 agent", async () => {
+    const { app } = start({ project_speclink: () => speclinkStatus({ state: "broken", reason: "第 3 行讀不懂" } as never) });
+    await openFromMenu("acme-web");
+    await heading("项目说明");
+    expect(button("打开 Claude Code").disabled).toBe(false);
+    await app.send({ ...projects(), connection: { state: "notRunning", version: null } });
+    expect(button("打开 Claude Code").disabled).toBe(true);
+  });
+
+  it("在终端裡启用之後，再打开菜单就有這一項", async () => {
+    let state = "none";
+    start({ project_speclink: () => speclinkStatus({ state } as never) });
+    expect((await openMenu("acme-web")).queryByRole("menuitem", { name: "项目设置…" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    state = "ready";
+    expect(await (await openMenu("acme-web")).findByRole("menuitem", { name: "项目设置…" })).toBeTruthy();
+  });
+
+  it("项目被移出列表：沒有修改時離開，有修改時留著", async () => {
+    const { app } = await open();
+    const removed = herdState({ projects: [project("acme-api")] });
+    await edit();
+    await app.send(removed);
+    expect(draft()).toBe("我的说明");
+    await userEvent.click(button("取消"));
+    await waitFor(() => expect(main().queryByRole("heading", { name: "项目说明" })).toBeNull());
+  });
+
+  it("移出之後又放回来：修改還在，並重新監看、補讀一次", async () => {
+    const { app } = await open();
+    await edit();
+    await app.send(herdState({ projects: [project("acme-api")] }));
+    // 移出的這段期間文件改變了：後端不看清單以外的项目，監看就停了。
+    await app.sendChanged("acme-web");
+    const count = (command: string) => app.calls(command).length;
+    const before = [count("watch_board"), count("read_project_settings")];
+    await app.send(projects());
+    await waitFor(() => expect([count("watch_board"), count("read_project_settings")]).toEqual(before.map((n) => n + 1)));
+    expect(app.calls("watch_board").pop()).toEqual({ project: ACME });
+    expect(draft()).toBe("我的说明");
+  });
+
+  it("hc 停掉時设置還在", async () => {
+    const { app } = await open();
+    await app.send({ ...projects(), connection: { state: "notRunning", version: null } });
+    expect(main().getByRole("heading", { name: "项目说明" })).toBeTruthy();
+    expect(button("请 agent 更新").disabled).toBe(true);
+  });
+
+  it("⌘T 打开在正在设置的项目", async () => {
+    onMac();
+    const { app } = start({ start_agent: () => new Promise(() => {}) });
+    await openPage();
+    await openFromMenu("acme-api");
+    await heading("项目说明");
+    await act(async () => void press("t"));
+    await waitFor(() => expect(app.calls("start_agent")).toHaveLength(1));
+    expect(app.calls("start_agent")[0]).toMatchObject({ start: { project: "/work/acme-api" } });
+  });
+
+  it("⌘⇧N 的技能跳窗用正在设置的项目", async () => {
+    onMac();
+    start();
+    await openPage();
+    await openFromMenu("acme-api");
+    await heading("项目说明");
+    await openByKeys();
+    expect(picker().getByText("acme-api")).toBeTruthy();
+    await waitFor(() => option("discuss"));
+  });
+});
+
+describe("六頁", () => {
+  it("每一頁都打得開，沒有无障礙问题", async () => {
+    const { app } = await open();
+    for (const name of ["产出规则", "审查规则", "子代理模型"]) {
+      await page(name);
+      await heading(name);
+      await app.expectAccessible();
+    }
+    const named = (role: string, names: string[]) => {
+      for (const name of names) expect(main().getByRole(role, { name })).toBeTruthy();
+      expect(main().getAllByRole(role)).toHaveLength(names.length);
+    };
+    await page("产出流程");
+    await heading("产出流程");
+    named("combobox", ["当前使用的产出流程", "locale", "spec_locale", "对话用语"]);
+    named("switch", ["tdd", "audit", "worktree"]);
+    await app.expectAccessible({ labelled: true });
+    await page("AI 工具");
+    named("switch", ["claude", "codex", "copilot", "pi", "cursor", "agy", "omp"]);
+    await app.expectAccessible({ labelled: true });
+  });
+
+  it("改产出规则：只发送那一張卡", async () => {
+    const { app } = await open();
+    await page("产出规则");
+    await userEvent.click(button("编辑"));
+    typeInEditor(main().getByRole("region", { name: "tasks" }), "\n更新文档", { append: true });
+    await userEvent.click(button(/^保存/));
+    await waitFor(() => expect(app.calls("write_workflow_content")).toHaveLength(1));
+    expect(app.calls("write_workflow_content")).toEqual([
+      { project: ACME, content: { rules: [["proposal", []], ["tasks", ["先寫失敗測試", "更新文档"]]] } },
+    ]);
+    expect(await main().findByText("更新文档")).toBeTruthy();
+  });
+
+  it("每一種保存都交给對應的動作", async () => {
+    const { app } = await open();
+    await edit();
+    await userEvent.click(button(/^保存/));
+    await waitFor(() => expect(app.calls("write_workflow_content")).toEqual([{ project: ACME, content: { context: "我的说明" } }]));
+    await page("产出流程");
+    await userEvent.click(main().getByRole("switch", { name: "audit" }));
+    await userEvent.click(button("保存"));
+    await waitFor(() => expect(app.calls("write_workflow_fields")).toEqual([
+      { project: ACME, fields: { locale: "tw", specLocale: null, tdd: true, audit: true, worktree: false, conversation: null } },
+    ]));
+    await page("AI 工具");
+    await userEvent.click(main().getByRole("switch", { name: "codex" }));
+    await userEvent.click(button("保存"));
+    await waitFor(() => expect(app.calls("write_tools")).toEqual([{ project: ACME, tools: ["claude", "codex"] }]));
+  });
+
+  it("设置檔有語法錯誤：前五頁说明原因、不能保存，「AI 工具」照常可用", async () => {
+    await open({}, projectSettings({ context: null, rules: {}, parseError: "第 3 行少了一個引號" }));
+    for (const name of ["项目说明", "产出规则", "审查规则", "子代理模型"]) {
+      await page(name);
+      expect(main().getByText(/第 3 行少了一個引號/)).toBeTruthy();
+      expect(button("编辑").disabled).toBe(true);
+    }
+    await page("产出流程");
+    expect(main().getByText(/第 3 行少了一個引號/)).toBeTruthy();
+    expect(button("保存").disabled).toBe(true);
+    await page("AI 工具");
+    expect(main().queryByText(/第 3 行少了一個引號/)).toBeNull();
+    expect(button("保存").disabled).toBe(false);
+  });
+
+  it("寫不進去：说明原因，修改的內容還在", async () => {
+    await open({ write_workflow_content: () => Promise.reject("error.noSpecs") });
+    await edit();
+    await userEvent.click(button(/^保存/));
+    expect(await main().findByText("这个项目的文件夹里没有规范")).toBeTruthy();
+    expect(draft()).toBe("我的说明");
+  });
+
+  it("讀不到：整頁说明原因，可以重試", async () => {
+    let broken = true;
+    const read = () => (broken ? Promise.reject("error.notFolder") : projectSettings());
+    const { app } = start({ read_project_settings: read });
+    await openPage();
+    await userEvent.click(await main().findByRole("button", { name: "项目设置" }));
+    expect(await main().findByText("读不到这个项目的设置")).toBeTruthy();
+    expect(main().getByText("找不到这个文件夹")).toBeTruthy();
+    await app.expectAccessible();
+    broken = false;
+    await userEvent.click(button("再试一次"));
+    expect(await main().findByText("這是原本的说明")).toBeTruthy();
+  });
+
+  it("打开产出流程的資料夾", async () => {
+    const custom = { name: "mine", source: "project", path: "/work/acme-web/speclink/schemas/mine", artifactIds: [], artifacts: [], error: null };
+    const { app } = await open({ read_schemas: () => [custom] });
+    await page("产出流程");
+    await userEvent.click(await main().findByRole("button", { name: /文件夹/ }));
+    expect(app.calls("reveal_schema")).toEqual([{ project: ACME, path: custom.path }]);
+  });
+});
+
+it("主區正在看的那一個是收起來的：從项目设置回來不算換，仍是收起來的", async () => {
+  const { terminals } = start({}, projectSettings(), herdState({ projects: [project("acme-web", [row({ address: "t1" }), row({ address: "t218", parent: "t1", depth: 1 })])] }));
+  await select("t218");
+  await terminals.ready("t218");
+  await userEvent.click(screen.getByRole("button", { name: "收起 t1 打开的终端" }));
+  await openFromMenu("acme-web");
+  await goBack();
+  expect(main().getByText("t218")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "展开 t1 打开的终端" })).toBeTruthy();
+  expect(document.querySelector("aside [aria-current]")).toBeNull();
+});
+
+describe("沒有保存的修改", () => {
+  it("點左欄的 agent 先問；「继续编辑」留在原地，「放弃」才過去", async () => {
+    const { app, terminals } = await open();
+    await edit();
+    await select("t17p");
+    await question();
+    await app.expectAccessible({ menuOpen: true });
+    expect(terminals.opened).toEqual([]);
+    await answer("继续编辑");
+    expect(draft()).toBe("我的说明");
+    await select("t17p");
+    await answer("放弃");
+    await terminals.ready("t17p");
+    expect(main().queryByRole("heading", { name: "项目说明" })).toBeNull();
+  });
+
+  it("⌘J 要到收起來的 agent：選「继续编辑」時不展开，選「放弃」才展开", async () => {
+    onMac();
+    const state = herdState({
+      projects: [project("acme-web", [row({ address: "t1" }), row({ address: "t218", parent: "t1", depth: 1, state: "blocked" })])],
+    });
+    await open({}, projectSettings(), state);
+    const arrow = () => screen.getByRole("button", { name: /t1 打开的终端$/ }).getAttribute("aria-expanded");
+    await userEvent.click(screen.getByRole("button", { name: "收起 t1 打开的终端" }));
+    await edit();
+    await act(async () => void press("j"));
+    await answer("继续编辑");
+    expect([draft(), arrow()]).toEqual(["我的说明", "false"]);
+    await act(async () => void press("j"));
+    await answer("放弃");
+    expect(arrow()).toBe("true");
+    expect(document.querySelector("aside [aria-current]")!.textContent).toContain("t218");
+  });
+
+  it("問的時候 agent 換到了別的项目：選「放弃」後，在新的项目裡展开它", async () => {
+    onMac();
+    const t218 = row({ address: "t218", parent: "t1", state: "blocked" });
+    const api = [row({ address: "t1" }), row({ address: "t2", parent: "t1", depth: 1 })];
+    const { app } = await open({}, projectSettings(), herdState({ projects: [project("acme-web", [t218]), project("acme-api", api)] }));
+    await userEvent.click(screen.getByRole("button", { name: "收起 t1 打开的终端" }));
+    await edit();
+    await act(async () => void press("j"));
+    await question();
+    await app.send(herdState({ projects: [project("acme-web"), project("acme-api", [...api, { ...t218, depth: 1 }])] }));
+    await answer("放弃");
+    expect(within(await group("acme-api")).getByRole("button", { name: "收起 t1 打开的终端" })).toBeTruthy();
+    expect(document.querySelector("aside [aria-current]")!.textContent).toContain("t218");
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["按 Esc 回去", goBack],
+    ["打开別的项目", () => openPage("acme-api")],
+    ["打开別的项目的设置", () => openFromMenu("acme-api")],
+    ["打开设置", () => userEvent.click(screen.getByRole("button", { name: "设置" }))],
+    ["打开在搜索找到的 agent", async () => {
+      await userEvent.click(screen.getByRole("button", { name: "搜索" }));
+      await userEvent.keyboard("t18k{Enter}");
+    }],
+  ])("%s之前先問", async (_, leave) => {
+    await open();
+    await edit();
+    await leave();
+    await answer("继续编辑");
+    expect(draft()).toBe("我的说明");
+    await leave();
+    await answer("放弃");
+    await waitFor(() => expect(main().queryByText("我的说明")).toBeNull());
+    expect(asked()).toBeNull();
+  });
+
+  it.each(["j", ","] as const)("按 ⌘%s 之前先問；正在問的時候再按沒有作用", async (key) => {
+    onMac();
+    const state = projects();
+    state.projects[1].rows = [row({ address: "t18k", state: "blocked", waiting: "permission" })];
+    const { terminals } = await open({}, projectSettings(), state);
+    await edit();
+    const again = () => act(async () => void press(key));
+    await again();
+    await question();
+    await again();
+    await answer("继续编辑");
+    expect(draft()).toBe("我的说明");
+    expect(terminals.opened).toEqual([]);
+    await again();
+    await answer("放弃");
+    await waitFor(() => expect(main().queryByRole("heading", { name: "项目说明" })).toBeNull());
+    if (key === "j") await terminals.ready("t18k");
+    else expect(screen.getByRole("button", { name: "离开设置" })).toBeTruthy();
+  });
+
+  it("點通知之前先問；選「放弃」才到那個 agent", async () => {
+    const { app, terminals } = await open();
+    await edit();
+    await app.openAgent("t18k");
+    await answer("继续编辑");
+    expect(draft()).toBe("我的说明");
+    expect(terminals.opened).toEqual([]);
+    await app.openAgent("t18k");
+    await answer("放弃");
+    await terminals.ready("t18k");
+    expect(main().queryByRole("heading", { name: "项目说明" })).toBeNull();
+  });
+
+  it("六頁之間切換不問，修改留著；存好之後離開也不問", async () => {
+    await open();
+    await edit();
+    await page("产出规则");
+    expect(asked()).toBeNull();
+    await page("项目说明");
+    expect(draft()).toBe("我的说明");
+    await userEvent.click(button(/^保存/));
+    await main().findByText("我的说明");
+    await goBack();
+    expect(asked()).toBeNull();
+    expect(await heading("提案中")).toBeTruthy();
+  });
+
+  it("再選一次同一個项目的设置時不問，修改留著", async () => {
+    await open();
+    await edit();
+    await openFromMenu("acme-web");
+    expect(asked()).toBeNull();
+    expect(draft()).toBe("我的说明");
+  });
+
+  it("這時開的 agent 出現了：先問，選「继续编辑」就不再切過去", async () => {
+    const { app } = await open({ start_agent: () => "t19m" });
+    await edit();
+    await userEvent.click(screen.getByRole("button", { name: "在 acme-api 打开新的 agent" }));
+    const appeared = projects();
+    appeared.projects[1].rows.push(row({ address: "t19m" }));
+    await app.send(appeared);
+    await answer("继续编辑");
+    await app.send({ ...appeared });
+    expect(asked()).toBeNull();
+    expect(draft()).toBe("我的说明");
+  });
+
+  it("結束 app 之前先問：有修改時才請後端攔住，選「放弃」才結束", async () => {
+    const { app } = await open();
+    expect(app.calls("hold_quit")).toEqual([{ hold: false }]);
+    await edit();
+    expect(app.calls("hold_quit").pop()).toEqual({ hold: true });
+    await act(() => emit("quit-asked"));
+    await answer("继续编辑");
+    expect(app.calls("quit_app")).toEqual([]);
+    expect(draft()).toBe("我的说明");
+    await act(() => emit("quit-asked"));
+    await answer("放弃");
+    expect(app.calls("quit_app")).toHaveLength(1);
+  });
+
+  it("正在問要不要結束時，剛開的 agent 出現了：問的還是同一件事，放弃之後就結束", async () => {
+    const { app, terminals } = await open({ start_agent: () => "t19m" });
+    await edit();
+    await userEvent.click(screen.getByRole("button", { name: "在 acme-api 打开新的 agent" }));
+    await act(() => emit("quit-asked"));
+    await question();
+    const appeared = projects();
+    appeared.projects[1].rows.push(row({ address: "t19m" }));
+    await app.send(appeared);
+    await answer("放弃");
+    expect(app.calls("quit_app")).toHaveLength(1);
+    expect(terminals.opened).toEqual([]);
+  });
+
+  it("取消修改之後，後端不再攔住結束", async () => {
+    const { app } = await open();
+    await edit();
+    await userEvent.click(button("取消"));
+    expect(app.calls("hold_quit").pop()).toEqual({ hold: false });
+  });
+});
+
+describe("文件在這段期間改變", () => {
+  it("说明文件改變了，修改還在；保存只寫项目说明", async () => {
+    const { app, change } = await open();
+    await edit();
+    await change({ context: "agent 寫的说明", rules: { tasks: ["agent 加的規則"] } });
+    expect(await main().findByText("配置文件刚刚被修改过")).toBeTruthy();
+    expect(draft()).toBe("我的说明");
+    await app.expectAccessible();
+    await userEvent.click(button(/^保存/));
+    await waitFor(() => expect(app.calls("write_workflow_content")).toEqual([{ project: ACME, content: { context: "我的说明" } }]));
+    expect(app.calls("write_workflow_fields")).toEqual([]);
+  });
+
+  it("沒有修改時直接换成新的內容；別的项目的改變不理會", async () => {
+    const { app, change } = await open();
+    const reads = () => app.calls("read_project_settings").length;
+    await waitFor(() => expect(app.calls("watch_board").pop()).toEqual({ project: ACME }));
+    await change({ context: "agent 寫的说明" });
+    expect(await main().findByText("agent 寫的说明")).toBeTruthy();
+    const before = reads();
+    await app.sendChanged("acme-api");
+    expect(reads()).toBe(before);
+  });
+
+  it("重讀還沒回來時存檔：等它讀完才寫，舊的內容不會蓋掉剛存好的", async () => {
+    let answerLate: ((settings: ProjectSettings) => void) | null = null;
+    let late = false;
+    const read = () => (late ? new Promise((resolve) => (answerLate = resolve)) : projectSettings());
+    const { app } = await open({ read_project_settings: read });
+    // 开始監看之後會補讀一次。
+    await waitFor(() => expect(app.calls("read_project_settings")).toHaveLength(2));
+    await edit();
+    late = true;
+    await app.sendChanged("acme-web");
+    await waitFor(() => expect(answerLate).not.toBeNull());
+    await userEvent.click(button(/^保存/));
+    expect(app.calls("write_workflow_content")).toEqual([]);
+    await act(async () => answerLate!(projectSettings()));
+    await waitFor(() => expect(app.calls("write_workflow_content")).toHaveLength(1));
+    expect(await main().findByText("我的说明")).toBeTruthy();
+    expect(main().queryByText("這是原本的说明")).toBeNull();
+  });
+
+  it("離開之後不再監看；回到看板時看板照常更新", async () => {
+    const { app } = await open();
+    await goBack();
+    await heading("提案中");
+    await waitFor(() => expect(app.calls("watch_board").pop()).toEqual({ project: ACME }));
+    const reads = app.calls("read_project_settings").length;
+    await app.sendChanged("acme-web");
+    expect(app.calls("read_project_settings")).toHaveLength(reads);
+  });
+});
+
+describe("请 agent 更新项目说明", () => {
+  const ask = () => button("请 agent 更新");
+
+  it("開一個新的 agent 執行更新设置的技能，範圍是项目说明，並進入它的终端", async () => {
+    const { app, terminals } = await open({ start_agent: () => "t19m" });
+    await userEvent.click(ask());
+    expect(app.calls("start_agent")).toEqual([
+      { start: { project: ACME, agent: "claude", prompt: "/speclink-config 只更新项目说明", display: expect.anything() } },
+    ]);
+    const appeared = projects();
+    appeared.projects[0].rows.push(row({ address: "t19m" }));
+    await app.send(appeared);
+    await terminals.ready("t19m");
+    expect(main().queryByRole("heading", { name: "项目说明" })).toBeNull();
+  });
+
+  it("默认的 agent 沒有這個技能時，用有技能的那一種，寫法跟著換", async () => {
+    const { app } = await open({ start_agent: () => new Promise(() => {}) }, projectSettings({}, { configAgents: ["codex"] }));
+    await userEvent.click(ask());
+    expect(app.calls("start_agent")[0]).toMatchObject({ start: { agent: "codex", prompt: "$speclink-config 只更新项目说明" } });
+    await waitFor(() => expect(ask().disabled).toBe(true));
+  });
+
+  it("改到一半時不能按，旁邊寫出先保存或放弃", async () => {
+    const { app } = await open();
+    await edit();
+    expect(ask().disabled).toBe(true);
+    expect(main().getByText("先保存或放弃修改")).toBeTruthy();
+    await app.expectAccessible();
+  });
+
+  it("项目沒有這個技能：说明要替哪一種 agent 安裝；到「AI 工具」裝好之後就能按", async () => {
+    const { change } = await open({}, projectSettings({}, { configAgents: [] }));
+    expect(ask().disabled).toBe(true);
+    expect(main().getByText("acme-web 没有 Claude Code 的 Speclink 技能")).toBeTruthy();
+    await userEvent.click(button("到“AI 工具”安装"));
+    await heading("AI 工具");
+    await change({}, { configAgents: ["claude"] });
+    await page("项目说明");
+    await waitFor(() => expect(ask().disabled).toBe(false));
+  });
+
+  it("默认是还没有技能可以装的 agent：说明要装的是另一种", async () => {
+    const list = agentList({ claude: { installed: false }, antigravity: { skills: null }, omp: { installed: false } }, { default: "antigravity" });
+    await open({ list_agents: () => list }, projectSettings({}, { configAgents: ["claude"] }));
+    expect(await main().findByText("acme-web 没有 Codex 的 Speclink 技能")).toBeTruthy();
+    expect(ask().disabled).toBe(true);
+  });
+
+  it("不會開用户隱藏的 agent：说明默认的那一種沒有技能", async () => {
+    const list = agentList({ codex: { hidden: true } });
+    await open({ list_agents: () => list }, projectSettings({}, { configAgents: ["codex"] }));
+    expect(await main().findByText("acme-web 没有 Claude Code 的 Speclink 技能")).toBeTruthy();
+    expect(ask().disabled).toBe(true);
+  });
+
+  it("项目有技能，但没有能用它的 agent：不请用户去安装技能", async () => {
+    const gone = { installed: false };
+    const list = agentList({ claude: gone, codex: { hidden: true }, antigravity: gone, omp: gone, pi: gone }, { default: "antigravity" });
+    const { app } = await open({ list_agents: () => list });
+    expect(await main().findByText("找不到带有 speclink 技能的 agent")).toBeTruthy();
+    expect(ask().disabled).toBe(true);
+    expect(main().queryByRole("button", { name: "到“AI 工具”安装" })).toBeNull();
+    await app.expectAccessible();
+  });
+});

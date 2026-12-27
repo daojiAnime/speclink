@@ -25,8 +25,8 @@ describe("憑證頁", () => {
   it("卡頂「存取金鑰」「裝置」兩個分頁帶總數，預設列出存取金鑰的 metadata", async () => {
     renderAt("/admin/credentials", makeAdminClient());
     expect(await screen.findByText("slk_abc")).toBeTruthy();
-    expect(tabCount(/^存取金鑰/)).toBe("2");
-    expect(tabCount(/^裝置/)).toBe("1");
+    expect(tabCount(/^访问密钥/)).toBe("2");
+    expect(tabCount(/^设备/)).toBe("1");
   });
 
   it("存取金鑰列不可點：標題為名稱、說明為「前綴 · 使用者 · 建立 · 到期」", async () => {
@@ -36,14 +36,14 @@ describe("憑證頁", () => {
     expect(row.getAttribute("role")).toBeNull();
     expect(within(row).getByText("cli")).toBeTruthy();
     expect(row.querySelector("[data-desc]")?.textContent).toBe(
-      "slk_abc · 使用者 m1 · 建立 2026-01-01 · 到期 永久",
+      "slk_abc · 用户 m1 · 创建 2026-01-01 · 过期 永久",
     );
   });
 
   it("有效列有滑過才出現的撤銷鈕（鍵盤聚焦時也出現），已撤銷列沒有", async () => {
     renderAt("/admin/credentials", makeAdminClient());
     await screen.findByText("slk_abc");
-    const revoke = within(patRow("slk_abc")).getByRole("button", { name: "撤銷存取金鑰 cli" });
+    const revoke = within(patRow("slk_abc")).getByRole("button", { name: "撤销访问密钥 cli" });
     const classes = revoke.className.split(/\s+/);
     // 平時隱藏、列滑過或鍵盤聚焦時出現；沒有滑鼠移入能力的裝置恆常顯示。
     expect(classes).toEqual(
@@ -63,7 +63,7 @@ describe("憑證頁", () => {
     renderAt("/admin/credentials", makeAdminClient());
     await screen.findByText("slk_abc");
     const valid = within(patRow("slk_abc")).getByText("有效");
-    const revoked = within(patRow("slk_xyz")).getByText("已撤銷");
+    const revoked = within(patRow("slk_xyz")).getByText("已撤销");
     expect(valid.className).toContain("status-success");
     expect(revoked.className).not.toContain("status-success");
     expect(revoked.className).toContain("text-muted-foreground");
@@ -73,7 +73,7 @@ describe("憑證頁", () => {
     renderAt("/admin/credentials", makeAdminClient());
     expect(await screen.findByText("slk_abc")).toBeTruthy();
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "搜尋" }), "部署");
+    await user.type(screen.getByRole("textbox", { name: "搜索" }), "部署");
     await waitFor(() => expect(screen.queryByText("slk_abc")).toBeNull());
     expect(screen.getByText("slk_xyz")).toBeTruthy();
   });
@@ -84,7 +84,7 @@ describe("憑證頁", () => {
     // 狀態篩選是 Radix Select：點開 trigger 再點選項（Radix 開啟時關閉 body 的
     // pointer-events，jsdom 沒有真實命中測試，故關掉 userEvent 的檢查）。
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.click(screen.getByRole("combobox", { name: /狀態/ }));
+    await user.click(screen.getByRole("combobox", { name: /状态/ }));
     await user.click(await screen.findByRole("option", { name: "有效" }));
     await waitFor(() => expect(screen.queryByText("slk_xyz")).toBeNull());
     expect(screen.getByText("slk_abc")).toBeTruthy();
@@ -95,7 +95,7 @@ describe("憑證頁", () => {
   it("已有憑證時仍提供建立存取金鑰的入口", async () => {
     renderAt("/admin/credentials", makeAdminClient());
     await screen.findByText("slk_abc");
-    const create = screen.getByRole("link", { name: /建立存取金鑰/ });
+    const create = screen.getByRole("link", { name: /创建访问密钥/ });
     expect(create.getAttribute("href")).toBe("/account");
   });
 
@@ -103,14 +103,14 @@ describe("憑證頁", () => {
     renderAt("/admin/credentials", makeAdminClient());
     expect(await screen.findByText("slk_abc")).toBeTruthy();
     const user = userEvent.setup();
-    const search = screen.getByRole("textbox", { name: "搜尋" });
+    const search = screen.getByRole("textbox", { name: "搜索" });
     await user.type(search, "找不到的東西");
     await waitFor(() => expect(screen.queryByText("slk_abc")).toBeNull());
-    expect(screen.getByText(/沒有符合/)).toBeTruthy();
+    expect(screen.getByText(/没有符合/)).toBeTruthy();
     // 篩選控制項仍在，使用者才能改回來。
-    expect(screen.getByRole("textbox", { name: "搜尋" })).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: /狀態/ })).toBeTruthy();
-    expect(screen.queryByText(/^第 .+ 筆，共 .+ 筆$/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "搜索" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: /状态/ })).toBeTruthy();
+    expect(screen.queryByText(/^第 .+ 条，共 .+ 条$/)).toBeNull();
   });
 
   it("空憑證頁說明用途並提供建立存取金鑰的 primary action，不出現分頁", async () => {
@@ -118,9 +118,9 @@ describe("憑證頁", () => {
       "/admin/credentials",
       makeAdminClient({ getAdminCredentials: vi.fn(async () => EMPTY_CREDENTIALS) }),
     );
-    const empty = await screen.findByText(/遠端工作流程/);
+    const empty = await screen.findByText(/远程工作流/);
     expect(empty).toBeTruthy();
-    const action = screen.getByRole("link", { name: /建立存取金鑰/ });
+    const action = screen.getByRole("link", { name: /创建访问密钥/ });
     expect(action.getAttribute("href")).toBe("/account");
     expect(screen.queryByRole("tab")).toBeNull();
   });
@@ -133,10 +133,10 @@ describe("憑證頁", () => {
         getAdminCredentials: vi.fn(async () => ({ ...CREDENTIALS, pats: [] })),
       }),
     );
-    expect(await screen.findByText("尚無存取金鑰")).toBeTruthy();
-    expect(screen.queryByText(/沒有符合/)).toBeNull();
+    expect(await screen.findByText("暂无访问密钥")).toBeTruthy();
+    expect(screen.queryByText(/没有符合/)).toBeNull();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("tab", { name: /^裝置/ }));
+    await user.click(screen.getByRole("tab", { name: /^设备/ }));
     expect(await screen.findByText("desktop")).toBeTruthy();
   });
 
@@ -149,9 +149,9 @@ describe("憑證頁", () => {
     );
     await screen.findByText("slk_abc");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("tab", { name: /^裝置/ }));
-    expect(await screen.findByText("尚無裝置登入")).toBeTruthy();
-    expect(screen.queryByText(/沒有符合/)).toBeNull();
+    await user.click(screen.getByRole("tab", { name: /^设备/ }));
+    expect(await screen.findByText("暂无设备登录")).toBeTruthy();
+    expect(screen.queryByText(/没有符合/)).toBeNull();
   });
 
   it("撤銷經 AlertDialog 確認後才送出", async () => {
@@ -159,10 +159,10 @@ describe("憑證頁", () => {
     renderAt("/admin/credentials", client);
     await screen.findByText("slk_abc");
     const user = userEvent.setup();
-    await user.click(within(patRow("slk_abc")).getByRole("button", { name: "撤銷存取金鑰 cli" }));
+    await user.click(within(patRow("slk_abc")).getByRole("button", { name: "撤销访问密钥 cli" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(client.adminRevokeToken).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole("button", { name: /撤銷|確認/ }));
+    await user.click(within(dialog).getByRole("button", { name: /撤销|确认/ }));
     await waitFor(() => expect(client.adminRevokeToken).toHaveBeenCalledWith("p1"));
   });
 
@@ -170,15 +170,15 @@ describe("憑證頁", () => {
     const client = makeAdminClient();
     renderAt("/admin/credentials", client);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("tab", { name: /^裝置/ }));
+    await user.click(await screen.findByRole("tab", { name: /^设备/ }));
     const row = (await screen.findByText("desktop")).closest("[data-device]") as HTMLElement;
     expect(row.getAttribute("role")).toBeNull();
     expect(row.querySelector("[data-desc]")?.textContent).toBe(
-      "使用者 m1 · 建立 2026-01-01 · 最近更新 2026-01-03",
+      "用户 m1 · 创建 2026-01-01 · 最近更新 2026-01-03",
     );
-    await user.click(within(row).getByRole("button", { name: /撤銷裝置/ }));
+    await user.click(within(row).getByRole("button", { name: /撤销设备/ }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: /撤銷|確認/ }));
+    await user.click(within(dialog).getByRole("button", { name: /撤销|确认/ }));
     await waitFor(() => expect(client.adminRevokeFamily).toHaveBeenCalledWith("d1"));
   });
 
@@ -189,12 +189,12 @@ describe("憑證頁", () => {
     expect(await screen.findByText("slk_abc")).toBeTruthy();
     expect(patRow("slk_abc").querySelector("[data-desc]")?.textContent).toBe("slk_abc");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "撤銷存取金鑰 cli" }));
+    await user.click(screen.getByRole("button", { name: "撤销访问密钥 cli" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: /撤銷|確認/ }));
+    await user.click(within(dialog).getByRole("button", { name: /撤销|确认/ }));
     await waitFor(() => expect(client.adminRevokeToken).toHaveBeenCalledWith("p1"));
-    await user.click(screen.getByRole("tab", { name: /^裝置/ }));
+    await user.click(screen.getByRole("tab", { name: /^设备/ }));
     const device = (await screen.findByText("desktop")).closest("[data-device]") as HTMLElement;
-    expect(device.querySelector("[data-desc]")?.textContent).toBe("使用者 m1");
+    expect(device.querySelector("[data-desc]")?.textContent).toBe("用户 m1");
   });
 });

@@ -22,9 +22,80 @@ export interface FsStoreOptions {
   specDir?: string
 }
 
+/**
+ * Specs on a Server that your function reaches. The code, and git, stay in
+ * the folder `root`. A field that is not listed here throws.
+ */
+export interface RemoteSendStoreOptions {
+  type: 'remote'
+  /** The folder with the code: the root of the checkout. A `.speclink.yaml` in it that is not valid throws. */
+  root: string
+  /** The key of the project on the Server. No request of the engine leaves it, whatever names a call has. */
+  project: string
+  /** The key of one of the project's repos. Needed only when the project has several. */
+  repo?: string
+  /**
+   * Takes one request to the Server and gives its response: your code adds
+   * the login and the timeout. The request has the shape that
+   * `host.handleRequest` takes, so a host in the same process is
+   * `(request) => host.handleRequest(request, identity)`.
+   *
+   * `path` starts with `/api/speclink/v1/projects/<project>`; `query` is there
+   * only when the request has one, and `body` only when it has content. The
+   * header names are lower case, and there is no `authorization`.
+   *
+   * A throw or a rejection makes the call fail with the code `unavailable`.
+   * `null` or another shape makes it fail with the code `error`. The engine
+   * sends no request twice and follows no redirect. It has no time limit: set
+   * one in the function. A promise that never settles holds its call, and
+   * later stamps, `workflow-config` writes and `instructions apply` calls of
+   * this engine wait behind it when that call was one of these.
+   */
+  send: (request: HostRequest) => MaybePromise<HostResponse | null>
+  url?: undefined
+  token?: undefined
+}
+
+/**
+ * Specs on a Server that the engine connects to. The code, and git, stay in
+ * the folder `root`. A field that is not listed here throws.
+ */
+export interface RemoteUrlStoreOptions {
+  type: 'remote'
+  /** The folder with the code: the root of the checkout. A `.speclink.yaml` in it that is not valid throws. */
+  root: string
+  /**
+   * The URL of the project, as `remote.url` in `.speclink.yaml`:
+   * `https://<host>/api/speclink/v1/projects/<key>`. Over `http://` the token
+   * goes in clear text.
+   */
+  url: string
+  /** The key of one of the project's repos. Needed only when the project has several. */
+  repo?: string
+  /**
+   * The token of every request (`Authorization: Bearer`), or a function that
+   * gives one. The function runs once at the start of each `dispatch` or
+   * `skills`, with `refresh: false`. When the Server answers a request with
+   * 401, it runs again with `refresh: true`, and that request goes out once
+   * more with the new token: give a new one then, not the one from your cache.
+   * Calls that run at the same time each run it: when a new token ends the one
+   * before, make one renewal of those that overlap. It has no time limit: a
+   * promise that never settles holds its call, and the later ones behind it,
+   * as for `send`.
+   *
+   * The engine keeps no token and shows none in an error. It uses no login of
+   * the CLI, and not `SPECLINK_TOKEN`.
+   */
+  token: string | ((options: { refresh: boolean }) => MaybePromise<string>)
+  project?: undefined
+  send?: undefined
+}
+
+/** Where the specs are: in the project folder, or on a Server. A store of your own goes to `createHost`, as a `StorePort`. */
+export type EngineStoreOptions = FsStoreOptions | RemoteSendStoreOptions | RemoteUrlStoreOptions
+
 export interface CreateEngineOptions {
-  /** The local project folder. A store of your own goes to `createHost`, as a `StorePort`. */
-  store: FsStoreOptions
+  store: EngineStoreOptions
   /**
    * The operator identity every stamp this engine writes is attributed to
    * (`created_by`, `reviewed_by`, `verified_by`), in `"Name <email>"` form.
@@ -36,6 +107,9 @@ export interface CreateEngineOptions {
    *
    * Omitted (or blank after trimming): the engine falls back to the
    * workspace's git identity.
+   *
+   * Only for a store of type `'fs'`. With `'remote'` it throws: the Server
+   * records the user it verified.
    */
   actor?: string
 }
@@ -48,15 +122,72 @@ export interface DispatchOptions {
   stdin?: string
 }
 
+/** The tool that `engine.skills` writes the skills for. */
+export type EngineSkillsOptions =
+  | {
+      /** A tool of your own: no `/speclink-` slash commands and no plan mode. */
+      target?: 'neutral'
+      /**
+       * `'tool-call'` (the default) writes each verb as a call of the tool with
+       * an argv array; `'cli'` writes shell commands. The default is not the one
+       * of `skills.render`, which is `'cli'`.
+       */
+      invocation?: 'cli' | 'tool-call'
+      /**
+       * The tool's name in the text, `speclink` when left out: 2 to 50
+       * lower-case letters, digits and single hyphens, and no name of a built-in
+       * tool nor `agents`, which is another name for `codex`.
+       */
+      toolName?: string
+    }
+  | {
+      target: 'claude' | 'codex' | 'copilot' | 'pi' | 'cursor'
+      invocation?: undefined
+      toolName?: undefined
+    }
+
+export interface EngineSkill {
+  /** Without the prefix `speclink-`, for example `apply`. */
+  name: string
+  /** When to use the skill: the `description` in the front matter of `content`. */
+  description: string
+  /** The full text of the SKILL.md. */
+  content: string
+}
+
+export interface EngineSkills {
+  /** The version of the skills. */
+  version: string
+  /** `'server'`: from the Server that has the specs. `'builtin'`: from this package. */
+  source: 'server' | 'builtin'
+  /** In the order of their names. Empty when the Server offers none for the tool. */
+  skills: EngineSkill[]
+}
+
 export interface Engine {
   /**
    * Dispatch one speclink verb. `argv` mirrors the CLI vocabulary one-to-one
    * (shell argv without the program name, e.g. `['list', '--json']`).
    *
-   * Every verb that has an engine command runs. The verbs that need a
-   * checkout (`drift`, `review prepare`, `review scope`, `verify scope`,
-   * `instructions --skill`) reject with `invalid_argv`. `claim` rejects as it
-   * does in the CLI on a local project: it needs a remote store.
+   * Every verb that reads or writes specs runs, with the program the CLI
+   * runs it with: it reads git and the files of the project folder, and
+   * writes the files the CLI writes. The verbs that need a checkout
+   * (`drift`, `review prepare`, `review carry`, `review scope`,
+   * `verify scope`) and an `archive` of several changes are among them.
+   * `instructions --skill` gives the text that is built into this package: it
+   * reads no specs and connects to nothing. `claim` rejects as it does in the
+   * CLI on a local project: it needs a remote store. A `remote` in the
+   * folder's `.speclink.yaml` is not used.
+   *
+   * With a store of type `'remote'`, the verbs do what the CLI does in a
+   * checkout linked to that Server, with the same results. Each call starts
+   * with a handshake: a request that tells the version, the project and the
+   * repo. The engine writes only `.speclink/` in the folder (and its line in
+   * `.gitignore`), and the skill files after a `workflow-config` write. It
+   * reads `.speclink.yaml` only for the tools of those skill files and for
+   * `spec_dir`: a review leaves out the files of a spec folder in the
+   * checkout. `claim` works. An `archive` of several changes, and `--schema`
+   * of `status` and `instructions`, reject with `refused` and send nothing.
    *
    * Resolves to the same structured object the CLI prints with `--json`
    * (camelCase); verbs without a `--json` form resolve to `{ output: string }`,
@@ -70,12 +201,94 @@ export interface Engine {
    * the record: the conclusion is written, and the object carries the reason
    * as `closingError`. Do not conclude again; run `discuss archive`.
    *
+   * `review scope` and `verify scope` with `state: 'needsInput'`, and
+   * `review carry` with `state: 'needsRecheck'`, resolve too, though the CLI
+   * ends with an error there: the object has what the next step needs, and
+   * carries the CLI's error text as `failure` (a string). No other result
+   * has `failure`.
+   *
+   * `review stamp` and `verify stamp` take the file fingerprints from the
+   * project folder, or with `--stdin` from the JSON in `stdin`.
+   *
+   * Behavior change: the checkout verbs, an `archive` of several changes and
+   * `instructions --skill` rejected with `invalid_argv` before; `review add-round` and
+   * `verify add-round` now refuse a finding outside the ticket's scope;
+   * `workflow-config set worktree` now writes the skill files. The full list
+   * is in docs/sdk-node.md.
+   *
+   * A help request (`--help`, `-h`, `help <verb>`) resolves to
+   * `{ output: string }` and nothing else. For a verb or a verb family,
+   * `output` is the CLI's stdout for the same argv, with no color codes and
+   * no final newline; `['--help']` gives the verbs `dispatch` knows, not the
+   * CLI's own help. It runs no command, reads and writes nothing, and
+   * ignores `stdin`. Behavior change: it rejected with `invalid_argv` and the
+   * help text as `message` before, so code that took the text in a `catch`
+   * reads `output` now. A usage error (an unknown flag, a missing argument,
+   * a verb family with no verb such as `['discuss']`) still rejects with
+   * `invalid_argv`.
+   *
    * Rejects with an `Error` whose `message` is the CLI's semantic message and
    * whose `code` property classifies the failure (`error`, `not_found`,
-   * `invalid_argv`, `invalid_config`, `refused`, or `panic`).
+   * `invalid_argv`, `invalid_config`, `refused`, or `panic`; with the specs on
+   * a Server also `permission_denied` for a login or a permission that is not
+   * enough, `revision_conflict` when somebody else changed the document first,
+   * and `unavailable` when the Server cannot be reached or cannot answer now.
+   * An internal failure for which the Server gives its reason is `error`: the
+   * same call can fail each time).
+   * When an
+   * `archive` of several changes stops at one of them, the `Error` also has
+   * `output` (a string): the text up to there, which names the changes that
+   * are archived and the ones not reached. The archived ones stay archived.
+   * When the CLI had printed notes to stderr by then (for example that an
+   * archived change has no task evidence), the `Error` has them as `stderr`.
    */
   dispatch(argv: string[], options?: DispatchOptions): Promise<unknown>
   /**
+   * Every skill for an Agent that works with this engine: the ones, with the
+   * text, that `speclink update` installs in the same checkout for the same
+   * tool. The engine knows where the specs are and whether the worktree
+   * policy is on; the options only name the tool. Without options, the text
+   * tells the model to call a tool named `speclink`: give it `agentTool()`.
+   *
+   * With the specs on a Server, the skills come from the Server: the ones it
+   * offers, at its version. When it does not answer, or its answer is not
+   * right, the call rejects and gives no skill. A Server from before the
+   * skills has none to give: they come from this package then, and `source`
+   * is `'builtin'`.
+   *
+   * The text is instructions that your Agent follows, so connect to a Server
+   * you trust. This writes no file and keeps nothing: each call gets the
+   * skills again.
+   *
+   * Rejects with an `Error` whose `code` is `invalid_argv`, before it
+   * connects, when an option is not known, has a value that is not listed
+   * (a key that holds `undefined` too), or goes with `'neutral'` only; the
+   * other codes are those of `dispatch`.
+   */
+  skills(options?: EngineSkillsOptions): Promise<EngineSkills>
+  /**
+   * The `speclink` tool for an Agent whose calls go to `dispatch` of this
+   * engine. `name` and `inputSchema` are those of the exported
+   * {@link agentTool}. `description` lists every verb and flag that this
+   * engine runs: the verbs that need a checkout too, and not what it always
+   * refuses (`claim` with the specs in the folder; `archive --all`, among
+   * others, with the specs on a Server).
+   *
+   * It connects to nothing, so the description is the same for every Server.
+   * A Server that is too old for a verb or a flag, for example `review
+   * carry`, makes `dispatch` reject with `refused`, and the message says so.
+   *
+   * `options.exclude` leaves verbs out by the rules of
+   * {@link agentToolDescription}, matched against this engine's list. Throws
+   * for options that function throws for. It forbids nothing: an engine has
+   * no hook, so `dispatch` still runs a verb that is left out. To forbid
+   * verbs, pass on only an `argv` whose first word you allow.
+   */
+  agentTool(options?: AgentToolDescriptionOptions): AgentTool
+  /**
+   * With the specs on a Server, this rejects with `refused` and sends nothing:
+   * call `host.exportScope` where the Server runs.
+   *
    * Every document of the local project `createEngine` points at, as a
    * bundle by key: pass it as it is to `host.importScope` to move the project
    * into an empty scope of your store. The documents are the ones Speclink
@@ -160,10 +373,15 @@ export interface Engine {
 }
 
 /**
- * Build an engine over a local project folder (`{ type: 'fs', root }`). A
- * `store` of any other shape throws synchronously, and none of its methods is
- * called: a store of your own goes to `createHost`, as a `StorePort` of three
- * functions.
+ * Build an engine over the code in the folder `store.root`. The specs are in
+ * that folder (`{ type: 'fs', root }`) or on a Server (`{ type: 'remote',
+ * root, project, send }` or `{ type: 'remote', root, url, token }`).
+ *
+ * A `store` of any other shape throws synchronously, and so does a missing,
+ * misspelled or wrong field of a remote one: the message names the field. No
+ * function you give runs here, and nothing connects before the first
+ * `dispatch` or `skills`. A store of your own goes to `createHost`, as a `StorePort` of
+ * three functions.
  */
 export function createEngine(options: CreateEngineOptions): Engine
 
@@ -268,8 +486,12 @@ export interface BeforeCommandInfo {
   changedKeys?: string[]
 }
 
-/** `undefined` or `{ allow: true }` allows; `{ allow: false, reason }` refuses with that reason. Any other answer, `null` included, does not allow. */
-export type BeforeCommandAnswer = void | { allow: true } | { allow: false; reason: string }
+/**
+ * `undefined` or `{ allow: true }` allows; `{ allow: false, reason }` refuses with that reason. Any other answer, `null` included, does not allow.
+ *
+ * `fields` of an allow are free fields from your own code, for `archive` only: they are written into the change it archives, in the commit that archives it, over the change's keys of the same name, and `list --archived --json` reads them back. Every other command ignores them. A key under `reservedFieldPrefixes` can be written. The shape is checked for every command: `fields` that is not a plain object of strings, `null` included, ends the call with code `internal`, so leave the key out when you have nothing to give. Fields that break the rules of free fields by themselves end the archive with code `internal`. Fields within the rules that the change cannot take (more than 32 keys once merged, a `fields` block written by hand in a nested form) end it with code `refused` and a message that names the change. In both cases nothing is archived. Leave secrets out: everyone who reads the change reads them.
+ */
+export type BeforeCommandAnswer = void | { allow: true; fields?: Record<string, string> } | { allow: false; reason: string }
 
 /** What `beforeCommand` gets besides the call's info. */
 export interface BeforeCommandTools {
@@ -282,8 +504,11 @@ export interface BeforeCommandTools {
    * The verbs are `list`, `show`, `status`, `plan`, `trace`, `evidence show`,
    * `review show`, `verify show`, `discuss list`, `discuss show`,
    * `discuss search`, `artifact cat`, `language show`,
-   * `workflow-config show`, `validate`, `analyze` and `instructions`. Any
+   * `workflow-config show`, `workflow-config conversation`, `validate`,
+   * `analyze` and `instructions`. Any
    * other verb rejects with code `invalid_argv` before the store gets a call.
+   * A help request (`['show', '--help']`) resolves to `{ output }`, the
+   * value `host.dispatch` gives, with no store call.
    *
    * A read does not ask `beforeCommand` again and does not call
    * `afterCommit`. You can call it several times in one hook, also at once.
@@ -325,7 +550,9 @@ export interface HostHooks {
    * rejected Promise or an answer of another shape does not allow: the call
    * ends with code `internal`. `tools.read` reads what the decision needs,
    * for example `read(['show', info.params.change, '--json'])`; its rejection
-   * that you do not catch is such a throw.
+   * that you do not catch is such a throw. An allow of `archive` can give
+   * `fields` to write with the archive, for example why it was allowed (see
+   * {@link BeforeCommandAnswer}); `info.params` never holds them.
    *
    * `host.handleRequest` asks it for every route that reads or writes the
    * scope's documents. A read that answers what an engine command answers is
@@ -560,7 +787,12 @@ export interface HostDispatchCall {
   /** From your own code (your session), never from the model: argv and stdin cannot change it. */
   identity: HostIdentity
   scope: string
-  /** The verb text without the program name, as for `engine.dispatch`. */
+  /**
+   * The verb text without the program name, as for `engine.dispatch`. A help
+   * request (`['show', '--help']`) resolves to `{ output }` with the help
+   * text, after the identity, scope and fields checks, and calls no hook and
+   * no store function.
+   */
   argv: string[]
   stdin?: string
   /**
@@ -600,7 +832,10 @@ export interface Host {
    * need a checkout reject with `invalid_argv`. An identity or scope that is
    * empty rejects with `invalid_argv` before any store call. Store failures
    * reject with `revision_conflict`, `unavailable` or `internal`; a refusal
-   * of `beforeCommand` with `refused`.
+   * of `beforeCommand` with `refused`. A help request (`--help`, `-h`,
+   * `help <verb>`) resolves to `{ output }` as for `engine.dispatch`: the
+   * identity, scope and fields checks come first, then no `beforeCommand`,
+   * no `afterCommit` and no store call; `stdin` and `fields` are ignored.
    *
    * One difference from `engine.dispatch`: the documents are in your store,
    * not in a local folder, so the `{ output }` text of `new change` has no
@@ -753,29 +988,38 @@ export interface Host {
  */
 export function createHost(options: CreateHostOptions): Host
 
-/**
- * The `speclink` tool for a host's Agent framework. The model fills
- * `inputSchema` (`argv`, optional `stdin`); the host adds the identity and
- * scope from its own session and calls `host.dispatch`. The description lists
- * every verb with an engine command, from the same definition the parser
- * uses; the verbs that need a checkout are not in it.
- */
-export const agentTool: {
+/** A tool for an Agent framework: the model fills `inputSchema` (`argv`, optional `stdin`). */
+export interface AgentTool {
   readonly name: 'speclink'
   readonly description: string
   readonly inputSchema: Readonly<Record<string, unknown>>
 }
+
+/**
+ * The `speclink` tool for the Agent of a host built with `createHost`. The
+ * model fills `inputSchema` (`argv`, optional `stdin`); the host adds the identity and
+ * scope from its own session and calls `host.dispatch`. For an Agent whose
+ * calls go to an engine, use `engine.agentTool()`. The description lists
+ * every verb with an engine command, from the same definition the parser
+ * uses; the verbs that need a checkout are not in it. Each line names the
+ * verb's optional flags and where a value goes
+ * (`- show [--json] [--item-type <type>] ... [ITEM]: Show change or spec content`);
+ * `--no-color`, `--help` and `instructions --skill` are not named. The
+ * description is text for the model, not a format to parse: leave verbs
+ * out with `agentToolDescription({ exclude })`.
+ */
+export const agentTool: AgentTool
 
 export interface AgentToolDescriptionOptions {
   /**
    * The verbs to leave out of the verb list, each as its words with one space
    * between them (`'archive'`, `'review'`, `'discuss archive'`). An item
    * leaves out every verb whose words start with its words: `'review'`
-   * leaves out `review show`, `review add-round`, `review stamp` and
-   * `review discard`, and `'archive'` keeps `discuss archive`. An item that
-   * leaves out no verb of the list throws, naming it; the verbs that need a
-   * checkout are not in the list. A value that is not an array of strings
-   * throws.
+   * leaves out `review show` and the other `review` verbs, and `'archive'`
+   * keeps `discuss archive`. An item that leaves out no verb of the list
+   * throws, naming it: `'drift'` is in the list of `engine.agentTool()`, and
+   * not in the one of {@link agentToolDescription}, which has no verb that
+   * needs a checkout. A value that is not an array of strings throws.
    */
   exclude?: string[]
 }
@@ -800,7 +1044,9 @@ export function agentToolDescription(options?: AgentToolDescriptionOptions): str
  * `get-board-order` (`GET /board-order`), `workspace-search` (`GET /search`),
  * `context-snapshot` (`POST /context`) and `spec-drift`
  * (`GET /changes/{name}/drift`). Check that your permission table covers each name, so a command a new
- * version adds is not refused by mistake. The order is no contract, and the
+ * version adds is not refused by mistake: a hook that allows only the names it
+ * knows must add `stamp-carry` (`POST /changes/{name}/stamps/carry`, the
+ * `review carry` of a remote project). The order is no contract, and the
  * list says nothing about a command but its name: whether it writes is not
  * here, since a command that writes nothing can still give whole documents.
  */
@@ -812,7 +1058,9 @@ export const commandNames: readonly string[]
  * `scope-imported` (`host.importScope` and the door's import) and
  * `board-order-updated` (the board order write of `host.handleRequest`).
  * Check in a test that your push table knows each name, so an event a new
- * version adds does not go by unnoticed. The order is no contract.
+ * version adds does not go by unnoticed. `stamps-carried` is one event for
+ * the stamps a merge carried over (`change`, `commit`, `stations`); it is no
+ * new check of the code. The order is no contract.
  */
 export const eventNames: readonly string[]
 

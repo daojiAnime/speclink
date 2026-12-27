@@ -3,21 +3,53 @@
 
 ## Worktree wrap-up
 
-Once the apply flow above has finished (all tasks complete, or the user stopped you at a good point), do these — still **inside the worktree**.
+Once the apply flow above has finished (all code tasks complete, or the user stopped you at a good point), do these — still **inside the worktree**.
 
 The apply body's own **Next steps** section does not apply here — this worktree flow replaces it with the edges in **Next steps** at the end of this document.
 
 ### W1. Commit the change in the worktree
 
+Complete the evidence record first. `speclink task done` records the files that are uncommitted at the moment it runs, so a file changed after the last check-off is not in the record: the commit below would leave it out, and the first quality round would not see it.
+
+1. Delete the scratch files you made yourself.
+2. Compare the uncommitted files with the record's `files`:
+
+   ```bash
+   git -c core.quotepath=false status --porcelain --untracked-files=all
+   speclink evidence show "<change-name>" --json
+   ```
+
+   Leave out every file in the spec folder. Leave out the files that `speclink task done` never records: the `.gitignore` in the project root, and everything under `.claude/`, `.agents/`, `.cursor/`, `.gemini/` and `.speclink/`. For a renamed file (`old -> new`), compare the new path only.
+
+   A file is **missing** when a finished task of this change changed it and `files` does not list it. A file that only an unfinished task changed is not missing: that task's own `speclink task done` records it.
+3. Act on the result:
+
+   - **No file is missing** → commit. Leave files that are not this change's as they are.
+   - **Files are missing, and every other compared file is this change's** → re-check one finished code task that the missing files relate to, with the two commands below. One task is enough: `speclink task done` records every compared file that the record does not hold yet. Then read `files` again and commit only when it lists every missing file.
+   - **Files are missing, and other compared files are not this change's** → do not re-check a task: `speclink task done` would record those files too. List the files that are not this change's, stop, and ask the user what to do with them.
+
+   ```bash
+   speclink task undone --change "<change-name>" <task-id>
+   speclink task done --change "<change-name>" <task-id>
+   ```
+
+Then commit.
+
 {{#SPEC_IN_CHECKOUT}}
-Follow the `/speclink:commit` skill's attribution convention: stage only the files belonging to this change (its artifacts under `{{SPEC_DIR}}changes/<change-name>/` plus the source files that `speclink evidence show "<change-name>" --json` lists in `files`), leave unrelated dirty files alone, and put the commit message in the project's language.
+Follow the `/speclink:commit` skill's attribution convention: stage only the files belonging to this change (its artifacts under `{{SPEC_DIR}}changes/<change-name>/` plus the source files that `speclink evidence show "<change-name>" --json` lists in `files`), and leave unrelated dirty files alone.
 {{/SPEC_IN_CHECKOUT}}
 {{^SPEC_IN_CHECKOUT}}
-Follow the `/speclink:commit` skill's attribution convention: stage only the files belonging to this change — the source files that `speclink evidence show "<change-name>" --json` lists in `files`; the spec documents are on the Server and are not part of this commit — leave unrelated dirty files alone, and put the commit message in the project's language.
+Follow the `/speclink:commit` skill's attribution convention: stage only the files belonging to this change — the source files that `speclink evidence show "<change-name>" --json` lists in `files`; the spec documents are on the Server and are not part of this commit — and leave unrelated dirty files alone.
 {{/SPEC_IN_CHECKOUT}}
 
 If any touched files belong to a git submodule (check `git submodule status` or `git diff --raw`), commit those changed files inside each affected submodule first — ensuring that submodule is on branch `speclink/<change-name>` (check `git -C "<submodule-path>" branch --list "speclink/<change-name>"`: check it out if present, otherwise `git -C "<submodule-path>" checkout -b "speclink/<change-name>"`; never leave new commits dangling on a detached HEAD) — then stage the updated `160000` submodule gitlink path in the superproject alongside the superproject files.
 
+Stage with them the files that `speclink task done` never records and that a finished task of this change changed (regenerated skill files, for example). Name them to the user in the hand-off, because the record does not hold them. A file of that kind that no finished task changed, such as a tool's local settings, stays as it is.
+
+**Commit message** — the same rule as in the `/speclink:commit` skill:
+
+- **Subject**: {{COMMIT_SUBJECT}}
+- **Body**: {{COMMIT_BODY}}
 The commit lands on branch `speclink/<change-name>` inside the worktree. Nothing reaches the main branch yet.
 
 ### W2. Catch up with the main branch, then reset the quality starting point
@@ -77,7 +109,7 @@ This skill's job ends at the commit. Explicitly:
 - **Do NOT** run `git worktree remove`, and do NOT delete the branch.
 - **Do NOT** switch the main checkout to another branch or touch it in any way.
 
-Merging is a separate, human-triggered step: it needs a clean main tree, and a conflict there is the user's call, not yours. Leaving the worktree in place also means the main checkout's `speclink list` keeps showing this change with its `[worktree]` marker until the merge happens.
+Merging is a separate, human-triggered step: it needs a clean main tree, and `/speclink:worktree-merge` resolves its conflicts and checks the stamps.
 
 ### W4. Hand off
 
@@ -110,17 +142,18 @@ Pick the path by the change's state: unchecked `[M]` manual tasks show in `specl
   >
   > Suggested next step: run `/speclink:worktree-merge <change-name>` first — it checks that the main tree is clean, merges the branch back, carries the quality stations' starting point over to the main checkout, and removes the worktree and branch on success. After that, run the quality stations in the main checkout — `/speclink:review` (craft quality) ∥ `/speclink:verify` (spec compliance), or `/speclink:quality` (both stations together); whether to run them is your call — then finish the manual tasks and archive.
 
-Report alongside it: the worktree path, the branch name, the tasks completed this session, any overlapping sibling worktrees detected, and whether W2 rebased or why it skipped.
+Report alongside it: the worktree path, the branch name, the tasks completed this session, any overlapping sibling worktrees detected, whether W2 rebased or why it skipped, and the committed files that the record does not hold (W1).
 
 ### Wrap-up check
 
 Check these before you hand off:
 
+- [ ] The evidence record listed every compared file that a finished task changed before the commit was made; files of another change next to a missing file stopped the run for the user's decision (W1).
 {{#SPEC_IN_CHECKOUT}}
-- [ ] The commit in the worktree (and inside any modified submodule on `speclink/<change-name>`) holds only this change's artifacts and evidence-recorded source files (W1).
+- [ ] The commit in the worktree (and inside any modified submodule on `speclink/<change-name>`) holds only this change's artifacts and evidence-recorded source files, plus this change's files that `speclink task done` never records (W1).
 {{/SPEC_IN_CHECKOUT}}
 {{^SPEC_IN_CHECKOUT}}
-- [ ] The commit in the worktree (and inside any modified submodule on `speclink/<change-name>`) holds only this change's evidence-recorded source files — no spec document (W1).
+- [ ] The commit in the worktree (and inside any modified submodule on `speclink/<change-name>`) holds only this change's evidence-recorded source files — no spec document — plus this change's files that `speclink task done` never records (W1).
 {{/SPEC_IN_CHECKOUT}}
 - [ ] W2 rebased only while neither station had a ticket; a conflict was aborted, never resolved; a successful rebase was followed by `speclink review prepare --base` (W2).
 - [ ] Nothing was merged, no worktree or branch was removed, and the main checkout was not touched (W3).

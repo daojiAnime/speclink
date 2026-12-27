@@ -13,7 +13,7 @@ import { makeAdminClient, renderAt, setViewport } from "./helpers/adminHarness";
 
 // 退場的工程詞：出現在任何使用者可見文字裡都算退化。
 const RETIRED = [
-  "建立 project",
+  "创建 project",
   "Project key",
   "Repo key",
   "Personal Access Tokens",
@@ -31,7 +31,7 @@ const MEMBER_SESSION = {
 
 const ACCOUNT = {
   user: { id: "u1", email: "member@example.com", display: "Member", admin: false },
-  memberships: [{ projectKey: "alpha", projectName: "Alpha 專案", role: "editor" }],
+  memberships: [{ projectKey: "alpha", projectName: "Alpha 项目", role: "editor" }],
   pats: [
     {
       id: "p1",
@@ -65,13 +65,13 @@ const ADMIN_DESTINATIONS = [
 
 /** 中文正典詞——英文版不得出現任何一個。 */
 const ZH_CANONICAL = [
-  "專案代號",
-  "儲存庫代號",
-  "存取金鑰",
-  "登入工作階段",
-  "資料結構版本",
-  "待送佇列",
-  "建立專案",
+  "项目代号",
+  "仓库代号",
+  "访问密钥",
+  "登录会话",
+  "数据结构版本",
+  "待发队列",
+  "创建项目",
 ];
 
 beforeEach(() => {
@@ -95,7 +95,7 @@ describe("使用者可見文案不含工程詞（zh-TW）", () => {
     const { unmount } = renderAt(route, makeAdminClient());
     await screen.findByRole("heading", { level: 1 });
     // 等資料層渲染完成，才不會只驗到載入中的骨架。
-    await waitFor(() => expect(screen.queryByText("載入中…")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("加载中…")).toBeNull());
     const text = visibleText();
     for (const term of RETIRED) {
       expect(text, `${route} 不應出現「${term}」`).not.toContain(term);
@@ -120,10 +120,10 @@ describe("使用者可見文案不含工程詞（zh-TW）", () => {
         initialEntries={["/account"]}
       />,
     );
-    await screen.findByRole("heading", { level: 1, name: "帳號" });
+    await screen.findByRole("heading", { level: 1, name: "账号" });
     const text = visibleText();
     for (const term of RETIRED) {
-      expect(text, `帳號頁不應出現「${term}」`).not.toContain(term);
+      expect(text, `账号頁不應出現「${term}」`).not.toContain(term);
     }
   });
 });
@@ -134,28 +134,28 @@ describe("中文正典詞出現在對應畫面（zh-TW）", () => {
   it("專案與儲存庫頁使用專案代號與儲存庫代號", async () => {
     renderAt("/admin/registry", makeAdminClient());
     await screen.findByText("Demo");
-    expect(visibleText()).toContain("代號");
+    expect(visibleText()).toContain("代号");
     const { default: userEvent } = await import("@testing-library/user-event");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /建立專案/ }));
-    await screen.findByRole("alertdialog", { name: /建立專案/ });
-    expect(screen.getByLabelText(/專案代號/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /创建项目/ }));
+    await screen.findByRole("alertdialog", { name: /创建项目/ });
+    expect(screen.getByLabelText(/项目代号/)).toBeTruthy();
   });
 
   it("憑證頁使用存取金鑰", async () => {
     renderAt("/admin/credentials", makeAdminClient());
     // 分頁標籤後帶計數籤，名稱以「存取金鑰」開頭。
-    expect(await screen.findByRole("tab", { name: /^存取金鑰/ })).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: /^访问密钥/ })).toBeTruthy();
   });
 
   it("系統頁使用資料結構版本與待送佇列", async () => {
     renderAt("/admin/system", makeAdminClient());
     // 系統頁的 h1 在載入中就已渲染，兩個詞都在資料回來後的區段裡——等區段而非標題，
     // 否則慢機器（Windows runner）會讀到「載入中…」就斷言。
-    await screen.findByRole("region", { name: "執行環境" });
+    await screen.findByRole("region", { name: "运行环境" });
     const text = visibleText();
-    expect(text).toContain("資料結構版本");
-    expect(text).toContain("待送佇列");
+    expect(text).toContain("数据结构版本");
+    expect(text).toContain("待发队列");
   });
 
   it("帳號頁使用存取金鑰與登入工作階段", async () => {
@@ -174,10 +174,10 @@ describe("中文正典詞出現在對應畫面（zh-TW）", () => {
         initialEntries={["/account"]}
       />,
     );
-    await screen.findByRole("heading", { level: 1, name: "帳號" });
+    await screen.findByRole("heading", { level: 1, name: "账号" });
     const text = visibleText();
-    expect(text).toContain("存取金鑰");
-    expect(text).toContain("登入工作階段");
+    expect(text).toContain("访问密钥");
+    expect(text).toContain("登录会话");
   });
 
   it("初始設定頁使用專案代號與儲存庫代號", async () => {
@@ -200,8 +200,8 @@ describe("中文正典詞出現在對應畫面（zh-TW）", () => {
         initialEntries={["/setup?token=t"]}
       />,
     );
-    expect(await screen.findByLabelText(/專案代號/)).toBeTruthy();
-    expect(screen.getByLabelText(/儲存庫代號/)).toBeTruthy();
+    expect(await screen.findByLabelText(/项目代号/)).toBeTruthy();
+    expect(screen.getByLabelText(/仓库代号/)).toBeTruthy();
     expect(visibleText()).not.toContain("Project key");
     expect(visibleText()).not.toContain("Repo key");
   });
@@ -211,9 +211,9 @@ describe("中文正典詞出現在對應畫面（zh-TW）", () => {
 // 舊版留下的 store-migrated 稽核紀錄仍要看得懂。
 describe("資料結構遷移已移除", () => {
   it.each([
-    ["zh-TW", "執行環境、儲存狀態與匯出。", ["遷移", "危險區"]],
+    ["zh-TW", "运行环境、存储状态与导出。", ["遷移", "危險區"]],
     ["en", "Runtime, storage status, and exports.", ["igration", "Danger zone"]],
-  ] as const)("%s 的系統頁說明文字不提遷移", async (locale, description, gone) => {
+  ] as const)("%s 的系统頁說明文字不提遷移", async (locale, description, gone) => {
     setLanguage(locale);
     renderAt("/admin/system", makeAdminClient());
     await screen.findByRole("heading", { level: 1 });
@@ -221,14 +221,14 @@ describe("資料結構遷移已移除", () => {
     const text = visibleText();
     expect(text).toContain(description);
     for (const term of gone) {
-      expect(text, `系統頁不應出現「${term}」`).not.toContain(term);
+      expect(text, `系统頁不應出現「${term}」`).not.toContain(term);
     }
   });
 
   it.each([
-    ["zh-TW", "資料結構遷移"],
+    ["zh-TW", "数据结构迁移"],
     ["en", "Store migrated"],
-  ] as const)("%s 的稽核頁仍顯示既有 store-migrated 紀錄的標籤", async (locale, label) => {
+  ] as const)("%s 的审计頁仍顯示既有 store-migrated 紀錄的標籤", async (locale, label) => {
     setLanguage(locale);
     const getAdminAudit = vi.fn(async () => ({
       entries: [
@@ -282,7 +282,7 @@ describe("英文版不殘留中文正典詞（en）", () => {
     await screen.findByRole("heading", { level: 1, name: "Account" });
     const text = visibleText();
     for (const term of ZH_CANONICAL) {
-      expect(text, `帳號頁的英文版不應出現「${term}」`).not.toContain(term);
+      expect(text, `账号頁的英文版不應出現「${term}」`).not.toContain(term);
     }
   });
 });

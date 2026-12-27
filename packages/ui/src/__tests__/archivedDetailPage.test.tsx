@@ -18,7 +18,7 @@ function render(ui: ReactElement) {
   return rtlRender(ui, { wrapper: zhWrapper });
 }
 
-const PROPOSAL = "## Why\n\n封存提案內文。\n";
+const PROPOSAL = "## Why\n\n归档提案內文。\n";
 const TASKS_MD = "## 1. G\n\n- [x] 1.1 done-task\n- [ ] 1.2 open-task\n";
 const SPEC_DELTA = "## ADDED Requirements\n\n### Requirement: 新需求\n\n內文。\n";
 const DISCUSSION_DOC = `---
@@ -76,19 +76,19 @@ describe("ArchivedDetailPage（封存變更）", () => {
   it("標題為變更名、分頁提案／設計／任務／規格，預設呈現提案", async () => {
     const props = makeProps();
     render(<ArchivedDetailPage {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("old-change");
-    expect(tabNames().map((n) => n.replace(/\s*\d.*$/, ""))).toEqual(["提案", "設計", "任務", "規格"]);
+    expect(tabNames().map((n) => n.replace(/\s*\d.*$/, ""))).toEqual(["提案", "设计", "任务", "规范"]);
     expect(props.loadDocument).toHaveBeenCalledWith("2026-07-04-old-change", "proposal.md");
   });
 
   it("複製鈕寫入含日期前綴的封存目錄名並顯示已複製回饋", async () => {
     const writeText = clipboard();
     render(<ArchivedDetailPage {...(makeProps() as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
-    fireEvent.click(screen.getByLabelText("複製封存名稱"));
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
+    fireEvent.click(screen.getByLabelText("复制归档名称"));
     expect(writeText).toHaveBeenCalledWith("2026-07-04-old-change");
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("已複製"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("已复制"));
   });
 
   it("身分區只帶已封存籤；狀態列三列為任務 n/m、品質關卡結局、封存日期；無進度條與動作區", async () => {
@@ -102,19 +102,19 @@ describe("ArchivedDetailPage（封存變更）", () => {
         }) as never)}
       />,
     );
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     const title = identity();
-    expect(title.querySelector("[data-archived-status]")!.textContent).toBe("已封存");
+    expect(title.querySelector("[data-archived-status]")!.textContent).toBe("已归档");
     expect(title.querySelector("[data-review-outcome]")).toBeNull();
     expect(title.querySelector("[data-verify-outcome]")).toBeNull();
     expect(document.querySelectorAll("[data-review-outcome]")).toHaveLength(1);
     expect(document.querySelectorAll("[data-verify-outcome]")).toHaveLength(1);
     await waitFor(() => expect(statusRow("tasks")!.textContent).toContain("1/2"));
-    expect(statusRow("quality")!.textContent).toContain("已審查");
-    expect(statusRow("quality")!.textContent).toContain("曾驗證未通過");
+    expect(statusRow("quality")!.textContent).toContain("已审查");
+    expect(statusRow("quality")!.textContent).toContain("曾验证未通过");
     expect(statusRow("archived")!.textContent).toContain("2026-07-04");
     expect(document.querySelector("[data-progress-track]")).toBeNull();
-    for (const name of ["封存", "刪除", "分析", "轉為變更", "退回提案中"]) {
+    for (const name of ["归档", "删除", "分析", "轉為變更", "退回提案中"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
@@ -122,8 +122,8 @@ describe("ArchivedDetailPage（封存變更）", () => {
   it("皆無結局時品質關卡列顯示「未經品質關卡」、身分區無結局籤；無 tasks.md 時任務列為「—」", async () => {
     const loadDocument = vi.fn(async (_d: string, artifact: string) => (artifact === "proposal.md" ? PROPOSAL : null));
     render(<ArchivedDetailPage {...(makeProps({ loadDocument }) as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
-    expect(statusRow("quality")!.textContent).toContain("未經品質關卡");
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
+    expect(statusRow("quality")!.textContent).toContain("未经质量关卡");
     expect(document.querySelector("[data-review-outcome]")).toBeNull();
     await waitFor(() => expect(statusRow("tasks")!.textContent).toContain("—"));
   });
@@ -138,13 +138,13 @@ describe("ArchivedDetailPage（封存變更）", () => {
         }) as never)}
       />,
     );
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     const row = provenanceRow()!;
     expect(row.className).toContain("whitespace-nowrap");
     expect(within(row).getByText("M").className).toContain("rounded-full");
     expect(within(row).getByText("MomoChen")).toBeTruthy();
     expect(row.textContent).toContain("2026-06-20");
-    expect(row.textContent).toContain("封存 2026-07-04");
+    expect(row.textContent).toContain("归档 2026-07-04");
   });
 
   it("出身列欄位缺席時該欄缺席、其餘照常（建立日期不可得）", async () => {
@@ -154,36 +154,36 @@ describe("ArchivedDetailPage（封存變更）", () => {
         {...(makeProps({ createdBy: "MomoChen <momo@example.com>", archivedDate: "2026-07-04" }) as never)}
       />,
     );
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     const row = provenanceRow()!;
-    expect(row.textContent).toBe("MMomoChen·封存 2026-07-04");
+    expect(row.textContent).toBe("MMomoChen·归档 2026-07-04");
   });
 
   it("來源討論籤：首籤直出、點擊以 slug 呼叫 onOpenDiscussion；缺席時不顯示", async () => {
     const onOpenDiscussion = vi.fn();
     const props = makeProps({ sourceDiscussions: [{ slug: "alpha-ux", topic: "Alpha UX 討論" }], onOpenDiscussion });
     const { unmount } = render(<ArchivedDetailPage {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     const from = document.querySelector("[data-relation-from]") as HTMLElement;
-    expect(from.textContent).toContain("來自");
+    expect(from.textContent).toContain("来自");
     fireEvent.click(within(from).getByRole("button", { name: /alpha-ux/ }));
     expect(onOpenDiscussion).toHaveBeenCalledWith("alpha-ux");
     unmount();
     render(<ArchivedDetailPage {...(makeProps() as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     expect(document.querySelector("[data-source-discussion-label]")).toBeNull();
   });
 
   it("任務分頁唯讀：核取方塊 disabled、無把手、無批次工具列", async () => {
     render(<ArchivedDetailPage {...(makeProps() as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     await waitFor(() => expect(screen.getByText("done-task")).toBeTruthy());
     const boxes = screen.getAllByRole("checkbox");
     expect(boxes).toHaveLength(2);
     for (const box of boxes) expect((box as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText("全部已完成")).toBeNull();
-    expect(screen.queryByText("重置任務")).toBeNull();
+    expect(screen.queryByText("重置任务")).toBeNull();
     expect(document.querySelector(".lucide-grip-vertical")).toBeNull();
     fireEvent.click(screen.getByText("open-task"));
     expect((boxes[1] as HTMLButtonElement).getAttribute("data-state")).toBe("unchecked");
@@ -191,22 +191,22 @@ describe("ArchivedDetailPage（封存變更）", () => {
 
   it("規格分頁呈現 delta 規格；缺件設計分頁顯示空狀態而非錯誤", async () => {
     render(<ArchivedDetailPage {...(makeProps() as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
     await waitFor(() => expect(screen.getByText(/新需求/)).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /設計/ }));
-    await waitFor(() => expect(screen.getByText("（此變更無設計文件）")).toBeTruthy());
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /设计/ }));
+    await waitFor(() => expect(screen.getByText("（此变更无设计文档）")).toBeTruthy());
   });
 
   it("「開啟 ▾」依作用中分頁收到封存目錄內的對應文件", async () => {
     const renderDocumentActions = vi.fn(() => null);
     render(<ArchivedDetailPage {...(makeProps({ renderDocumentActions }) as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     expect(renderDocumentActions).toHaveBeenLastCalledWith({
       doc: { archived: "2026-07-04-old-change", artifact: "proposal.md" },
       content: PROPOSAL,
     });
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
     await waitFor(() =>
       expect(renderDocumentActions).toHaveBeenLastCalledWith({
         doc: { archived: "2026-07-04-old-change", artifact: "specs/cap-x/spec.md" },
@@ -236,7 +236,7 @@ describe("ArchivedDetailPage（封存變更）", () => {
     const props = makeProps({ loadDocument });
     const { rerender } = render(<ArchivedDetailPage {...(props as never)} />);
     await waitFor(() => expect(screen.getByText("2026-07-04-old-change 的提案。")).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /設計/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /设计/ }));
     rerender(<ArchivedDetailPage {...(props as never)} target={{ kind: "change", datedName: "2026-08-01-next" }} />);
     await waitFor(() => expect(screen.getByText("2026-08-01-next 的提案。")).toBeTruthy());
     expect(screen.getByRole("tab", { name: /提案/ }).getAttribute("data-state")).toBe("active");
@@ -247,10 +247,10 @@ describe("ArchivedDetailPage（封存變更）", () => {
 describe("已封存詳情頁的唯讀骨架", () => {
   it("已封存詳情頁無 data-detail-actions 子節點、身分區含已封存籤、文件節點在左欄", async () => {
     const { unmount } = render(<ArchivedDetailPage {...(makeProps({ archivedDate: "2026-07-04" }) as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     expect(document.querySelector("[data-detail-actions]")).toBeNull();
-    expect(within(identity()).getByText("已封存")).toBeTruthy();
-    expect(provenanceRow()!.textContent).toContain("封存 2026-07-04");
+    expect(within(identity()).getByText("已归档")).toBeTruthy();
+    expect(provenanceRow()!.textContent).toContain("归档 2026-07-04");
     const tree = document.querySelector("[data-detail-tree]") as HTMLElement;
     expect(within(tree).getByRole("tablist")).toBeTruthy();
     expect(document.querySelector("[data-doc-header]")!.textContent).toContain("提案");
@@ -258,19 +258,19 @@ describe("已封存詳情頁的唯讀骨架", () => {
     render(<ArchivedDetailPage {...(discussionProps() as never)} />);
     await waitFor(() => expect(screen.getByText(/就這麼辦/)).toBeTruthy());
     expect(document.querySelector("[data-detail-actions]")).toBeNull();
-    expect(within(identity()).getByText("已封存")).toBeTruthy();
+    expect(within(identity()).getByText("已归档")).toBeTruthy();
   });
 
   it("閱讀卡出處行：封存變更為相對變更目錄的路徑，封存討論的結論出處行為「N 輪之後寫入」且無路徑段", async () => {
     const { unmount } = render(<ArchivedDetailPage {...(makeProps() as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     expect(document.querySelector("[data-doc-header] [data-doc-provenance]")!.textContent).toBe("proposal.md");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
     expect(document.querySelector("[data-doc-header] [data-doc-provenance]")!.textContent).toBe("specs/cap-x/spec.md");
     unmount();
     render(<ArchivedDetailPage {...(discussionProps() as never)} />);
     await waitFor(() => expect(screen.getByText(/就這麼辦/)).toBeTruthy());
-    expect(document.querySelector("[data-doc-header] [data-doc-provenance]")!.textContent).toBe("1 輪之後寫入");
+    expect(document.querySelector("[data-doc-header] [data-doc-provenance]")!.textContent).toBe("1 轮之后写入");
   });
 });
 
@@ -282,12 +282,12 @@ describe("ArchivedDetailPage（封存討論）", () => {
     expect(props.loadDiscussionDocument).toHaveBeenCalledWith("alpha-search");
     const title = identity();
     expect(within(title).getByRole("heading", { level: 1 }).textContent).toBe("alpha-search");
-    expect(title.querySelector("[data-archived-status]")!.textContent).toBe("已封存");
+    expect(title.querySelector("[data-archived-status]")!.textContent).toBe("已归档");
     expect(title.querySelector('[data-discussion-kind="improve"]')).toBeTruthy();
     expect(screen.getByText("Alpha topic")).toBeTruthy();
-    expect(statusRow("stage")!.querySelector('[aria-current="step"]')!.textContent).toBe("已封存");
-    expect(tabNames().map((n) => n.replace(/\s*\d+$/, ""))).toEqual(["結論", "討論過程", "背景", "衍生變更"]);
-    for (const name of ["轉為變更", "封存", "刪除"]) {
+    expect(statusRow("stage")!.querySelector('[aria-current="step"]')!.textContent).toBe("已归档");
+    expect(tabNames().map((n) => n.replace(/\s*\d+$/, ""))).toEqual(["结论", "讨论过程", "背景", "衍生变更"]);
+    for (const name of ["轉為變更", "归档", "删除"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
@@ -306,7 +306,7 @@ describe("ArchivedDetailPage（封存討論）", () => {
     const writeText = clipboard();
     render(<ArchivedDetailPage {...(discussionProps() as never)} />);
     await waitFor(() => expect(screen.getByText(/就這麼辦/)).toBeTruthy());
-    fireEvent.click(screen.getByLabelText("複製 slug"));
+    fireEvent.click(screen.getByLabelText("复制 slug"));
     expect(writeText).toHaveBeenCalledWith("alpha-search");
   });
 
@@ -316,8 +316,8 @@ describe("ArchivedDetailPage（封存討論）", () => {
     const props = discussionProps({
       promotedChanges: [
         { slug: "child-a", topic: "2026-09-02" },
-        { slug: "child-b", topic: "進行中" },
-        { slug: "child-c", topic: "無封存記錄", disabled: true },
+        { slug: "child-b", topic: "进行中" },
+        { slug: "child-c", topic: "无归档记录", disabled: true },
       ],
       onOpenPromotedChange,
     });
@@ -325,7 +325,7 @@ describe("ArchivedDetailPage（封存討論）", () => {
     await waitFor(() => expect(screen.getByText(/就這麼辦/)).toBeTruthy());
     const row = statusRow("promoted")!;
     const chips = Array.from(row.querySelectorAll<HTMLElement>("[data-promoted-chip]"));
-    expect(chips.map((c) => c.textContent)).toEqual(["child-a2026-09-02", "child-b進行中", "child-c無封存記錄"]);
+    expect(chips.map((c) => c.textContent)).toEqual(["child-a2026-09-02", "child-b进行中", "child-c无归档记录"]);
     fireEvent.click(within(chips[0]).getByRole("button"));
     expect(onOpenPromotedChange).toHaveBeenCalledWith("child-a");
     fireEvent.click(within(chips[1]).getByRole("button"));
@@ -343,14 +343,14 @@ describe("ArchivedDetailPage（封存討論）", () => {
     expect(statusRow("stage")).toBeTruthy();
     unmount();
     render(<ArchivedDetailPage {...(makeProps({ promotedChanges: [{ slug: "x", topic: "y" }] }) as never)} />);
-    await waitFor(() => expect(screen.getByText("封存提案內文。")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("归档提案內文。")).toBeTruthy());
     expect(statusRow("promoted")).toBeNull();
   });
 
   const LINKS = [
     { slug: "child-a", topic: "2026-09-02" },
-    { slug: "child-b", topic: "進行中" },
-    { slug: "child-c", topic: "無封存記錄", disabled: true },
+    { slug: "child-b", topic: "进行中" },
+    { slug: "child-c", topic: "无归档记录", disabled: true },
   ];
   const LISTS = {
     changes: [
@@ -384,26 +384,26 @@ describe("ArchivedDetailPage（封存討論）", () => {
       <ArchivedDetailPage {...(discussionProps({ promotedChanges: LINKS, onOpenPromotedChange, ...LISTS }) as never)} />,
     );
     await waitFor(() => expect(screen.getByText(/就這麼辦/)).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生變更/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生变更/ }));
     expect(promotedRow("child-a").textContent).toContain("5/5");
     expect(promotedRow("child-a").textContent).toContain("2026-09-02");
-    expect(stamps("child-a")).toEqual(["審", "驗"]);
+    expect(stamps("child-a")).toEqual(["审", "验"]);
     expect(promotedRow("child-b").textContent).toContain("2/4");
-    expect(stamps("child-b")).toEqual(["審"]);
-    expect(promotedRow("child-c").textContent).toContain("已刪除");
+    expect(stamps("child-b")).toEqual(["审"]);
+    expect(promotedRow("child-c").textContent).toContain("已删除");
     expect(promotedRow("child-c").querySelector("button")).toBeNull();
-    fireEvent.click(within(promotedRow("child-a")).getByRole("button", { name: "開啟卡片" }));
+    fireEvent.click(within(promotedRow("child-a")).getByRole("button", { name: "打开卡片" }));
     expect(onOpenPromotedChange).toHaveBeenCalledWith("child-a");
-    fireEvent.click(within(promotedRow("child-b")).getByRole("button", { name: "開啟卡片" }));
+    fireEvent.click(within(promotedRow("child-b")).getByRole("button", { name: "打开卡片" }));
     expect(onOpenPromotedChange).toHaveBeenCalledWith("child-b");
     unmount();
 
     render(<ArchivedDetailPage {...(discussionProps({ promotedChanges: LINKS, onOpenPromotedChange }) as never)} />);
     await waitFor(() => expect(screen.getByText(/就這麼辦/)).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生變更/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生变更/ }));
     expect(promotedRow("child-a").textContent).toContain("2026-09-02");
     expect(promotedRow("child-a").textContent).not.toMatch(/\d+\/\d+/);
-    expect(promotedRow("child-b").textContent).toContain("進行中");
+    expect(promotedRow("child-b").textContent).toContain("进行中");
     expect(promotedRow("child-c").querySelector("button")).toBeNull();
   });
 
@@ -412,7 +412,7 @@ describe("ArchivedDetailPage（封存討論）", () => {
       <ArchivedDetailPage {...(discussionProps({ promotedChanges: LINKS, onOpenPromotedChange: vi.fn(), ...LISTS }) as never)} />,
     );
     await waitFor(() => expect(screen.getByText(/就這麼辦/)).toBeTruthy());
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生變更/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生变更/ }));
     expect(document.querySelector("[data-doc-tiles]")).toBeTruthy();
     expect(document.querySelector("[data-doc-callout]")).toBeNull();
     fireEvent.mouseDown(screen.getByRole("tab", { name: /背景/ }));
@@ -452,7 +452,7 @@ describe("ArchivedDetailPage（封存討論）", () => {
     });
     expect(todo.hasAttribute("data-cut-todo")).toBe(true);
     expect(todo.className).toContain("border-dashed");
-    expect(todo.querySelector("header")!.textContent).toContain("尚未轉出");
+    expect(todo.querySelector("header")!.textContent).toContain("尚未转出");
     expect(document.querySelector('[data-cut="cut 1"]')!.hasAttribute("data-cut-todo")).toBe(false);
     expect(document.querySelector("[data-unpromoted-cut]")).toBeNull();
     expect(document.querySelector("[data-doc-callout]")).toBeNull();
@@ -467,7 +467,7 @@ describe("ArchivedDetailPage（封存討論）", () => {
 
   it("記錄缺席顯示空狀態而非錯誤", async () => {
     render(<ArchivedDetailPage {...(discussionProps({ loadDiscussionDocument: vi.fn(async () => null) }) as never)} />);
-    await waitFor(() => expect(screen.getByText("（無內容）")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("（无内容）")).toBeTruthy());
   });
 
   it("封存討論不顯示來源討論籤（即使 props 帶值）", async () => {
@@ -490,20 +490,20 @@ describe("已封存詳情頁文件三態", () => {
       <ArchivedDetailPage {...(makeProps({ loadDocument: vi.fn(pending), loadCapabilities: vi.fn(pending) }) as never)} />,
     );
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeTruthy());
-    expect(screen.queryByText("（此變更無設計文件）")).toBeNull();
+    expect(screen.queryByText("（此变更无设计文档）")).toBeNull();
   });
 
   it("封存討論載入中 → 骨架，不出空態文案", async () => {
     render(<ArchivedDetailPage {...(discussionProps({ loadDiscussionDocument: vi.fn(pending) }) as never)} />);
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeTruthy());
-    expect(screen.queryByText("（無內容）")).toBeNull();
+    expect(screen.queryByText("（无内容）")).toBeNull();
   });
 
   it("封存變更文件首載失敗 → 空態文案，不停在骨架", async () => {
     render(
       <ArchivedDetailPage {...(makeProps({ loadDocument: vi.fn().mockRejectedValue(new Error("offline")) }) as never)} />,
     );
-    await waitFor(() => expect(screen.getByText("（無提案文件）")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("（无提案文档）")).toBeTruthy());
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
@@ -513,7 +513,7 @@ describe("已封存詳情頁文件三態", () => {
         {...(discussionProps({ loadDiscussionDocument: vi.fn().mockRejectedValue(new Error("offline")) }) as never)}
       />,
     );
-    await waitFor(() => expect(screen.getByText("（無內容）")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("（无内容）")).toBeTruthy());
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
@@ -521,10 +521,57 @@ describe("已封存詳情頁文件三態", () => {
     render(
       <ArchivedDetailPage {...(makeProps({ loadCapabilities: vi.fn(async () => Promise.reject("讀不到")) }) as never)} />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /規格/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
-    await waitFor(() => expect(screen.getByText("（此變更無 delta 規格）")).toBeTruthy());
+    await waitFor(() => screen.getByRole("tab", { name: /规范/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
+    await waitFor(() => expect(screen.getByText("（此变更无增量规范）")).toBeTruthy());
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+});
+
+// add-herd-document-pages design D3：宿主可以說明讀不到的原因，Desktop 不給。
+describe("已封存的文件讀不到時的說明", () => {
+  const failureText = (reason: unknown) => `讀不到：${reason}`;
+  const unreadable = () => Promise.reject("Permission denied");
+  const all = {
+    loadDocument: vi.fn(unreadable),
+    loadCapabilities: vi.fn(unreadable),
+    loadStationTicket: vi.fn(unreadable),
+    reviewStatus: "reviewedNotPassed",
+  };
+  const openTab = (name: RegExp) => fireEvent.mouseDown(screen.getByRole("tab", { name }));
+
+  it("封存變更的每一份都寫出原因；沒有給說明時和以前相同", async () => {
+    const view = render(<ArchivedDetailPage {...(makeProps({ ...all, failureText }) as never)} />);
+    for (const name of [/^提案/, /^设计/, /^任务/, /^规范/, /^审查/]) {
+      openTab(name);
+      expect(await screen.findByText("讀不到：Permission denied"), String(name)).toBeTruthy();
+    }
+    view.unmount();
+    render(<ArchivedDetailPage {...(makeProps(all) as never)} />);
+    expect(await screen.findByText("（无提案文档）")).toBeTruthy();
+  });
+
+  it("只有一份規格讀不到：原因寫在那一份底下，其他的照常", async () => {
+    const loadDocument = vi.fn(async (_: string, artifact: string) => (artifact.includes("cap-x") ? unreadable() : SPEC_DELTA));
+    const loadCapabilities = vi.fn(async () => ["cap-x", "cap-y"]);
+    const props = makeProps({ loadDocument, loadCapabilities, failureText });
+    const { rerender } = render(<ArchivedDetailPage {...(props as never)} refreshGen={0} />);
+    openTab(/^规范/);
+    const capability = (name: string) => document.querySelector(`[data-spec-cap="${name}"]`)!;
+    await waitFor(() => expect(capability("cap-x").textContent).toContain("讀不到：Permission denied"));
+    expect(capability("cap-y").textContent).toContain("新需求");
+
+    // 換成另一份讀不到：讀得到的更新，已經讀到的那一份留著。
+    loadDocument.mockImplementation(async (_: string, artifact: string) => (artifact.includes("cap-y") ? unreadable() : SPEC_DELTA));
+    rerender(<ArchivedDetailPage {...(props as never)} refreshGen={1} />);
+    await waitFor(() => expect(capability("cap-x").textContent).toContain("新需求"));
+    expect(capability("cap-y").textContent).toContain("新需求");
+    expect(screen.queryByText(/讀不到/)).toBeNull();
+  });
+
+  it("封存討論的記錄讀不到時寫出原因", async () => {
+    render(<ArchivedDetailPage {...(discussionProps({ loadDiscussionDocument: vi.fn(unreadable), failureText }) as never)} />);
+    expect(await screen.findByText("讀不到：Permission denied")).toBeTruthy();
   });
 });
 
@@ -533,7 +580,7 @@ describe("已封存變更的文件渲染器", () => {
   const flat = (el: Element | null) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
   const docs: Record<string, string> = {
     "proposal.md": "## Why\n\n- 動機\n\n## What Changes\n\n- 第一步\n- 第二步\n\n## Non-Goals\n\n- 不做\n",
-    "tasks.md": "## 1. 甲\n\n- [x] 1.1 已做（design D2）：內文；驗證：npm test\n- [ ] 1.2 未做\n- [ ] [M] 1.3 手動看畫面\n",
+    "tasks.md": "## 1. 甲\n\n- [x] 1.1 已做（design D2）：內文；验证：npm test\n- [ ] 1.2 未做\n- [ ] [M] 1.3 手动看畫面\n",
     "specs/cap-x/spec.md": SPEC_DELTA,
   };
   const props = () => makeProps({ loadDocument: vi.fn(async (_d: string, artifact: string) => docs[artifact] ?? null) });
@@ -541,9 +588,9 @@ describe("已封存變更的文件渲染器", () => {
   it("提案文件有籤與數字磚；任務卡勾選框 disabled 而展開鈕可用", async () => {
     render(<ArchivedDetailPage {...(props() as never)} />);
     await waitFor(() => expect(flat(document.querySelector("[data-doc-badges]"))).toBe("Feature"));
-    expect(Array.from(document.querySelectorAll("[data-doc-tile]")).map((t) => flat(t))).toEqual(["2解法步驟", "1非目標"]);
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
-    const expand = await screen.findByRole("button", { name: "展開任務 1" });
+    expect(Array.from(document.querySelectorAll("[data-doc-tile]")).map((t) => flat(t))).toEqual(["2解决步骤", "1非目标"]);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
+    const expand = await screen.findByRole("button", { name: "展开任务 1" });
     for (const box of screen.getAllByRole("checkbox")) expect((box as HTMLButtonElement).disabled).toBe(true);
     expect((expand as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(expand);
@@ -555,7 +602,7 @@ describe("已封存變更的文件渲染器", () => {
     Element.prototype.scrollIntoView = vi.fn();
     render(<ArchivedDetailPage {...(props() as never)} />);
     await screen.findByText("動機");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     const go = await screen.findByRole("button", { name: "前往" });
     fireEvent.click(go);
     await waitFor(() =>
@@ -564,29 +611,29 @@ describe("已封存變更的文件渲染器", () => {
   });
 
   it("手動提示框只列未勾的手動任務，「手動」數字磚仍計總數", async () => {
-    const tasks = "## 1. 甲\n\n- [x] [M] 1.1 已驗手動\n- [ ] [M] 1.2 待驗手動\n";
+    const tasks = "## 1. 甲\n\n- [x] [M] 1.1 已驗手动\n- [ ] [M] 1.2 待驗手动\n";
     const loadDocument = vi.fn(async (_d: string, artifact: string) =>
       artifact === "tasks.md" ? tasks : (docs[artifact] ?? null),
     );
     render(<ArchivedDetailPage {...(makeProps({ loadDocument }) as never)} />);
     await screen.findByText("動機");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
-    await waitFor(() => expect(flat(document.querySelector("[data-doc-callout]"))).toContain("1 個手動任務"));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
+    await waitFor(() => expect(flat(document.querySelector("[data-doc-callout]"))).toContain("1 个手动任务"));
     expect(Array.from(document.querySelectorAll("[data-manual-task]")).map((row) => flat(row.firstElementChild))).toEqual([
       "1.2",
     ]);
-    expect(Array.from(document.querySelectorAll("[data-doc-tile]")).map((t) => flat(t))).toContain("2手動");
+    expect(Array.from(document.querySelectorAll("[data-doc-tile]")).map((t) => flat(t))).toContain("2手动");
   });
 
   it("任務的 D 籤切到設計文件；規格文件能力頭有「看正式規格」", async () => {
     const onOpenSpec = vi.fn();
     render(<ArchivedDetailPage {...(makeProps({ ...props(), onOpenSpec }) as never)} />);
     await screen.findByText("動機");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     fireEvent.click((await waitFor(() => document.querySelector('[data-task-decision="D2"]'))) as HTMLElement);
-    await waitFor(() => expect(screen.getByRole("tab", { name: /設計/ }).getAttribute("data-state")).toBe("active"));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /規格/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "看正式規格" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /设计/ }).getAttribute("data-state")).toBe("active"));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /规范/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看正式规范" }));
     expect(onOpenSpec).toHaveBeenCalledWith("cap-x");
   });
 });
@@ -626,16 +673,16 @@ describe("已封存詳情頁的工單分頁", () => {
         {...(makeProps({ reviewStatus: "reviewedNotPassed", verifyStatus: "verified", loadStationTicket }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /審查/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /审查/ }));
     const names = tabNames();
     expect(names).toHaveLength(5);
-    expect(names[3]).toMatch(/規格/);
-    expect(names[4]).toMatch(/審查/);
-    expect(screen.queryByRole("tab", { name: /驗證/ })).toBeNull();
+    expect(names[3]).toMatch(/规范/);
+    expect(names[4]).toMatch(/审查/);
+    expect(screen.queryByRole("tab", { name: /验证/ })).toBeNull();
     await waitFor(() => expect(loadStationTicket).toHaveBeenCalledWith("2026-07-04-old-change", "review"));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /審查/ }));
-    await waitFor(() => expect(badges()).toBe("第 2 輪複驗"));
-    expect(tiles()).toEqual(["輪 2", "CRITICAL（末輪） 1", "WARNING（末輪） 0", "SUGGESTION（末輪） 0"]);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /审查/ }));
+    await waitFor(() => expect(badges()).toBe("第 2 轮复验"));
+    expect(tiles()).toEqual(["轮次 2", "CRITICAL（末轮） 1", "WARNING（末轮） 0", "SUGGESTION（末轮） 0"]);
     const r2 = document.querySelector('[data-ticket-round="2"]') as HTMLElement;
     expect(r2.querySelector("[data-ticket-round-toggle]")?.getAttribute("aria-expanded")).toBe("true");
   });
@@ -647,11 +694,11 @@ describe("已封存詳情頁的工單分頁", () => {
         {...(makeProps({ reviewStatus: "reviewed", verifyStatus: "verifiedNotPassed", loadStationTicket }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /驗證/ }));
-    expect(screen.queryByRole("tab", { name: /審查/ })).toBeNull();
+    await waitFor(() => screen.getByRole("tab", { name: /验证/ }));
+    expect(screen.queryByRole("tab", { name: /审查/ })).toBeNull();
     await waitFor(() => expect(loadStationTicket).toHaveBeenCalledWith("2026-07-04-old-change", "verify"));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /驗證/ }));
-    await waitFor(() => expect(badges()).toBe("第 2 輪複驗"));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /验证/ }));
+    await waitFor(() => expect(badges()).toBe("第 2 轮复验"));
   });
 
   it("兩站皆帶走 → 「審查」「驗證」依序；reviewed／none → 皆缺席且未發請求", async () => {
@@ -661,11 +708,11 @@ describe("已封存詳情頁的工單分頁", () => {
         {...(makeProps({ reviewStatus: "reviewedNotPassed", verifyStatus: "verifiedNotPassed", loadStationTicket: both }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /驗證/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /验证/ }));
     const names = tabNames();
     expect(names).toHaveLength(6);
-    expect(names[4]).toMatch(/審查/);
-    expect(names[5]).toMatch(/驗證/);
+    expect(names[4]).toMatch(/审查/);
+    expect(names[5]).toMatch(/验证/);
     first.unmount();
 
     const none = vi.fn(async () => TICKET);
@@ -674,7 +721,7 @@ describe("已封存詳情頁的工單分頁", () => {
         {...(makeProps({ reviewStatus: "reviewed", verifyStatus: "none", loadStationTicket: none }) as never)}
       />,
     );
-    await screen.findByText("封存提案內文。");
+    await screen.findByText("归档提案內文。");
     expect(tabNames()).toHaveLength(4);
     expect(none).not.toHaveBeenCalled();
   });
@@ -685,9 +732,9 @@ describe("已封存詳情頁的工單分頁", () => {
         {...(makeProps({ reviewStatus: "reviewedNotPassed", loadStationTicket: vi.fn(async () => null) }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /審查/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /審查/ }));
-    await screen.findByText("工單尚未抵達或已被刪除");
+    await waitFor(() => screen.getByRole("tab", { name: /审查/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /审查/ }));
+    await screen.findByText("工单尚未生成或已被移除");
     first.unmount();
 
     render(
@@ -698,8 +745,8 @@ describe("已封存詳情頁的工單分頁", () => {
         }) as never)}
       />,
     );
-    await waitFor(() => screen.getByRole("tab", { name: /驗證/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /驗證/ }));
-    await screen.findByText("工單尚未抵達或已被刪除");
+    await waitFor(() => screen.getByRole("tab", { name: /验证/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /验证/ }));
+    await screen.findByText("工单尚未生成或已被移除");
   });
 });

@@ -3,12 +3,13 @@ import { BookOpen, ChevronLeft, ChevronRight, CloudOff } from "lucide-react";
 
 import type { ManualIndex, ManualPageItem } from "../adapter";
 import { useI18n } from "../i18n";
+import type { FailureText } from "../lib/useGenerationLoad";
 import { cn } from "../lib/utils";
 import { countHeadings, manualLinkSlug, splitLeadingHeading, stripSourcesLine } from "../manualDoc";
 import { parseSpecSections } from "../specSections";
 import { calendarDay, traceSpan, type TracePoint } from "../specSummary";
 import type { DocumentRef, DocumentTarget } from "./DetailHeader";
-import { DocBody, DocHeader, DocTiles, type DocTile } from "./DetailShell";
+import { ColumnReading, DocBody, DocHeader, DocTiles, ReadingCard, type DetailLayout, type DocTile } from "./DetailShell";
 import { InlineMarks } from "./DocParts";
 import { ManualToc } from "./ManualToc";
 import { ManualTree } from "./ManualTree";
@@ -45,12 +46,23 @@ export interface ManualPageProps {
   locateDocument?: (doc: DocumentRef) => Promise<{ relative: string } | null>;
   /** 讀一份正式規格全文：過期提示框取各出處規格的最近 @trace；缺席或失敗時該行退回不帶日期的句子。 */
   loadSpec?: (capability: string) => Promise<string | null>;
+  /** 排法；缺席＝整頁。一欄時只有內文，不畫頁面清單、本頁目錄、數字磚與底列，看哪一頁由 `page` 指定。 */
+  layout?: DetailLayout;
+  /** 目前的頁由外面指定；缺席＝頁自己記，從首頁起。 */
+  page?: string;
+  /** 使用者換到另一頁。 */
+  onPageChange?: (slug: string) => void;
+  /** 宿主放在過期提示框最下面的動作。 */
+  renderStaleAction?: (page: ManualPageItem) => ReactNode;
+  /** 內文讀不到時的說明，寫在內文的位置；未提供時只說載入失敗。 */
+  failureText?: FailureText;
 }
 
-/** 已載入的頁內文；body 為 null＝載入失敗或頁不存在。 */
+/** 已載入的頁內文；body 為 null＝載入失敗或頁不存在，`failure` 是宿主的說明。 */
 interface LoadedDoc {
   slug: string;
   body: string | null;
+  failure?: string;
 }
 
 /** 上一頁／下一頁兩向的差異：DOM 錨點、aria-label、小字標籤鍵與對齊。 */
@@ -139,10 +151,20 @@ export function ManualPage({
   renderDocumentActions,
   locateDocument,
   loadSpec,
+  layout,
+  page: pickedPage,
+  onPageChange,
+  renderStaleAction,
+  failureText,
 }: ManualPageProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [ownPage, setOwnPage] = useState<string | null>(null);
+  const selected = pickedPage ?? ownPage;
+  const select = (slug: string) => {
+    setOwnPage(slug);
+    onPageChange?.(slug);
+  };
   const [doc, setDoc] = useState<LoadedDoc | null>(null);
   const [staleSources, setStaleSources] = useState<StaleSources | null>(null);
   const [location, setLocation] = useState<{ slug: string; relative: string } | null>(null);
@@ -171,7 +193,7 @@ export function ManualPage({
       // 的首頁 slug 多半同名（契約規定叫 index），舊內文不得當成新頁顯示或事後寫回。
       seq.current++;
       setDoc(null);
-      setSelected(null);
+      setOwnPage(null);
       return;
     }
     const mine = ++seq.current;
@@ -179,8 +201,8 @@ export function ManualPage({
       (body) => {
         if (seq.current === mine) setDoc({ slug: currentSlug, body });
       },
-      () => {
-        if (seq.current === mine) setDoc({ slug: currentSlug, body: null });
+      (reason) => {
+        if (seq.current === mine) setDoc({ slug: currentSlug, body: null, failure: failureText?.(reason) });
       },
     );
   }, [currentSlug, refreshGen]);
@@ -312,6 +334,7 @@ export function ManualPage({
         <p className="text-sm text-muted-foreground">
           <InlineMarks text={t("manual.staleCalloutHint")} />
         </p>
+        {renderStaleAction?.(current)}
       </Callout>
     </div>
   );
@@ -323,9 +346,68 @@ export function ManualPage({
     const slug = anchor ? manualLinkSlug(anchor.getAttribute("href") ?? "") : null;
     if (!slug) return;
     e.preventDefault();
-    if (pages.some((p) => p.slug === slug)) setSelected(slug);
+    if (pages.some((p) => p.slug === slug)) select(slug);
   };
 
+  const column = layout === "column";
+  const sources = sourceNames.length > 0 && (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {t("manual.sources")}
+      <SourceChips names={sourceNames} canonical={canonical} onOpenSpec={onOpenSpec} />
+    </span>
+  );
+  const article = (
+    <>
+      <DocHeader
+        title={heading}
+        badges={
+          <>
+            <Badge variant="secondary">{current.section ?? t("manual.sectionOther")}</Badge>
+            {current.stale && (
+              <StatusPill data-manual-stale-pill tone="warning">
+                {t("manual.stale")}
+              </StatusPill>
+            )}
+          </>
+        }
+        actions={renderDocumentActions?.({ doc: { manual: current.slug }, content: loaded?.body ?? null })}
+        provenance={
+          column
+            ? [sources]
+            : [
+                location?.slug === current.slug && <span className="font-mono">{location.relative}</span>,
+                current.generated && (
+                  <span data-manual-generated>{t("manual.generatedAt").replace("{generated}", current.generated)}</span>
+                ),
+                sources,
+              ]
+        }
+      />
+      {!column && <DocTiles tiles={tiles} />}
+      {staleCallout}
+      <div className={MANUAL_HEADINGS_CLS}>
+        <DocBody>
+          {!loaded ? (
+            <DocSkeleton />
+          ) : loaded.body === null ? (
+            <div data-manual-load-failed className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+              <CloudOff className="h-4 w-4 shrink-0" />
+              <span>{loaded.failure ?? t("manual.loadFailed")}</span>
+            </div>
+          ) : (
+            <Markdown content={markdownBody} />
+          )}
+        </DocBody>
+      </div>
+    </>
+  );
+  if (column) {
+    return (
+      <ColumnReading ref={bodyRef} className="h-full" onClick={onBodyClick}>
+        <ReadingCard layout={layout}>{article}</ReadingCard>
+      </ColumnReading>
+    );
+  }
   return (
     <div className="flex h-full min-h-0">
       <ManualTree
@@ -333,7 +415,7 @@ export function ManualPage({
         currentSlug={current.slug}
         query={query}
         onQuery={setQuery}
-        onSelect={setSelected}
+        onSelect={select}
         uncoveredCount={index.uncoveredNew.length}
       />
 
@@ -346,51 +428,7 @@ export function ManualPage({
             onClick={onBodyClick}
           >
             <Card data-manual-card className={`${MANUAL_COLUMN_CLS} flex flex-col gap-5 p-6`}>
-              <DocHeader
-                title={heading}
-                badges={
-                  <>
-                    <Badge variant="secondary">{current.section ?? t("manual.sectionOther")}</Badge>
-                    {current.stale && (
-                      <StatusPill data-manual-stale-pill tone="warning">
-                        {t("manual.stale")}
-                      </StatusPill>
-                    )}
-                  </>
-                }
-                actions={renderDocumentActions?.({ doc: { manual: current.slug }, content: loaded?.body ?? null })}
-                provenance={[
-                  location?.slug === current.slug && <span className="font-mono">{location.relative}</span>,
-                  current.generated && (
-                    <span data-manual-generated>{t("manual.generatedAt").replace("{generated}", current.generated)}</span>
-                  ),
-                  sourceNames.length > 0 && (
-                    <span className="inline-flex flex-wrap items-center gap-1.5">
-                      {t("manual.sources")}
-                      <SourceChips names={sourceNames} canonical={canonical} onOpenSpec={onOpenSpec} />
-                    </span>
-                  ),
-                ]}
-              />
-              <DocTiles tiles={tiles} />
-              {staleCallout}
-              <div className={MANUAL_HEADINGS_CLS}>
-                <DocBody>
-                  {!loaded ? (
-                    <DocSkeleton />
-                  ) : loaded.body === null ? (
-                    <div
-                      data-manual-load-failed
-                      className="flex items-center gap-2 py-6 text-sm text-muted-foreground"
-                    >
-                      <CloudOff className="h-4 w-4 shrink-0" />
-                      <span>{t("manual.loadFailed")}</span>
-                    </div>
-                  ) : (
-                    <Markdown content={markdownBody} />
-                  )}
-                </DocBody>
-              </div>
+              {article}
             </Card>
           </div>
           <footer data-manual-footer className="shrink-0 border-t border-border bg-card px-6 py-2.5">
@@ -407,8 +445,8 @@ export function ManualPage({
                 <span />
               )}
               <div className="flex shrink-0 items-center gap-2">
-                {prev && <PageNavButton direction="prev" target={prev} onSelect={setSelected} />}
-                {next && <PageNavButton direction="next" target={next} onSelect={setSelected} />}
+                {prev && <PageNavButton direction="prev" target={prev} onSelect={select} />}
+                {next && <PageNavButton direction="next" target={next} onSelect={select} />}
               </div>
             </div>
           </footer>

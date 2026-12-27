@@ -3,8 +3,6 @@ Create a complete Speclink change proposal — from requirement to validated art
 **Input**: The argument after `/speclink:propose` is the requirement description. Examples:
 
 - `/speclink:propose add dark mode`
-- `/speclink:propose fix the login page crash`
-- `/speclink:propose improve search performance`
 
 If no argument is provided, the workflow extracts requirements from conversation context or asks.
 
@@ -22,17 +20,17 @@ If no argument is provided, the workflow extracts requirements from conversation
 
    Priority order: explicit requirement argument → `--from-doc` document → discussion document → plan file → conversation context.
 
-   a. **Argument provided** (e.g., "add dark mode") → use it as the requirement description, skip to deriving the change name below. A `--from-doc <path>` argument explicitly selects the document in (b); a `--from-discussion <slug>` argument explicitly selects the discussion document in (c).
+   a. **Argument provided** → use it as the requirement description, skip to deriving the change name below. A `--from-doc <path>` argument explicitly selects the document in (b); a `--from-discussion <slug>` argument explicitly selects the discussion document in (c).
 
-   b. **Document supplied directly** (`--from-doc <path>`, speclink enhancement):
+   b. **Document supplied directly** (`--from-doc <path>`):
    - This is a skill-text convention modelled on `--from-discussion`, not an engine flag — it changes no CLI syntax and requires nothing new from the engine.
    - When the user passes it, read that document and use it as the requirement source: its title or opening statement gives the requirement description, its content feeds Why, What Changes, Capabilities, and Impact. **No existing discussion is needed** — this is the path for building a proposal straight from a plan the user brought, without going through `/speclink:discuss` first.
    - The document is consumed, not grilled: itemized challenge of its claims belongs to `discuss`. Never edit the user's original document.
-   - **Leave a provenance line.** A proposal built from `--from-doc` carries one line `Source doc: <path>` in its Why or Impact section, naming the document it came from — a `--from-discussion` proposal gets its origin recorded by the link, and this line is the `--from-doc` counterpart. Skill-text convention only; the engine records nothing for you.
+   - **Leave a provenance line.** A proposal built from `--from-doc` carries one line `Source doc: <path>` in its Why or Impact section, naming the document it came from — a `--from-discussion` proposal gets its origin recorded by the link, and this line is the `--from-doc` counterpart.
    - `--from-doc` outranks (c) and (d): when it is present, do not go hunting for a discussion record or a plan file.
    - When the user did not pass `--from-doc`, this entry does not apply at all — requirement-source determination runs through (a), (c), (d) and (e) with no extra file reading.
 
-   c. **Discussion document available** (speclink enhancement):
+   c. **Discussion document available**:
    - List recorded discussions:
      ```bash
      speclink discuss list --json
@@ -41,9 +39,10 @@ If no argument is provided, the workflow extracts requirements from conversation
      ```bash
      speclink discuss show <slug> --json
      ```
-   - If a candidate discussion exists, use the **AskUserQuestion tool** to confirm using it (Option 1: this discussion, Option 2: another source). When confirmed, extract from the record — the `content` field of the `speclink discuss show <slug> --json` output:
+   - The user passed `--from-discussion <slug>` → use that discussion without asking. You found the discussion yourself → use the **AskUserQuestion tool** to confirm using it (Option 1: this discussion, Option 2: another source). Then extract from the record — the `content` field of the `speclink discuss show <slug> --json` output:
      - `## Conclusion` → **Decision** becomes the requirement description; **Rationale** becomes the proposal Why; **Capture to** routing guides which artifacts to emphasize.
      - The `## Context` section and the accumulated `### Round N` entries → context for What Changes, Capabilities, and Impact (the rounds' **Ruled out** lines name the alternatives already eliminated — don't re-propose them).
+   - The conclusion plans cuts → read step 5b before you create a change: it decides which cuts this run writes, and it creates all their changes before the first proposal.
    - **Follow the `Source doc:` line.** If the discussion's `## Context` carries a line `Source doc: <path>`, read that original document as well — the record stores only the decision diff, so the underlying plan lives in that file. Synthesize the two with **overlay semantics**: the document is the base layer, the discussion is the winning layer.
      - **Decided in the discussion** → the discussion wins. It is newer and it was stress-tested against the codebase.
      - **Untouched by the discussion** → the document's content carries over into the proposal as-is.
@@ -51,7 +50,7 @@ If no argument is provided, the workflow extracts requirements from conversation
 
      Worked example: the document proposes SSE plus three-times retry; the discussion ruled out SSE in favour of WebSocket and never touched retry → the proposal is WebSocket plus three-times retry, and SSE appears nowhere in it.
 
-     Do not re-grill the document here — itemized challenge of a document's claims is `discuss`'s job; propose only consumes it, synthesizing or adopting verbatim. Never edit the user's original document.
+     Do not re-grill the document here — propose only consumes it, synthesizing or adopting verbatim. Never edit the user's original document.
 
      If the Context has no `Source doc:` line, this step is skipped entirely: the from-discussion flow reads only the record, with no extra file reading.
    - If no discussion exists or the user declines → fall through to (d).
@@ -74,7 +73,7 @@ If no argument is provided, the workflow extracts requirements from conversation
    - If context is insufficient, use the **AskUserQuestion tool** to ask what they want to build
 
    From the resolved description, derive a kebab-case change name (e.g., "add dark mode" → `add-dark-mode`).
-   Do not keep archive-style date prefixes in active change names. If the source name starts with `YYYY-MM-DD-`, strip that date prefix before running `speclink new change`; archived change names and directories are historical references, not active names to reuse.
+   If the source name starts with `YYYY-MM-DD-`, strip that date prefix before running `speclink new change`; archived change names and directories are historical references, not active names to reuse.
 
    Do not continue past this step until you know what the user wants to build. This is the one point where a missing requirement stops the workflow; from step 2 on, prefer reasonable decisions over questions (step 8c).
 
@@ -125,15 +124,30 @@ If no argument is provided, the workflow extracts requirements from conversation
    speclink new change "<name>" --schema <chosen> --agent {{TOOL}} --from-discussion <slug>
    ```
 
-   **Is this the last cut the conclusion planned? Then add `--last`.** A discussion whose conclusion stages several cuts (cut A now, cut B once A lands, …) was concluded with `--hold`, and the engine has no way to tell the final cut from a middle one — you do. Before running the command, read the record's `## Conclusion` **Decision** for the list of planned cuts (cut 1 / cut 2 / ..., cut A / cut B, or any similar enumeration) and the frontmatter's `promoted_to` for the cuts already spun out — both are in the `content` field of `speclink discuss show <slug> --json` — then decide:
+   **Match the change name against the conclusion's cuts first.** When the record's `## Conclusion` **Decision** plans cuts, read the change names inside each cut's bold (``**cut N `change-name`**``) — the `content` field of `speclink discuss show <slug> --json` has them — and compare them with the name you are about to create. `speclink plan` and the board count a cut as spun out only by whether the names inside its bold are in `promoted_to`, so a cut whose names do not match stays listed as not spun out. Then:
 
-   - The change you are creating is the **final cut the conclusion planned** → pass `--last`:
+   - The name is inside a cut's bold → create the change as below.
+   - The name replaces the name a cut planned, or you are splitting one cut into several changes → first write that cut's whole list into its bold (for a split, every name you will create), then create the change; for a split, only the last piece gets `--last`, as below:
+
+     ```bash
+     speclink discuss set-cut <slug> "cut 3" add-x-core add-x-ui
+     ```
+
+     The verb prints the names it replaced on its `Was:` line; name them in the closing summary.
+   - The name belongs to no cut of the conclusion → create the change as usual, and say in the closing summary that it is a change outside the conclusion that counts toward no cut.
+
+   Do not re-conclude the discussion to change a cut's names: a re-conclusion flags every in-flight change this record spun out for re-ingest. A cut that was spun out earlier under other names is fixed the same way — run `speclink discuss set-cut` with the names it was really spun out under. The conclusion plans no cuts → skip this match.
+
+   **Is this the last cut the conclusion planned? Then add `--last`.** A discussion whose conclusion plans several cuts was concluded with `--hold`, and the engine has no way to tell the last cut from another one — you do. The last cut is the one that leaves no planned cut to spin out once its change exists; its number does not matter. Before running the command, read the record's `## Conclusion` **Decision** for the list of planned cuts (cut 1 / cut 2 / ..., cut A / cut B, or any similar enumeration) and the frontmatter's `promoted_to` for the cuts already spun out — both are in the `content` field of `speclink discuss show <slug> --json` — then decide:
+
+   - No planned cut is left after this change → pass `--last`:
 
      ```bash
      speclink new change "<name>" --schema <chosen> --agent {{TOOL}} --from-discussion <slug> --last
      ```
 
-   - You are **splitting one planned cut into several changes** at propose time → only the last piece of the split gets `--last`; every earlier piece is spun out without it.
+   - A planned cut is left, one marked `**Waits for**` included → do not pass it. The run that writes the last of them passes it.
+   - You are **splitting one planned cut into several changes** at propose time → only the last piece of the split gets `--last`, and only when no other cut is left; every earlier piece is spun out without it.
    - The conclusion planned **no staged cuts** (a single change) → do not pass it. (The record carries no hold, so the flag would be a harmless no-op — but "not passed" is the rule.)
 
    What `--last` does: the engine drops the record's `hold: true` line in the same write that accumulates `promoted_to`, so when the last spun-out change is archived, the discussion is co-archived automatically — nobody has to remember to close the series. Passing it on a cut that was **not** the last is the one mistake to avoid: the record would be co-archived when the last in-flight change is archived, and spinning out the next cut then needs the record moved back out of the archive.
@@ -141,6 +155,8 @@ If no argument is provided, the workflow extracts requirements from conversation
    Run `speclink discuss restore <slug>` to move it back: the record is live again with its content unchanged (the engine's error message names the same verb).
 
    Forgetting it is cheap: the record stays live, the board shows it as "promoted · on hold", and one `speclink discuss archive <slug>` closes the series by hand.
+
+{{PROPOSE_CUTS}}
 
 6. **Write the proposal**
 
@@ -288,8 +304,8 @@ If no argument is provided, the workflow extracts requirements from conversation
      speclink instructions <artifact-id> --change "<name>" --json
      ```
    - The instructions JSON includes:
-     - `context`: Project background (constraints for you - do not include in output)
-     - `rules`: Artifact-specific rules (constraints for you - do not include in output)
+     - `context`: Project background
+     - `rules`: Artifact-specific rules
      - `template`: The structure to use for your output file
      - `instruction`: Schema-specific guidance
      - `outputPath`: where the engine stores the artifact — for display only; every write goes through `speclink new artifact`
@@ -309,7 +325,7 @@ If no argument is provided, the workflow extracts requirements from conversation
      Not:    - [ ]  [M] 3.2 Open the imported document …   (two spaces after the checkbox)
      ```
 
-     A misplaced marker is read as ordinary description text: the task silently counts as code work, "code tasks all complete" never becomes true, and apply stalls on a task no agent may check off. `speclink validate` reports it as an error.
+     A misplaced marker is read as ordinary description text: the task silently counts as code work, "code tasks all complete" never becomes true, and apply stalls on a task that only the user can complete. `speclink validate` reports it as an error.
    - Write the artifact via CLI (the CLI handles directory creation and format validation):
 
      For **design** or **tasks**:
@@ -330,6 +346,8 @@ If no argument is provided, the workflow extracts requirements from conversation
 
      If the command fails with a validation error, fix the content and retry.
 
+     Before you write a MODIFIED requirement, look for another active change that also changes it, as step 5b says under **A requirement that another change also changes**.
+
      Every later fix in this workflow — the self-review (step 9), the analyze loop (step 10), a failed validation (step 11) — changes an artifact through a write-back (see **Write-back** above the steps).
 
      **The `--new` flag declares a new capability.** A capability the canonical specs do not carry yet is refused by default, and the error lists up to three similar existing names with their Purpose lines. Always run the command without `--new` first; only when it refuses AND you have confirmed the suggestion list holds no synonym of your capability, re-run the same command with `--new` appended to declare it as genuinely new. If a suggested name IS the same capability, reuse that exact name instead of declaring a new one.
@@ -339,7 +357,6 @@ If no argument is provided, the workflow extracts requirements from conversation
    b. **Continue until all `applyRequires` artifacts are complete**
    - After creating each artifact, re-run `speclink status --change "<name>" --json`
    - Check if every artifact ID in `applyRequires` has `status: "done"`
-   - Stop when all `applyRequires` artifacts are done
 
    c. **An artifact needs input you do not have** → prefer a reasonable decision that keeps the momentum; only when the context is critically unclear, use the **AskUserQuestion tool** to clarify, then continue with creation.
 
@@ -373,7 +390,7 @@ If no argument is provided, the workflow extracts requirements from conversation
    - Are boundary conditions defined (empty input, max limits, error cases)?
    - Could "the system" refer to multiple components? Be explicit.
 
-   **Check 5: Durable Handoff Review** (run before the CLI analyzer)
+   **Check 5: Durable Handoff Review**
 
    This change has to survive being handed to another agent. Reject and fix any of the following:
    - **File-path-only tasks**: a task whose entire description is "edit file X" with no behavior, contract, or verification target. File paths are locator context — the task still describes what is observably true when complete.
@@ -381,7 +398,7 @@ If no argument is provided, the workflow extracts requirements from conversation
    - **Vague acceptance criteria**: success conditions like "works correctly", "behaves as expected", "handles edge cases" without naming the observable behavior or the verification target (test name, CLI invocation, analyzer rule, manual assertion).
    - **Missing scope boundaries on non-trivial work**: design lacking explicit "in scope" / "out of scope" lines for any change that touches more than one subsystem or introduces new behavior. Trivial artifact-only edits may skip this; runtime, build, or tooling effects may not.
 
-   Fix every failure with a write-back (see **Write-back**) using the existing context before running the CLI analyzer. If a failure cannot be fixed without new input from the user, surface it explicitly rather than papering over it.
+   Fix every failure using the existing context. If a failure cannot be fixed without new input from the user, surface it explicitly rather than papering over it.
 
 10. **Analyze-Fix Loop** (max 2 iterations)
    1. Run `speclink analyze <change-name> --json`
@@ -404,19 +421,25 @@ If no argument is provided, the workflow extracts requirements from conversation
 
 12. **End the workflow**
 
-    Show summary:
+    Show the summary below. This run wrote cuts of a conclusion → close as step 5b says, with one summary for each change.
     - Change name and location
     - The chosen schema — show `no-spec-change` as "no-spec-change (no spec changes)"
     - List of artifacts created
     - Validation result
+    - **What will change**: each behavior a user or caller will see differently, one per line, from every requirement the delta specs add, modify, remove or rename. With `plain`, one sentence per behavior, never only the requirement name; with `technical`, the requirement names and their specs may stand. Schema `no-spec-change` → say that the change alters no promised behavior; the other three items still follow.
+    - {{SUMMARY_NOT_DOING}}
+    - {{SUMMARY_OPEN_QUESTIONS}}
+    - **Hands-on work**: what each `[M]` task in the task list asks a person to do. None → say that there is nothing to do by hand.
+
+    Take the last four items from the artifacts as they stand when the workflow ends: the text step 9 read back with `speclink artifact cat`, and for an artifact that step 9, 10 or 11 wrote back after that read, the full text of its last write-back — not from memory. {{SUMMARY_EITHER_WORDING}} They add no question to the user.
 
     Inform the user that the change is ready and that running `/speclink:apply <change-name>` when ready will start implementation.
-
-    If you are currently in Codex Plan Mode, also remind the user to switch the session to normal mode before running `/speclink:apply <change-name>`. This is only a reminder: do not try to use ExitPlanMode or EnterPlanMode, do not ask whether to switch modes, and do not invoke apply.
 
     The propose workflow ENDS here. Do not invoke `/speclink:apply`, and do not call **AskUserQuestion** to ask whether to apply. This behavior is identical across Auto Mode, interactive mode, and any other agent mode.
 
     After the summary, run the **Pending-change landscape check** below before presenting Next steps.
+
+{{PROPOSE_COMMIT}}
 
 ---
 
@@ -424,7 +447,7 @@ If no argument is provided, the workflow extracts requirements from conversation
 
 | What You're Thinking                                          | What You Should Do                                                                    |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| "The requirements are clear enough, no need for discuss"      | Fine if true — but check you're not skipping because you're lazy                      |
+| "The requirements are clear enough, no need for discuss"      | Fine when step 1 told you what the user wants to build. It did not → ask in step 1, before you create the change |
 | "This artifact isn't needed for this change"                  | Check `applyRequires` — if it's in the dependency chain, create it                    |
 | "The spec doesn't need scenarios, the requirement is obvious" | Obvious to you now. Write scenarios for the implementer who doesn't have your context |
 | "I'll keep the design brief, code will be self-explanatory"   | Design exists so implementers don't reverse-engineer intent. Be specific              |
@@ -433,7 +456,7 @@ If no argument is provided, the workflow extracts requirements from conversation
 
 ## Pending-change landscape check
 
-Run this check after the summary, right before presenting the Next steps below.
+Run this check after the summary; the rest of step 12 and the Next steps come after it.
 
 1. Run `speclink list --json` for the active change names and their task counts (`totalTasks`). The change just created counts.
 2. **Only one active change** (the one just created) → skip the rest of this check; the Next steps edges below already cover it.
@@ -451,7 +474,7 @@ Run this check after the summary, right before presenting the Next steps below.
    - **Policy off** → one recommended order: the `changes` array in its given order, one at a time.
    - `next` is the first change that is ready to start; `skipped` lists changes whose metadata could not be parsed — name them so the user can repair them.
    - For each change whose `archiveAfter` is non-empty, add one line: "When archiving, <change> must come after <archiveAfter names>." — an archive-order note only; it never delays a start.
-6. The check is suggestions only — report the waves or the order and stop; never invoke any skill automatically.
+6. The check is suggestions only — report the waves or the order, then go on with the rest of step 12; never invoke any skill automatically.
 
 ## Guardrails
 
@@ -462,6 +485,7 @@ Check these before you present the Next steps:
 - [ ] Every manual task carries `[M]` right after the checkbox, before the task number (step 8).
 - [ ] The change was created with the schema step 4 chose, and a case the rules could not decide was asked, not guessed (step 4).
 - [ ] `speclink validate` passed (step 11).
+- [ ] The conclusion plans cuts → every cut this run had to write is written, and the closing names the ones that wait (step 5b).
 - [ ] The landscape check ran when two or more changes are active, and each prerequisite it found was recorded with `speclink change depends`.
 
 ## Next steps

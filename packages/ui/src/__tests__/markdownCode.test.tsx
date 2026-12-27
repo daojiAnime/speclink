@@ -20,18 +20,18 @@ describe("Markdown 程式碼區塊", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<Markdown content={"```ts\n" + CODE + "\n```"} />, { wrapper: zhWrapper });
-    const button = screen.getByRole("button", { name: "複製程式碼" });
+    const button = screen.getByRole("button", { name: "复制代码" });
     fireEvent.click(button);
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     // Streamdown 複製的是 fence 內原文（尾端帶 fence 前的換行）。
     expect((writeText.mock.calls[0][0] as string).replace(/\n$/, "")).toBe(CODE);
-    expect(await screen.findByText("已複製")).toBeTruthy();
+    expect(await screen.findByText("已复制")).toBeTruthy();
     expect(button.querySelector("svg.lucide-check")).toBeTruthy();
   });
 
   it("複製鈕依共用游標規則：取用游標變數、停用為箭頭、滑過有淡底（spec desktop-app「可點元素的游標與 hover 回饋」）", () => {
     const { container } = render(<Markdown content={"```ts\n" + CODE + "\n```"} />, { wrapper: zhWrapper });
-    const button = screen.getByRole("button", { name: "複製程式碼" });
+    const button = screen.getByRole("button", { name: "复制代码" });
     // Streamdown 在按鈕上寫死 cursor-pointer／disabled:cursor-not-allowed（utilities 層，蓋過 base 層全域規則）；
     // Markdown 容器的任意變體選擇器權重較高，把它們蓋回共用設定。
     const root = container.firstElementChild as HTMLElement;
@@ -75,6 +75,6 @@ describe("Markdown 程式碼區塊", () => {
     });
     const pre = container.querySelector("pre") as HTMLElement;
     expect(pre.textContent).toContain("plain <b>text</b>");
-    expect(screen.getByRole("button", { name: "複製程式碼" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "复制代码" })).toBeTruthy();
   });
 });

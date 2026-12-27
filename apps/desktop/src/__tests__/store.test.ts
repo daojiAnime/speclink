@@ -14,12 +14,13 @@ import { assetPrompt } from "../assetPrompt";
 import type { ConnectionsAdapter, LoginPhase, LoginResult } from "../adapter/connections";
 import type { FsActionsAdapter } from "../adapter/fsActions";
 import { APP_MESSAGES } from "../i18n/messages";
+import { persistRecents, readPersistedRecents } from "../recents";
 import fsActionsRs from "../../core/src/fs_actions.rs?raw";
 import type { WorkspaceAdapter } from "../adapter/workspace";
 import { LOCAL_CAPABILITIES, type WorkspaceSession } from "../session";
 import { REMOTE_CHECKOUT, REMOTE_STALE_PROBE, STALE_PROBE } from "./helpers/assetFixtures";
 import { changeList } from "./helpers/changeList";
-import { fakeConnectionsAdapter } from "./helpers/adapterFakes";
+import { fakeConnectionsAdapter, fakeMarkerLocation } from "./helpers/adapterFakes";
 
 // sonner 雙面 mock：toast() 本體（背景檢查發現新版本的提示）與 toast.error（失敗路徑）。
 const { toastError, toastFn } = vi.hoisted(() => ({ toastError: vi.fn(), toastFn: vi.fn() }));
@@ -33,7 +34,7 @@ const STATUS: StatusReport = {
   artifacts: [],
 };
 
-/** 兩站工單並存的 change——封存守門要連過兩站的測試共用這筆。 */
+/** 兩站工單並存的 change——归档守門要連過兩站的測試共用這筆。 */
 const BOTH_TICKETS_CHANGE = {
   name: "desktop-shell-and-browser",
   status: "in-progress",
@@ -76,7 +77,7 @@ function fakeDataSource(over: Partial<SpeclinkDataSource> = {}): SpeclinkDataSou
   };
 }
 
-/** 帶一則 active 討論 topic-a 的資料源（討論抽屜相關測試共用）。 */
+/** 帶一則 active 讨论 topic-a 的資料源（討論抽屜相關測試共用）。 */
 function withTopicA(over: Partial<SpeclinkDataSource> = {}): SpeclinkDataSource {
   return fakeDataSource({
     listDiscussions: vi.fn().mockResolvedValue({
@@ -252,7 +253,7 @@ describe("app store (Zustand)", () => {
     b.connectionState = {
       connectionId: "c1",
       state: "needs-reauth",
-      message: "請重新登入",
+      message: "請重新登录",
     };
     const store = storeWithRemoteSessions(a, b);
     await store.getState().refresh();
@@ -370,7 +371,7 @@ describe("app store (Zustand)", () => {
     b.connectionState = {
       connectionId: "c1",
       state: "needs-reauth",
-      message: "請重新登入",
+      message: "請重新登录",
     };
     const store = storeWithRemoteSessions(a, b);
 
@@ -595,7 +596,7 @@ describe("app store (Zustand)", () => {
   const PANEL_CUT: UnpromotedCutItem = {
     discussion: "panel",
     cut: "cut 3",
-    title: "路線圖",
+    title: "路线图",
     changes: ["add-z"],
     unpromoted: ["add-z"],
   };
@@ -882,7 +883,7 @@ describe("app store (Zustand)", () => {
     await store.getState().confirmArchiveDiscardTicket("review");
     expect(ds.runVerb).not.toHaveBeenCalledWith("archive", "desktop-shell-and-browser");
     expect(toastError).toHaveBeenCalledWith(
-      expect.stringContaining("放棄審查失敗"),
+      expect.stringContaining("放弃审查失败"),
       expect.anything(),
     );
   });
@@ -924,7 +925,7 @@ describe("app store (Zustand)", () => {
     store.getState().requestArchive("desktop-shell-and-browser");
     await store.getState().confirmArchiveDiscardTicket("review");
     expect(toastError).toHaveBeenCalledWith(
-      expect.stringContaining("審查已放棄"),
+      expect.stringContaining("审查已放弃"),
       expect.anything(),
     );
   });
@@ -962,7 +963,7 @@ describe("app store (Zustand)", () => {
     await store.getState().confirmArchiveDiscardTicket("review");
     await store.getState().confirmArchiveCarryTicket("verify");
     expect(toastError).toHaveBeenCalledWith(
-      expect.stringContaining("審查已放棄"),
+      expect.stringContaining("审查已放弃"),
       expect.anything(),
     );
   });
@@ -980,7 +981,7 @@ describe("app store (Zustand)", () => {
     await store.getState().confirmArchiveDiscardTicket("review");
     await store.getState().confirmArchiveDiscardTicket("verify");
     expect(toastError).toHaveBeenCalledWith(
-      expect.stringContaining("審查與驗證已放棄"),
+      expect.stringContaining("审查与验证已放弃"),
       expect.anything(),
     );
   });
@@ -1409,10 +1410,10 @@ describe("app store (Zustand)", () => {
   ];
   describe.each(OPENERS)("open 動作清除可取消浮層：%s", (_name, open, drawerOpen) => {
     it.each<[string, Partial<AppState>]>([
-      ["新增專案", { workspaceChooser: {} }],
-      ["初始化確認", { pendingInit: "/tmp/new-project" }],
-      ["啟用確認", { pendingAdopt: "/tmp/old-project" }],
-      ["封存確認", { pendingArchive: "desktop-shell-and-browser" }],
+      ["新建项目", { workspaceChooser: {} }],
+      ["初始化确认", { pendingInit: "/tmp/new-project" }],
+      ["啟用确认", { pendingAdopt: "/tmp/old-project" }],
+      ["归档确认", { pendingArchive: "desktop-shell-and-browser" }],
       [
         "工單三選項框（已處置一站並選帶走）",
         {
@@ -1421,9 +1422,9 @@ describe("app store (Zustand)", () => {
           pendingArchiveCarry: { review: true, verify: false },
         },
       ],
-      ["封存討論確認", { pendingArchiveDiscussion: "topic-a" }],
-      ["刪除確認", { pendingDelete: "desktop-shell-and-browser" }],
-      ["退回提案中確認", { pendingRevert: "desktop-shell-and-browser" }],
+      ["归档討論确认", { pendingArchiveDiscussion: "topic-a" }],
+      ["删除确认", { pendingDelete: "desktop-shell-and-browser" }],
+      ["退回提案中确认", { pendingRevert: "desktop-shell-and-browser" }],
       [
         "退回被擋說明",
         { revertBlocked: { change: "desktop-shell-and-browser", checkedTasks: 2, touchedFiles: ["a.rs"] } },
@@ -1465,7 +1466,7 @@ describe("app store (Zustand)", () => {
   describe.each(OPENERS)("不可取消浮層開啟中 open 動作不改狀態：%s", (_name, open) => {
     it.each<[string, Partial<AppState>]>([
       ["遷移對話框", { migrationRoot: "/tmp/migrating" }],
-      ["遠端衝突對話框", { pendingRemoteConflict: { path: "/tmp/x", url: "https://example.test", repo: null } }],
+      ["远程衝突對話框", { pendingRemoteConflict: { path: "/tmp/x", url: "https://example.test", repo: null } }],
     ])("%s", async (_overlay, overlay) => {
       const store = storeWith(withTopicA());
       await store.getState().refresh();
@@ -1608,10 +1609,10 @@ describe("登入階段", () => {
 
   it("拒絕與逾時各自浮為可讀狀態，瀏覽器登入與裝置核准的說法不同", async () => {
     for (const [phase, method, status, message] of [
-      [APPROVAL, "device", "denied", "已在瀏覽器拒絕授權"],
-      [APPROVAL, "device", "expired", "授權逾時"],
-      [BROWSER, "browser", "denied", "已在登入服務拒絕登入"],
-      [BROWSER, "browser", "expired", "瀏覽器登入逾時"],
+      [APPROVAL, "device", "denied", "已在浏览器拒绝授权"],
+      [APPROVAL, "device", "expired", "授权超时"],
+      [BROWSER, "browser", "denied", "已在登录服务拒绝登录"],
+      [BROWSER, "browser", "expired", "浏览器登录超时"],
     ] as const) {
       const login = controlledLogin();
       const store = storeWithConnections(fakeConnections({ loginStart: login.loginStart }));
@@ -1680,7 +1681,7 @@ const MISSING_PROBE = {
   tools: [{ tool: "claude", workspaceVersion: null, stale: false, newer: false, missing: true }],
 };
 
-/** 專案檔案領先引擎：app 本體是舊版，任何改寫動作都不該被提供。 */
+/** 项目文件領先引擎：app 本體是舊版，任何改寫動作都不該被提供。 */
 const NEWER_PROBE = {
   ...STALE_PROBE,
   status: "newer" as const,
@@ -1698,6 +1699,7 @@ function fakeInstructionWorkspace(over: Partial<WorkspaceAdapter> = {}) {
     updateAssets: vi.fn().mockResolvedValue({ migrated: { movedFolder: false, renamed: 0 } }),
     watchWorkspace: vi.fn().mockResolvedValue(undefined),
     pickFolder: vi.fn().mockResolvedValue(null),
+    saveRecentProjects: vi.fn().mockResolvedValue(undefined),
     ...over,
   } as unknown as WorkspaceAdapter;
 }
@@ -1950,7 +1952,7 @@ describe("指令檔過期提示的顯示裁決", () => {
     migration: { state: "none" as const },
   };
 
-  /** 兩個本地分頁 A（作用中）與 B，共用同一個 workspace 探測面。 */
+  /** 兩個本地分頁 A（活跃）與 B，共用同一個 workspace 探測面。 */
   function storeWithTwoLocalTabs(ws: WorkspaceAdapter) {
     const ds = fakeDataSource();
     const store = trackedAppStore({
@@ -2085,7 +2087,7 @@ describe("remote 專案的技能檔提示", () => {
     });
   }
 
-  /** 有 checkout 的 remote 分頁（remote:c1/demo/backend）為作用中的 store。 */
+  /** 有 checkout 的 remote 分頁（remote:c1/demo/backend）為活跃的 store。 */
   function storeWithRemoteCheckout(ws: WorkspaceAdapter) {
     const locator = {
       kind: "remote" as const,
@@ -3165,9 +3167,9 @@ describe("專案層檔案系統動作", () => {
     await store.getState().openProjectInEditor("local:/work/alpha");
     await store.getState().openProjectInTerminal("local:/work/alpha");
     expect(toastError.mock.calls).toEqual([
-      ["找不到可用的終端機"],
-      ["找不到可用的編輯器（支援 VS Code、Cursor、Zed、Sublime）"],
-      ["專案目錄已不存在"],
+      ["找不到可用的终端"],
+      ["找不到可用的编辑器（支持 VS Code、Cursor、Zed、Sublime）"],
+      ["项目目录已不存在"],
     ]);
   });
 
@@ -3177,7 +3179,7 @@ describe("專案層檔案系統動作", () => {
     const list = /Platform::MacOs \| Platform::Linux => \[([^\]]*)\]/.exec(fsActionsRs)?.[1] ?? "";
     const labels = [...list.matchAll(/"([^"]+)"/g)].map(([, program]) => LABEL[program] ?? `?${program}`);
     expect(labels.length).toBeGreaterThan(0);
-    expect(APP_MESSAGES["zh-TW"]["fs.noEditor"]).toBe(`找不到可用的編輯器（支援 ${labels.join("、")}）`);
+    expect(APP_MESSAGES["zh-TW"]["fs.noEditor"]).toBe(`找不到可用的编辑器（支持 ${labels.join("、")}）`);
     expect(APP_MESSAGES.en["fs.noEditor"]).toBe(`No editor found (supports ${labels.join(", ")})`);
   });
 
@@ -3320,7 +3322,7 @@ describe("詳情頁文件動作", () => {
     const { store } = storeActive("remote:c1/demo/api", fsActions);
     await store.getState().copyDocumentContent("# 原文");
     const [message, options] = toastError.mock.calls[0] as [string, { id?: string }];
-    expect(message).toBe("複製內容 · 檔案動作失敗 ✗ Error: clipboard denied");
+    expect(message).toBe("复制内容 · 文件操作失败 ✗ Error: clipboard denied");
     expect(options?.id).toBe("desktop-operation-failure");
   });
 });
@@ -3599,7 +3601,7 @@ describe("openProjectAt 的回傳值", () => {
 
   it.each([
     ["未初始化", { status: "uninitialized", dir: "C" }],
-    ["未啟用", { status: "unadopted", root: "C", needsImport: false }],
+    ["未启用", { status: "unadopted", root: "C", needsImport: false }],
   ])("探測為%s：回傳 null", async (_label, probe) => {
     const store = storeWithProbe(vi.fn().mockResolvedValue(probe));
     expect(await store.getState().openProjectAt("C")).toBeNull();
@@ -3651,6 +3653,7 @@ describe("openProjectAt 的回傳值", () => {
         list: vi.fn().mockResolvedValue([
           { id: "c1", origin: "https://spec.example.test", name: "Team", loggedIn: true },
         ]),
+        markerLocation: vi.fn(fakeMarkerLocation),
         inspectCheckout: vi.fn().mockResolvedValue({ root: "/work/backend", tools: ["claude"] }),
         bindCheckout: vi.fn().mockResolvedValue("/work/backend"),
       } as unknown as ConnectionsAdapter;
@@ -3671,6 +3674,20 @@ describe("openProjectAt 的回傳值", () => {
       expect(openRemote).toHaveBeenCalled();
     });
 
+    // 規格 workspace-chooser「資料夾的 remote 設定以伺服器根比對與寫入」：marker 屬於哪一筆連線
+    // 由 adapter（Rust 的位址規則）回答，store 拿它的伺服器根逐字比對連線的位址。
+    it("marker 的伺服器根由 adapter 回答：與連線的位址不同就不以它開啟", async () => {
+      const { store, connections, openRemote } = storeWithMarker();
+      vi.mocked(connections.markerLocation).mockResolvedValue({
+        serverRoot: "https://spec.example.test/team",
+        project: "demo",
+      });
+      expect(await store.getState().openProjectAt("/work/backend")).toBeNull();
+      expect(connections.markerLocation).toHaveBeenCalledWith(MARKER.url);
+      expect(openRemote).not.toHaveBeenCalled();
+      expect(store.getState().workspaceChooser).toEqual({ initialServerUrl: "https://spec.example.test/team" });
+    });
+
     // speclink 網址入口：確認前零寫入，交給使用者在選擇器確認。
     it("remoteViaChooser：改開選擇器（預選連線、scope 與 checkout），不同步、不連線，回傳 null", async () => {
       const { store, connections, openRemote } = storeWithMarker();
@@ -3684,5 +3701,71 @@ describe("openProjectAt 的回傳值", () => {
         initialCheckoutPath: "/work/backend",
       });
     });
+  });
+});
+
+describe("把最近開啟的本機資料夾交給 Speclink Herd", () => {
+  const recent = (root: string) => ({ locator: { kind: "local" as const, root }, name: root });
+  const opens = vi.fn(async (root: string) => ({ status: "project" as const, root, name: root }));
+  function start(saveRecentProjects: WorkspaceAdapter["saveRecentProjects"] = vi.fn().mockResolvedValue(undefined)) {
+    const store = trackedAppStore({
+      createSession: (root, name) => fakeSession(fakeDataSource(), root, name),
+      workspace: fakeInstructionWorkspace({ openProject: opens, saveRecentProjects }),
+    });
+    return { store, saved: () => vi.mocked(saveRecentProjects).mock.calls.map(([folders]) => folders) };
+  }
+
+  it("開啟專案後：最近開啟的在前；移除一筆後不再有它", async () => {
+    const { store, saved } = start();
+    await store.getState().openProjectAt("/work/mobile-app");
+    await store.getState().openProjectAt("/work/infra");
+    expect(saved().at(-1)).toEqual(["/work/infra", "/work/mobile-app"]);
+    store.getState().forgetRecent("local:/work/infra");
+    await vi.waitFor(() => expect(saved().at(-1)).toEqual(["/work/mobile-app"]));
+  });
+
+  it("每次打開 app 讀完清單就交出去，不必再開啟任何專案", async () => {
+    persistRecents([recent("/work/infra"), recent("/work/mobile-app")]);
+    const { store, saved } = start();
+    await store.getState().restoreTabs();
+    expect(saved()).toEqual([["/work/infra", "/work/mobile-app"]]);
+  });
+
+  it("清單沒有改變時不再交一次", async () => {
+    const { store, saved } = start();
+    await store.getState().openProjectAt("/work/infra");
+    expect(saved()).toHaveLength(1);
+    store.getState().setBoardView("specs");
+    await store.getState().refresh();
+    expect(saved()).toHaveLength(1);
+  });
+
+  it("前一次還沒寫完時，最後留下的是最新的", async () => {
+    const first = deferred<void>();
+    const written: string[][] = [];
+    const { store } = start(
+      vi.fn(async (folders: string[]) => {
+        if (written.length === 0 && folders.length === 1) await first.promise;
+        written.push(folders);
+      }),
+    );
+    await store.getState().openProjectAt("/work/mobile-app");
+    await store.getState().openProjectAt("/work/infra");
+    expect(written).toEqual([]);
+    first.resolve();
+    await vi.waitFor(() => expect(written.at(-1)).toEqual(["/work/infra", "/work/mobile-app"]));
+  });
+
+  it("寫不進去：專案照常開啟，清單也有它，畫面沒有錯誤，之後照樣再試", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { store, saved } = start(vi.fn().mockRejectedValue("Permission denied (os error 13)"));
+    expect(await store.getState().openProjectAt("/work/mobile-app")).toBe("local:/work/mobile-app");
+    expect(store.getState().recents).toEqual([recent("/work/mobile-app")]);
+    expect(readPersistedRecents()).toEqual([recent("/work/mobile-app")]);
+    await vi.waitFor(() => expect(logged).toHaveBeenCalled());
+    expect(toastError).not.toHaveBeenCalled();
+    await store.getState().openProjectAt("/work/infra");
+    await vi.waitFor(() => expect(saved()).toHaveLength(2));
+    logged.mockRestore();
   });
 });

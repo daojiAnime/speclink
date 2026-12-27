@@ -65,7 +65,7 @@ async function reachConfirmation() {
   fireEvent.click(screen.getByRole("button", { name: /團隊 Server/ }));
   const repo = await screen.findByRole("radio", { name: /Desktop/ });
   fireEvent.click(repo);
-  fireEvent.click(screen.getByRole("button", { name: "檢查遷移" }));
+  fireEvent.click(screen.getByRole("button", { name: "检查迁移" }));
 }
 
 describe("MigrationDialog", () => {
@@ -82,10 +82,10 @@ describe("MigrationDialog", () => {
     await reachConfirmation();
 
     expect(screen.getAllByText("speclink / desktop")).toHaveLength(2);
-    expect(screen.getByText(/本機規格資料夾.*改名備份/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "開始遷移" }));
+    expect(screen.getByText(/本地规范文件夹.*改名备份/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "开始迁移" }));
 
-    expect(screen.getByRole("status").textContent).toContain("正在建立 Bundle 並上傳");
+    expect(screen.getByRole("status").textContent).toContain("正在构建 Bundle 并上传");
     resolveMigration(RESULT);
 
     await waitFor(() =>
@@ -104,7 +104,7 @@ describe("MigrationDialog", () => {
       ),
     );
     expect(connectionAdapter.scopes).toHaveBeenCalledWith("conn_1");
-    expect(screen.getByText(/已遷移 14 份文件/)).toBeTruthy();
+    expect(screen.getByText(/已迁移 14 份文档/)).toBeTruthy();
     expect(screen.getByText(RESULT.backupPath)).toBeTruthy();
   });
 
@@ -121,15 +121,15 @@ describe("MigrationDialog", () => {
     const dialog = screen.getByTestId("migration-dialog");
     const eyebrow = screen.getByText("Local → Remote").closest("div") as HTMLElement;
     expect(eyebrow.className).not.toContain("text-primary");
-    expect(screen.getByText(/本機規格資料夾.*改名備份/).closest("div")!.className).toContain("status-warning");
+    expect(screen.getByText(/本地规范文件夹.*改名备份/).closest("div")!.className).toContain("status-warning");
 
-    fireEvent.click(screen.getByRole("button", { name: "開始遷移" }));
+    fireEvent.click(screen.getByRole("button", { name: "开始迁移" }));
     const running = screen.getByRole("status");
     expect(running.className).toContain("status-progress");
     expect(running.querySelector("svg")?.getAttribute("class")).toContain(SEMANTIC_TONE.inProgress);
 
     resolveMigration(RESULT);
-    await screen.findByText(/已遷移 14 份文件/);
+    await screen.findByText(/已迁移 14 份文档/);
     const check = dialog.querySelector(".rounded-full") as HTMLElement;
     expect(check.className).toContain("status-success");
     expect(check.className).not.toContain("bg-primary");
@@ -142,7 +142,7 @@ describe("MigrationDialog", () => {
     const { onMigrated } = renderDialog(migrate);
 
     await reachConfirmation();
-    fireEvent.click(screen.getByRole("button", { name: "開始遷移" }));
+    fireEvent.click(screen.getByRole("button", { name: "开始迁移" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain(
       "409 create-new import requires an empty target scope",

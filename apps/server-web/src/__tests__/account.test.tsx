@@ -19,8 +19,8 @@ const MEMBER = {
 const ACCOUNT = {
   user: { id: "u1", email: "member@example.com", display: "Member", admin: false },
   memberships: [
-    { projectKey: "alpha", projectName: "Alpha 專案", role: "editor" },
-    { projectKey: "beta", projectName: "Beta 專案", role: "reader" },
+    { projectKey: "alpha", projectName: "Alpha 项目", role: "editor" },
+    { projectKey: "beta", projectName: "Beta 项目", role: "reader" },
   ],
   pats: [
     {
@@ -102,15 +102,15 @@ describe("帳號自助頁", () => {
   it("四張卡由上而下為我的專案、存取金鑰、裝置登入、登入工作階段，內容欄 768px 置中", async () => {
     renderAt("/account", makeClient());
     // 等帳號資料本身載入——header 的電子郵件連結在資料回來前就已渲染，不能當等待錨點。
-    await screen.findByRole("region", { name: "我的專案" });
-    const cards = ["我的專案", "存取金鑰", "裝置登入", "登入工作階段"];
+    await screen.findByRole("region", { name: "我的项目" });
+    const cards = ["我的项目", "访问密钥", "设备登录", "登录会话"];
     const order = screen
       .getAllByRole("region")
       .map((region) => region.getAttribute("aria-label"))
       .filter((name) => cards.includes(name ?? ""));
     expect(order).toEqual(cards);
     const column = screen
-      .getByRole("heading", { level: 1, name: "帳號" })
+      .getByRole("heading", { level: 1, name: "账号" })
       .closest("[data-page-header]")?.parentElement as HTMLElement;
     expect(column.className).toContain("max-w-[768px]");
     expect(column.className).toContain("mx-auto");
@@ -119,12 +119,12 @@ describe("帳號自助頁", () => {
 
   it("存取金鑰列：說明為「前綴 · 到期 · 最近使用」或「前綴 · 撤銷於」；有效者的撤銷鈕滑過才出現，已撤銷的沒有", async () => {
     renderAt("/account", makeClient());
-    const keys = await screen.findByRole("region", { name: "存取金鑰" });
-    expect(within(keys).getByText("遠端工作流程以你的身分連線時使用")).toBeTruthy();
+    const keys = await screen.findByRole("region", { name: "访问密钥" });
+    expect(within(keys).getByText("远程工作流以你的身份连接时使用")).toBeTruthy();
     const cli = within(keys).getByRole("group", { name: "cli" });
-    expect(cli.textContent).toContain("slk_abc · 到期 永久 · 最近使用 從未");
+    expect(cli.textContent).toContain("slk_abc · 过期 永久 · 最近使用 从未");
     expect(within(cli).getByText("有效").className).toContain("status-success");
-    const revoke = within(cli).getByRole("button", { name: "撤銷存取金鑰 cli" });
+    const revoke = within(cli).getByRole("button", { name: "撤销访问密钥 cli" });
     // 平時隱藏、列滑過或鍵盤聚焦時出現；沒有滑鼠移入能力的觸控裝置恆常顯示。
     expect(revoke.className.split(/\s+/)).toEqual(
       expect.arrayContaining([
@@ -135,26 +135,26 @@ describe("帳號自助頁", () => {
       ]),
     );
     const old = within(keys).getByRole("group", { name: "old" });
-    expect(old.textContent).toContain("slk_old · 撤銷於 2026-01-05");
-    expect(within(old).getByText("已撤銷")).toBeTruthy();
+    expect(old.textContent).toContain("slk_old · 撤销于 2026-01-05");
+    expect(within(old).getByText("已撤销")).toBeTruthy();
     expect(within(old).queryByRole("button")).toBeNull();
   });
 
   it("裝置登入列：說明為最近更新日期，撤銷鈕滑過才出現", async () => {
     renderAt("/account", makeClient());
-    const devices = await screen.findByRole("region", { name: "裝置登入" });
-    expect(within(devices).getByText("桌面 app 或 CLI 授權後留下的憑證")).toBeTruthy();
+    const devices = await screen.findByRole("region", { name: "设备登录" });
+    expect(within(devices).getByText("桌面端或 CLI 授权后留下的凭据")).toBeTruthy();
     const row = within(devices).getByRole("group", { name: "device 授權" });
     expect(row.textContent).toContain("最近更新 2026-01-02");
-    const revoke = within(row).getByRole("button", { name: "撤銷裝置登入 device 授權" });
+    const revoke = within(row).getByRole("button", { name: "撤销设备登录 device 授權" });
     expect(revoke.className).toContain("group-hover:opacity-100");
   });
 
   it("登入工作階段列：建立日期、到期日與狀態籤", async () => {
     renderAt("/account", makeClient());
-    const sessions = await screen.findByRole("region", { name: "登入工作階段" });
-    const row = within(sessions).getByRole("group", { name: "建立 2026-01-01" });
-    expect(row.textContent).toContain("到期 2026-02-01");
+    const sessions = await screen.findByRole("region", { name: "登录会话" });
+    const row = within(sessions).getByRole("group", { name: "创建 2026-01-01" });
+    expect(row.textContent).toContain("过期 2026-02-01");
     expect(within(row).getByText("有效").className).toContain("status-success");
   });
 
@@ -162,13 +162,13 @@ describe("帳號自助頁", () => {
   // （server-web-detail-pages design D7）。
   it("建立表單不常駐頁面，按下建立存取金鑰後才出現在置中對話框", async () => {
     renderAt("/account", makeClient());
-    await screen.findByRole("region", { name: "存取金鑰" });
-    expect(screen.queryByLabelText("名稱")).toBeNull();
+    await screen.findByRole("region", { name: "访问密钥" });
+    expect(screen.queryByLabelText("名称")).toBeNull();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /建立存取金鑰/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "建立存取金鑰" });
-    expect(within(dialog).getByLabelText("名稱")).toBeTruthy();
-    expect(within(dialog).getByLabelText(/到期日/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /创建访问密钥/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "创建访问密钥" });
+    expect(within(dialog).getByLabelText("名称")).toBeTruthy();
+    expect(within(dialog).getByLabelText(/过期日/)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -188,20 +188,20 @@ describe("帳號自助頁", () => {
     });
     renderAt("/account", client);
     const user = userEvent.setup();
-    await screen.findByRole("region", { name: "存取金鑰" });
-    await user.click(screen.getByRole("button", { name: /建立存取金鑰/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "建立存取金鑰" });
-    await user.type(within(dialog).getByLabelText("名稱"), "ci");
-    await user.click(within(dialog).getByRole("button", { name: "建立" }));
+    await screen.findByRole("region", { name: "访问密钥" });
+    await user.click(screen.getByRole("button", { name: /创建访问密钥/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "创建访问密钥" });
+    await user.type(within(dialog).getByLabelText("名称"), "ci");
+    await user.click(within(dialog).getByRole("button", { name: "创建" }));
     await waitFor(() => expect(client.createPat).toHaveBeenCalledWith(expect.objectContaining({ name: "ci" })));
 
-    const done = await screen.findByRole("alertdialog", { name: "金鑰已建立" });
-    expect(done.textContent).toContain("只顯示這一次");
+    const done = await screen.findByRole("alertdialog", { name: "密钥已创建" });
+    expect(done.textContent).toContain("只显示这一次");
     const plaintext = within(done).getByText("slk_ci_SECRETPLAINTEXT");
     // （複製鈕自己也帶一個 sr-only 的 role=status，所以由明文回推外框。）
     const box = plaintext.closest("[role='status']") as HTMLElement;
     expect(box.getAttribute("aria-live")).toBe("polite");
-    expect(within(box).getByRole("button", { name: "複製" })).toBeTruthy();
+    expect(within(box).getByRole("button", { name: "复制" })).toBeTruthy();
     // spec「祕密值成功框為成功語意」：一次性明碼是「建好了」的回饋，走綠系而非主色。
     expect(box.className).toContain("status-success");
     expect(box.className).not.toContain("primary");
@@ -209,7 +209,7 @@ describe("帳號自助頁", () => {
     await user.click(within(done).getByRole("button", { name: "完成" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.queryByText(/slk_ci_SECRETPLAINTEXT/)).toBeNull();
-    const keys = screen.getByRole("region", { name: "存取金鑰" });
+    const keys = screen.getByRole("region", { name: "访问密钥" });
     expect(within(keys).getByRole("group", { name: "ci" })).toBeTruthy();
   });
 
@@ -224,19 +224,19 @@ describe("帳號自助頁", () => {
     });
     renderAt("/account", client);
     const user = userEvent.setup();
-    await screen.findByRole("region", { name: "存取金鑰" });
-    await user.click(screen.getByRole("button", { name: /建立存取金鑰/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "建立存取金鑰" });
-    await user.type(within(dialog).getByLabelText("名稱"), "ci");
-    await user.click(within(dialog).getByRole("button", { name: "建立" }));
+    await screen.findByRole("region", { name: "访问密钥" });
+    await user.click(screen.getByRole("button", { name: /创建访问密钥/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "创建访问密钥" });
+    await user.type(within(dialog).getByLabelText("名称"), "ci");
+    await user.click(within(dialog).getByRole("button", { name: "创建" }));
 
-    const done = await screen.findByRole("alertdialog", { name: "金鑰已建立" });
+    const done = await screen.findByRole("alertdialog", { name: "密钥已创建" });
     await waitFor(() => expect(client.getAccount).toHaveBeenCalledTimes(2));
     expect(within(done).getByText("slk_ci_SECRETPLAINTEXT")).toBeTruthy();
-    expect(screen.queryByText("載入中…")).toBeNull();
+    expect(screen.queryByText("加载中…")).toBeNull();
     finish(ACCOUNT);
     await waitFor(() => expect(screen.getByText("slk_ci_SECRETPLAINTEXT")).toBeTruthy());
-    expect(screen.getByRole("alertdialog", { name: "金鑰已建立" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: "密钥已创建" })).toBeTruthy();
   });
 
   it("送出失敗時對話框保持開啟、保留名稱，錯誤以 role=alert 緊貼欄位", async () => {
@@ -247,16 +247,16 @@ describe("帳號自助頁", () => {
     });
     renderAt("/account", client);
     const user = userEvent.setup();
-    await screen.findByRole("region", { name: "存取金鑰" });
-    await user.click(screen.getByRole("button", { name: /建立存取金鑰/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "建立存取金鑰" });
-    await user.type(within(dialog).getByLabelText("名稱"), "cli");
-    await user.click(within(dialog).getByRole("button", { name: "建立" }));
+    await screen.findByRole("region", { name: "访问密钥" });
+    await user.click(screen.getByRole("button", { name: /创建访问密钥/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "创建访问密钥" });
+    await user.type(within(dialog).getByLabelText("名称"), "cli");
+    await user.click(within(dialog).getByRole("button", { name: "创建" }));
     const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).toContain("名稱已存在");
     expect(alert.id).toBe("pat-name-error");
-    expect((within(dialog).getByLabelText("名稱") as HTMLInputElement).value).toBe("cli");
-    expect(screen.getByRole("alertdialog", { name: "建立存取金鑰" })).toBeTruthy();
+    expect((within(dialog).getByLabelText("名称") as HTMLInputElement).value).toBe("cli");
+    expect(screen.getByRole("alertdialog", { name: "创建访问密钥" })).toBeTruthy();
   });
 
   it("工作階段狀態徽章：有效為綠系、已撤銷為中性", async () => {
@@ -270,12 +270,12 @@ describe("帳號自助頁", () => {
   // summary、唯讀、admin 與一般成員同一形狀，無隸屬時仍顯示區塊與空狀態。
   it("列出自己的專案顯示名、等寬代號與角色籤，且無任何編輯操作", async () => {
     renderAt("/account", makeClient());
-    const section = await screen.findByRole("region", { name: /我的專案/ });
-    expect(within(section).getByText("由管理員授予")).toBeTruthy();
-    const alpha = within(section).getByRole("group", { name: "Alpha 專案" });
+    const section = await screen.findByRole("region", { name: /我的项目/ });
+    expect(within(section).getByText("由管理员授予")).toBeTruthy();
+    const alpha = within(section).getByRole("group", { name: "Alpha 项目" });
     expect(within(alpha).getByText("alpha").className).toContain("font-mono");
     expect(within(alpha).getByText("editor")).toBeTruthy();
-    expect(within(section).getByText("Beta 專案")).toBeTruthy();
+    expect(within(section).getByText("Beta 项目")).toBeTruthy();
     expect(within(section).getByText("reader")).toBeTruthy();
     expect(within(section).queryAllByRole("button")).toHaveLength(0);
     expect(within(section).queryAllByRole("link")).toHaveLength(0);
@@ -289,7 +289,7 @@ describe("帳號自助頁", () => {
       })),
     });
     renderAt("/account", client);
-    const section = await screen.findByRole("region", { name: /我的專案/ });
+    const section = await screen.findByRole("region", { name: /我的项目/ });
     expect(within(section).getByText("alpha").className).toContain("font-mono");
     expect(within(section).getByRole("group", { name: "alpha" })).toBeTruthy();
   });
@@ -302,13 +302,13 @@ describe("帳號自助頁", () => {
       getAccount: vi.fn(async () => ({
         ...ACCOUNT,
         user: admin,
-        memberships: [{ projectKey: "alpha", projectName: "Alpha 專案", role: "editor" }],
+        memberships: [{ projectKey: "alpha", projectName: "Alpha 项目", role: "editor" }],
       })),
     });
     renderAt("/account", client);
-    const section = await screen.findByRole("region", { name: /我的專案/ });
-    expect(within(section).getByText("Alpha 專案")).toBeTruthy();
-    expect(within(section).queryByText("Beta 專案")).toBeNull();
+    const section = await screen.findByRole("region", { name: /我的项目/ });
+    expect(within(section).getByText("Alpha 项目")).toBeTruthy();
+    expect(within(section).queryByText("Beta 项目")).toBeNull();
     expect(within(section).getAllByRole("group")).toHaveLength(1);
   });
 
@@ -317,9 +317,9 @@ describe("帳號自助頁", () => {
       getAccount: vi.fn(async () => ({ ...ACCOUNT, memberships: [] })),
     });
     renderAt("/account", client);
-    const section = await screen.findByRole("region", { name: /我的專案/ });
+    const section = await screen.findByRole("region", { name: /我的项目/ });
     const body = section.querySelector("[data-settings-card-body]") as HTMLElement;
-    expect(within(body).getByText(/專案隸屬由管理員授予/)).toBeTruthy();
+    expect(within(body).getByText(/项目权限由管理员授予/)).toBeTruthy();
   });
 
   it("撤銷存取金鑰需先經 AlertDialog 確認才送出", async () => {
@@ -328,11 +328,11 @@ describe("帳號自助頁", () => {
     const user = userEvent.setup();
     await screen.findByText(/slk_abc/);
     // 觸發撤銷：先出現確認對話框，尚未呼叫撤銷。
-    await user.click(screen.getByRole("button", { name: "撤銷存取金鑰 cli" }));
+    await user.click(screen.getByRole("button", { name: "撤销访问密钥 cli" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(client.revokePat).not.toHaveBeenCalled();
     // 確認後才送出，帶正確 PAT id。
-    await user.click(within(dialog).getByRole("button", { name: /撤銷|確認/ }));
+    await user.click(within(dialog).getByRole("button", { name: /撤销|确认/ }));
     await waitFor(() => expect(client.revokePat).toHaveBeenCalledWith("p1"));
   });
 });

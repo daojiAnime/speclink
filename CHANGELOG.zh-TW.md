@@ -1,6 +1,72 @@
 # 更新日誌
 [English](CHANGELOG.md) · **繁體中文**
 
+## 0.25.0（2026-12-26）
+
+### 新功能
+
+- Node SDK 的 `createEngine` 可以執行全部需要程式碼的動詞（例如 `drift`、`review prepare`、`review scope`），也能一次封存多個變更；規格可以在同一個資料夾，也可以在 Server 上，由你給一個送請求的函式，或給網址與 token，在程式碼旁邊的 Agent 不裝 CLI 就能走完整個流程。不相容改動：靠 `invalid_argv` 錯誤判斷 `createEngine` 不支援這些動詞的程式要改。
+- Node SDK 新增 `engine.skills()` 與 `engine.agentTool()`：前者給出適合這個專案的整組技能，規格在 Server 時取自 Server；後者給出列有全部可用動詞的工具定義；`createEngine` 也接受 `instructions --skill`。
+- 在 worktree 蓋的章，只要這個變更自己的修改沒有變，合併後照樣有效，主分支改過同一個檔也一樣；`/speclink-worktree-merge` 會自己解衝突、只複查需要的檔，中途停下也能接著做，核對用的是新指令 `speclink review carry`。
+- `/speclink-quality` 新增「修到乾淨」選項，自動重複修正與複查，直到沒有必修的發現；修正需要補任務或改需求時，技能在同一次執行裡更新文件並做完，不必再自己接三個指令。
+- 一次回答就能做完好幾步：兩道品質關卡都乾淨時可以一次選擇蓋章、封存並提交，討論全部定案時可以直接開提案；技能先列出完整的檔案清單與提交訊息才問你，而且不會推送。
+- `/speclink-propose --from-discussion` 一次寫完結論規劃的各刀，只跳過要先等的刀並說明在等什麼；`/speclink-apply` 在第一個任務之前先核對規格差異與現在的正式規格，封存時不會蓋掉別的變更。
+- 遠端專案有更多指令和本機專案一致：`speclink instructions apply` 帶出開工前檢查，只有一個進行中的變更時 `speclink archive` 可以不寫名稱，`speclink list` 依最近修改排序並接受 `--sort`，`workflow-config set worktree` 會同步技能檔。不相容改動：在 `speclink/<變更>` 的 worktree 裡封存，以及還有 worktree 開著時關掉 worktree 政策，現在都會被拒絕。
+
+### 修正
+
+- 遠端專案的 `speclink archive` 會先拿蓋過章的檔案和你的 checkout 比對，蓋章後程式碼改過就拒絕，以前會照樣封存；`speclink review carry` 在遠端專案也能用。不相容改動：用 CLI 封存蓋過章的變更，要在已更新到最新的 checkout 裡執行。
+- 遠端專案的 `speclink archive` 會照做 `--skip-specs`、`--no-validate` 與 `--mark-tasks-complete`，以前前兩個被默默忽略，規格照樣被改寫。不相容改動：在遠端專案建立新名稱的規格要帶 `--new`，和本機專案相同。
+- 指令裡的名稱只代表它自己：遠端專案的 `speclink discard "demo#x"` 不會再刪掉 `demo`，本機專案把路徑當成變更名稱時也不會再把檔案寫到專案外面。不相容改動：遠端專案沒有進行中的變更時，不寫變更名稱的 `artifact cat`、`new artifact`、`task done` 與 `task undone` 改成以 1 結束。
+- 修正技能裡幾處過期的說明：你說手動任務 `[M]` 做完了，agent 就替你勾選；審查回報不再有會漏掉發現的字數上限；worktree 收尾提交前會先檢查有沒有漏掉的檔案。
+- `/speclink-commit` 的主旨改照專案寫明的提交格式，專案沒寫才用 `speclink(<變更名>)`；`/speclink-trace` 會說明哪些部分沒找到；Claude Code 裡的 drift 與 analyze 把選項列在報告結尾，讓你選得到。不相容改動：用主旨 `speclink(` 找提交的腳本要改看內文的 `Change:` 行。
+- Speclink Desktop 的討論頁在同名變更封存過好幾次時，改成打開最近的那一份；遠端專案裡你不能封存時，看板不再顯示按了沒反應的封存鈕。
+- Linux 版的 Speclink Desktop 不會再於規格檔變動後一直重新載入；以前連讀取檔案都被當成變動。
+
+### 改善
+
+- discuss、propose、apply、review、verify 五個技能的文字變短，agent 每次讀進的內容比較少，步驟與規則不變。
+
+## 0.24.0（2026-12-07）
+
+### 新功能
+
+- CLI 與 Speclink Desktop 可以連到掛在路徑前綴底下的 Server，例如 `https://host.example.com/team`：網址裡 `/api/speclink/v1` 之前的部分就是 Server 的位址，同一個主機名底下不同的前綴各自登入，替網域根的 Server 存下的憑證照常可用；在 Desktop 新增連線時要連前綴一起填。瀏覽器登入遇到帶路徑的登入服務時，改從正確的位置讀它的說明文件；`speclink auth login --pat` 貼上金鑰按 Enter 就開始登入，不必再按 Ctrl-D，金鑰前面的空行也會被略過；位址上找不到 Speclink 伺服器時，CLI 與 Desktop 都會明說並指出位址；Desktop 會拒絕專案代號不能原樣接進請求網址的 remote 設定。
+
+## 0.23.0（2026-12-04）
+
+### 新功能
+
+- 工作流設定新增對話用語 `conversation`：`plain`（白話，預設）或 `technical`（技術）。白話時技能跟你說話不講函式名與檔案路徑，寫進記錄的內容仍寫出精確的檔案與函式；`speclink workflow-config conversation` 印出目前生效的值，環境變數 `SPECLINK_CONVERSATION` 可以蓋過設定檔。不相容改動：沒有設定這一項的專案，執行 `speclink update` 之後技能改用白話；要維持原本的講法，執行 `speclink workflow-config set conversation technical`。
+- Speclink Desktop 專案設定頁的產出政策卡多了「對話用語」列，不用 CLI 就能切換白話或技術；從 Desktop 或用 CLI 移除一項設定時，`config.yaml` 不再留下多出來的空行；存檔不會再改到你沒有改的列，遠端專案存檔也保留原本的 worktree 值。
+- discuss、propose、ingest、archive 四個技能的對話範例改成白話，範例不會再把白話拉回技術用語；propose 與 ingest 的收尾摘要多報四項：會改變的行為、不做什麼、還沒決定的問題，以及要你親手做的事；archive 的摘要列出從現在起成為正式規格的行為，四處詢問時也說明每個選項的後果，並標出建議的選項。
+- 新增 `speclink-lookup` 技能：回答規格對某件事怎麼寫、有沒有變更正在改它；它讀正式規格、進行中的變更與討論記錄，每一句都標出來源，只讀不寫，查不到時也說明查過哪些範圍。
+- Speclink Desktop 的需求文改成一句一列，以「必須」「不可」「說明」標籤取代 SHALL、MUST 等關鍵字，情境預設收起，長的需求也容易掃讀。
+- 規格的撰寫指示多了四條寫法，讓需求容易讀：一條需求只講一件事、第一句用短句講行為、條件用清單列且對照用表格、歷史不寫進需求；baseline 技能寫初始規格時照前三條。這些只是指引，不是檢查，validate 與 archive 的結果不變。
+- Node SDK 的 Agent 工具說明會列出每個動詞可用的旗標，模型不必再用猜的；`['show', '--help']` 這類說明請求改為回傳 `{ output }`，內容是說明文字，不再以錯誤拒絕。不相容改動：原本從 `invalid_argv` 錯誤讀說明文字的程式碼，要改讀 `output`。
+- Herdr 停靠改接 Herdr 0.1.19 新外觀的側欄：工作區的階段徽章與 Agents 清單的 Speclink 資訊回到同一個側欄，Agents 清單的進度也跟面板一致。
+
+## 0.22.0（2026-12-01）
+
+### 新功能
+
+- 設計範本最後多了 `## Open Questions` 段落，提案與設計的指示也請 Agent 二級標題照原樣用英文寫；`speclink list --json --detail` 與 `speclink show --json` 多了 `openQuestions`，回報設計文件裡還沒決定的問題數，宿主不必再自己讀每份設計去數；沒有這一段時不帶這個鍵，有這一段但沒有清單項目時是 0，遠端專案與 HTTP 的變更清單也帶同樣的值。
+
+## 0.21.0（2026-11-30）
+
+### 新功能
+
+- `speclink list --specs --json --detail` 的每一份正式規格多了目的摘要、需求數，以及最後一次改它的變更與日期，這些值取自規格內文，匯入或複製之後不變；Speclink Desktop 遠端專案的規格列也顯示目的摘要。
+- `speclink list --archived --json` 的每一個已封存變更多了提案 Why 的第一行，不必只靠名稱認變更，封存前後的值相同；Speclink Desktop 遠端專案的已封存卡片也顯示這一行。
+- 新增 `speclink discuss set-cut <slug> <cut> <change>...`：一刀在提案時拆成幾個變更或改了名稱時，用它改寫結論裡那一刀的變更名稱，`speclink plan` 與 Speclink Desktop 就不再把它列為尚未轉出，也不必重新下結論；它只改那一行，propose 技能從討論建立變更前發現名稱對不上時也會先執行它。
+- 審查與驗證的章會記下最後一輪留下幾條不是 SUGGESTION 的發現，以及蓋章時已不在的檔，`speclink show --json` 與 `speclink list --json --detail` 也帶出這些資料與精確到秒的蓋章時間；章只在範圍內每個檔都和 HEAD 的內容相同時才記下 commit，宿主不會再把還沒合併的變更當成已合併。
+- `speclink show <change> --json` 一律帶出任務數，也讀得到已封存的變更，輸出另有封存名稱、封存時間、封存者與各品質關卡的結局；新路由 `GET /archived/{name}` 提供同樣的資料，連到遠端專案的 CLI 也用它。
+- Node SDK 的 `beforeCommand` 掛鉤放行封存時可以回傳 `fields`，Speclink 把它們和封存時間同一次寫進變更，宿主因此能記下放行的依據，之後從已封存清單讀回來；欄位本身寫錯，或變更容不下這些欄位時，封存會停下來，什麼都不寫入。
+
+### 改善
+
+- `speclink status --change <change> --json` 的每份文件多了 `required`，archive 技能只對還沒完成的必要文件提醒；封存被拒絕時，技能會完整引用訊息、照訊息去做，要用旗標前先問你；規格不在 checkout 裡時，技能也不再寫 worktree 與一次封存多個變更的段落。
+
 ## 0.20.0（2026-11-26）
 
 ### 新功能

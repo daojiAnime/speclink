@@ -1,6 +1,6 @@
 // Shared test helpers: the fs fixture project and CLI invocation, so engine
 // output can be compared to CLI output field by field.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
@@ -25,14 +25,52 @@ const binName = process.platform === 'win32' ? 'speclink.exe' : 'speclink'
 const debugBin = join(repoRoot, 'target', 'debug', binName)
 export const cliBin = existsSync(debugBin) ? debugBin : join(repoRoot, 'target', 'release', binName)
 
+// A CLI in a Herdr terminal labels it with the change it works on. The changes
+// here are made up: the terminal the tests run in keeps its own labels.
+process.env.SPECLINK_TERMINAL_REPORT = 'false'
+
 /** Run the CLI in the fixture project and parse its --json stdout. */
 export function cliJson(cwd: string, args: string[]): unknown {
   const out = execFileSync(cliBin, args, { cwd, encoding: 'utf8' })
   return JSON.parse(out)
 }
 
-/** What an Error of the SDK can carry: `change` and `path` only on an export failure about one change. */
-type Rejection = Error & { code?: string; reason?: string; change?: string; path?: string }
+/** Run the CLI in `cwd`, whatever it ends with: its exit code and its two streams, with no color. */
+export function cliRun(cwd: string, args: string[], stdin = '') {
+  const { status, stdout, stderr } = spawnSync(cliBin, ['--no-color', ...args], { cwd, input: stdin, encoding: 'utf8' })
+  return { code: status, stdout, stderr }
+}
+
+/**
+ * [`cliRun`] without blocking this process: for a CLI that talks to a server
+ * in it. `env` goes over this process's environment.
+ */
+export async function cliRunAsync(cwd: string, args: string[], stdin = '', env: Record<string, string> = {}) {
+  const child = spawn(cliBin, ['--no-color', ...args], { cwd, env: { ...process.env, ...env } })
+  const text = { stdout: '', stderr: '' }
+  for (const name of ['stdout', 'stderr'] as const) {
+    child[name].setEncoding('utf8').on('data', (chunk: string) => (text[name] += chunk))
+  }
+  // A CLI that ends without reading its stdin closes the pipe: no failure here.
+  child.stdin.on('error', () => {})
+  child.stdin.end(stdin)
+  const code = await new Promise<number | null>((resolve, reject) => child.on('error', reject).on('close', resolve))
+  return { code, ...text }
+}
+
+/**
+ * What an Error of the SDK can carry: `change` and `path` only on an export
+ * failure about one change, `output` and `stderr` only on a bulk archive that
+ * stopped.
+ */
+type Rejection = Error & {
+  code?: string
+  reason?: string
+  change?: string
+  path?: string
+  output?: string
+  stderr?: string
+}
 
 /** The Error a promise rejects with; fails the test when it resolves. */
 export async function rejection(promise: Promise<unknown>): Promise<Rejection> {

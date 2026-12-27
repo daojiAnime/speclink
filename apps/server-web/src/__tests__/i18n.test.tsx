@@ -35,13 +35,13 @@ describe("未設定偏好時跟隨瀏覽器語言", () => {
     renderAdmin();
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Users" })).toBeTruthy();
-    expect(screen.queryByText("總覽")).toBeNull();
+    expect(screen.queryByText("概览")).toBeNull();
   });
 
   it("瀏覽器為 zh-TW 時管理面為中文", async () => {
     setBrowserLanguage("zh-TW");
     renderAdmin();
-    expect(await screen.findByRole("heading", { level: 1, name: "總覽" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "概览" })).toBeTruthy();
     expect(screen.queryByText("Overview")).toBeNull();
   });
 
@@ -56,9 +56,9 @@ describe("帳號選單的語言切換", () => {
   it("切為 English 後管理面改為英文，重新整理後維持", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     const { unmount } = renderAdmin();
-    await screen.findByRole("heading", { level: 1, name: "總覽" });
+    await screen.findByRole("heading", { level: 1, name: "概览" });
 
-    await user.click(screen.getByRole("button", { name: /帳號選單/ }));
+    await user.click(screen.getByRole("button", { name: /账号菜单/ }));
     await user.click(await screen.findByRole("menuitemradio", { name: "English" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeTruthy();
     expect(localStorage.getItem(LANGUAGE_KEY)).toBe("en");
@@ -77,7 +77,7 @@ describe("帳號選單的語言切換", () => {
 
     await user.click(screen.getByRole("button", { name: /Account menu/ }));
     await user.click(await screen.findByRole("menuitemradio", { name: "Follow system" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "總覽" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "概览" })).toBeTruthy();
     expect(localStorage.getItem(LANGUAGE_KEY)).toBeNull();
   });
 });

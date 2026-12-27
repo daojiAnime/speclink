@@ -10,7 +10,7 @@ const LocaleContext = createContext<LocaleState | null>(null);
 /** 介面語言選項（帳號選單與登入卡片下方共用）。名稱維持母語寫法——把「English」翻成「英文」
  *  只會讓看不懂當前語言的人找不到自己的語言；short 給空間窄的切換鈕。 */
 export const UI_LOCALES: { value: UiLocale; name: string; short: string }[] = [
-  { value: "zh-TW", name: "繁體中文", short: "中文" },
+  { value: "zh-TW", name: "简体中文", short: "中文" },
   { value: "en", name: "English", short: "English" },
 ];
 

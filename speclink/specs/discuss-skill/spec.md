@@ -312,16 +312,37 @@ updated: 2026-11-19T17:02:52+08:00
 ---
 ### Requirement: 結論後交棒單推 propose 入口
 
-技能檔的下一步建議段 SHALL 規定：討論已寫入結論且結論值得自己開變更時，僅建議 propose 技能的 --from-discussion 入口，SHALL NOT 於該邊並列 promote。promote 的教學 SHALL 僅保留於中途轉出段（多需求討論中單項談定、討論未完時先立案）。其餘既有出邊（結論併入既有變更走 link 與 ingest、結論為不做仍照常結案後走 archive、無實質內容走 discard）SHALL 維持不變。
+技能檔的下一步建議段 SHALL 規定：討論已寫入結論且結論值得自己開變更時，出口為 propose 技能的 --from-discussion 入口，SHALL NOT 於該邊並列 promote。討論全部定案時，技能 SHALL 以詢問工具提供「開提案」與「先停在這裡」兩個選項；使用者選了「開提案」，技能 SHALL 於同一個對話執行 propose 的 --from-discussion 入口。全部定案的條件為：結論已寫入，且最後一輪的 Open 沒有未決問題。問題已由結論決定，或列在結論的 Deferred，SHALL NOT 算未決；Open 寫明沒有問題（例如 none 或「無」）或沒有 Open 行，等同沒有未決問題。條件不成立時，技能 SHALL NOT 提供「開提案」，並列出還沒決定的問題。promote 的教學 SHALL 僅保留於中途轉出段（多需求討論中單項談定、討論未完時先立案）。其餘既有出邊（結論併入既有變更走 link 與 ingest、結論為不做仍照常結案後走 archive、無實質內容走 discard）SHALL 維持不變。
 
 #### Scenario: 結論邊僅推 propose 入口
 
 - **WHEN** 檢視 discuss 技能資產的下一步建議段
 - **THEN** 「結論值得自己開變更」的邊僅含 propose 的 --from-discussion 入口；promote 僅出現於中途轉出教學段
 
+#### Scenario: 全部定案後提供開提案
+
+- **WHEN** 結論已寫入、規劃了三刀，最後一輪的 Open 為 none
+- **THEN** 技能詢問「開提案」或「先停在這裡」，並寫明會一次寫完三個提案；使用者選「開提案」後在同一個對話開始建立
+
+#### Scenario: 還有未決問題時不提供
+
+- **WHEN** 使用者要求先寫結論，而最後一輪的 Open 還列著一個問題，結論沒有決定它，也沒有列入 Deferred
+- **THEN** 技能不提供「開提案」，報告列出該問題
+
+#### Scenario: 最後一輪的問題已由結論處理
+
+- **WHEN** 最後一輪的 Open 列著兩個問題，結論決定了其中一個，另一個列在 Deferred
+- **THEN** 技能視為全部定案，提供「開提案」與「先停在這裡」
+
+#### Scenario: 結論是不做時不提供
+
+- **WHEN** 結論為「不做」
+- **THEN** 技能不提供「開提案」，照既有出邊建議封存這份討論
+
+
 <!-- @trace
-source: propose-apply-handoff-updates
-updated: 2026-08-27
+source: workflow-stage-chaining
+updated: 2026-12-24T15:59:47+08:00
 -->
 
 ---
@@ -456,4 +477,166 @@ discuss 技能在結論把用詞偏移記進共用詞彙表的步驟 SHALL 以�
 <!-- @trace
 source: language-replace-and-discuss-restore
 updated: 2026-11-18T23:16:44+08:00
+-->
+
+---
+### Requirement: 結論的刀可寫多個變更名稱並以 set-cut 修正
+
+內嵌 speclink-discuss 技能（事實來源 crates/engine/speclink-core/assets/skills/discuss.md，經 init 與 update 渲染至各工具的技能目錄）SHALL 在結論的寫法說明（「Conclusion bullets over prose」那一段）寫明：一刀預計轉出成多個變更時，那一刀的粗體內 SHALL 寫入每一個變更名稱，各自以反引號包住（``**cut N `change-a` `change-b`**``）。技能檔 SHALL 說明原因：speclink plan 與看板以粗體內的名稱在不在 promoted_to 判斷這一刀有沒有轉出。
+
+技能檔 SHALL 在分期轉出的說明（「Staged cuts」那一段）規定：轉出之後變更名稱和結論粗體內的名稱不同時（改名或拆開），SHALL 執行 speclink discuss set-cut <slug> "<cut>" <change>... 把那一刀的名單改成實際的名稱；SHALL NOT 為了改名稱重新下結論，並說明理由（重新下結論會把這份討論轉出、還在進行中的每一個變更標成待重新反映）。這段文字 SHALL NOT 依規格資料夾是否位於這個 checkout 分成兩種寫法。渲染產物內容由 speclink-core 的 render_golden 測試（cargo test）保護，golden 快照更新屬刻意變更。
+
+#### Scenario: 結論範本說明多個名稱
+
+- **WHEN** 檢視渲染產出的 speclink-discuss 技能檔（claude 與 codex 兩工具）的結論寫法說明
+- **THEN** 內容 SHALL 寫明一刀轉出成多個變更時粗體內寫入每一個名稱，並含 ``**cut N `change-a` `change-b`**`` 這種寫法的例子；render golden SHALL 同步反映
+
+#### Scenario: 名稱對不上時指示 set-cut
+
+- **WHEN** 檢視同一份技能檔的分期轉出說明
+- **THEN** 內容 SHALL 指示執行 speclink discuss set-cut 修正那一刀的名單；SHALL 規定不以重新下結論修正名稱；兩種渲染（規格在不在這個 checkout）的這段文字相同
+
+<!-- @trace
+source: discuss-set-cut
+updated: 2026-11-28T20:54:08+08:00
+-->
+
+---
+### Requirement: 對話範例依對話用語示範
+
+渲染產出的 speclink-discuss 技能檔裡，示範「怎麼對使用者說話」的三類範例 SHALL 以白話示範，並各附一句說明對話用語為 technical 時同一句怎麼講：
+
+| 範例 | 白話的示範 | technical 的說明 |
+| ---- | ---------- | ---------------- |
+| 假設清單 | 每條的做法、依據、猜錯的後果都不含檔案路徑、函式名與型別名 | 同一條的依據改寫出檔案路徑 |
+| 附脈絡的提問 | 用產品現在的行為當脈絡 | 脈絡改寫出程式的位置 |
+| 追問含糊回答的好壞對照 | 追問的選項用使用者看得到的差別來講 | 選項改用程式的名稱 |
+
+假設清單的規定：
+
+- 每條假設 SHALL 照舊含三項：做法、依據、猜錯的後果。白話 SHALL NOT 減少假設的條數與項目。
+- 依據的定義 SHALL 改為「讓你做出這條假設的發現」：白話時講產品現在怎麼運作，technical 時寫出檔案路徑。
+- 三項的標籤 SHALL 用對話的語言書寫（技能檔以英文 Approach、Evidence、If wrong 示範格式）。
+- 技能檔 SHALL 規定：不論對話用語是哪一個，精確的位置（檔案路徑、函式名）都寫進討論記錄該輪的內容；plain 時，使用者在對話裡問「在哪裡」才在對話裡講出來（technical 時依據本來就寫出檔案路徑）。
+
+範圍：
+
+- 討論記錄格式的範例（Context、Round、Conclusion 的模板）SHALL NOT 因本需求改變。
+- 技能檔的範例文字 SHALL NOT 隨 locale 是 tw、ja、en 或未設定而改變，也 SHALL NOT 隨 conversation 的設定而改變（對話用語在執行時才讀）。
+- 此為刻意變更：三類範例的文字改變，技能其餘內容維持既有位元級輸出。
+
+#### Scenario: 假設清單的範例是白話
+
+- **WHEN** 渲染 claude 工具的 speclink-discuss 技能檔，檢視「Presenting assumptions」一節的範例
+- **THEN** 範例的每條假設都有做法、依據、猜錯的後果三項；三項的文字不含檔案路徑、副檔名與函式呼叫的寫法；範例之後有一句說明 technical 時依據改寫出檔案路徑
+
+#### Scenario: 依據的定義不再限定檔案路徑
+
+- **WHEN** 檢視渲染產出的 speclink-discuss 技能檔對 Evidence 一項的定義
+- **THEN** 定義是讓你做出這條假設的發現，並分別寫明 plain 與 technical 兩種講法；技能檔另寫明精確的位置一律寫進討論記錄
+
+#### Scenario: 提問與追問的範例是白話
+
+- **WHEN** 檢視渲染產出的 speclink-discuss 技能檔「How to discuss」一節的附脈絡提問範例與三組好壞對照
+- **THEN** 這些範例的文字不含檔案路徑與函式名；附脈絡提問的範例之後有一句說明 technical 時的講法
+
+#### Scenario: 記錄格式的範例不變
+
+- **WHEN** 比對本次修訂前後渲染產出的 speclink-discuss 技能檔中建立記錄、追加一輪與寫結論三個步驟的模板
+- **THEN** 三個模板逐字相同
+
+##### Example: 範例與設定無關
+
+| locale | conversation | 技能檔的三類範例 |
+| ------ | ------------ | ---------------- |
+| tw | plain | 與原稿逐字相同 |
+| ja | technical | 與原稿逐字相同 |
+| en | 未設定 | 與原稿逐字相同 |
+| 未設定 | 未設定 | 與原稿逐字相同 |
+
+<!-- @trace
+source: skill-plain-conversation-examples
+updated: 2026-12-04T09:04:55+08:00
+-->
+
+---
+### Requirement: 白話時介面深度檢查只回報結論
+
+渲染產出的 speclink-discuss 技能檔 SHALL 在介面深度檢查的步驟規定：
+
+- 觸發條件與四個檢查問題 SHALL NOT 因對話用語而改變；對話用語是哪一個都照樣檢查。
+- 觸發條件 SHALL 以專案裡的角色描述，SHALL NOT 指名程式語言、框架或資料夾路徑。四個條件是：新的模組、前後端之間新的指令或訊息格式、跨層的新流程、新的儲存抽象。
+- 四個問題的答案 SHALL 寫進討論記錄（該輪的內容或結論），含精確的名稱。
+- 對話用語為 plain 時，對話裡 SHALL 只講結論：會不會多出一個新的部分、它負責什麼、不做會怎樣；SHALL NOT 在對話裡逐題念出四個問題與模組名稱。
+- 對話用語為 technical 時，照既有做法把四個答案放進假設清單或結論的對話。
+
+#### Scenario: 技能檔寫明白話時只回報結論
+
+- **WHEN** 檢視渲染產出的 speclink-discuss 技能檔的介面深度檢查步驟
+- **THEN** 步驟照舊列出觸發條件與四個問題，並寫明四個答案寫進討論記錄、plain 時對話裡只講結論、technical 時照舊在對話裡列出
+
+#### Scenario: 不觸發時照舊略過
+
+- **WHEN** 檢視同一步驟對「只改文案、樣式或文件用字」這類主題的規定
+- **THEN** 步驟照舊規定略過整個檢查，與對話用語無關
+
+#### Scenario: 觸發條件適用任何技術的專案
+
+- **WHEN** 檢視同一步驟列出的四個觸發條件
+- **THEN** 條件不含 Rust、Tauri、Svelte 與 `src-tauri/`；用 Python 與 Vue 的專案新增一條從畫面到資料庫的流程時，符合「跨層的新流程」
+
+
+<!-- @trace
+source: skill-stale-instruction-fixes
+updated: 2026-12-23T11:17:16+08:00
+-->
+
+---
+### Requirement: 先等的刀在結論寫明等什麼
+
+討論技能寫多刀的結論時，SHALL 只替內容現在還寫不出來的刀加上先等的標記，並寫明等什麼。
+
+標記的寫法是那一刀細節裡的一個縮排子項 `- **Waits for**: <等什麼>`；`Waits for` 是固定標記，維持英文，冒號後的內容照記錄的語言寫。
+
+哪些情況要標依下表：
+
+| 情況 | 標不標 |
+| --- | --- |
+| 內容取決於還沒做的實測結果 | 標 |
+| 內容取決於使用者試用前一刀之後的決定 | 標 |
+| 內容取決於外部套件或服務的發版 | 標 |
+| 使用者要求先看前幾刀的提案，再寫後面的 | 標，等什麼寫「使用者看過哪一刀」 |
+| 要等前一刀做完才能開工 | 不標 |
+| 會改到前一刀也會改的檔案 | 不標 |
+| 會改到前一刀也會改的需求 | 不標 |
+
+- 技能 SHALL 說明沒有標記的刀會由 propose 一次寫完。
+- 技能向使用者呈現結論時 SHALL 列出先等的刀與各自等什麼；沒有先等的刀時 SHALL NOT 多加說明。
+- 分期轉出的說明 SHALL NOT 以「前一刀落地後才轉出下一刀」當作分期的例子。
+- 等的條件成立之後，SHALL 指示使用者以 propose 指名那一刀，SHALL NOT 為了移除標記重新下結論。
+- 結論規劃了好幾刀，或有先等的刀時，寫結論的指令 SHALL 帶 --hold。
+
+#### Scenario: 依賴前一刀的刀不標先等
+
+- **WHEN** 結論規劃 cut 1 與 cut 2，cut 2 要用 cut 1 新增的指令，兩刀的行為都已談定
+- **THEN** cut 2 的細節沒有 `**Waits for**` 標記，前置關係寫成一般的細節
+
+#### Scenario: 等實測結果的刀標明等什麼
+
+- **WHEN** cut 3 的做法取決於 cut 1 上線後量到的回應時間
+- **THEN** cut 3 的細節含一行 `- **Waits for**: cut 1 上線後量到的回應時間`，技能呈現結論時把它列為先等的刀
+
+#### Scenario: 使用者要先看前幾刀
+
+- **WHEN** 結論規劃十刀，使用者說「先寫前兩刀，我看過再寫後面的」
+- **THEN** cut 3 到 cut 10 各有 `**Waits for**` 標記，內容寫明等使用者看過 cut 1 與 cut 2 的提案
+
+#### Scenario: 沒有先等的刀
+
+- **WHEN** 結論規劃的三刀都寫得出來
+- **THEN** 結論沒有任何 `**Waits for**` 標記，技能呈現結論時也不提先等；寫結論的指令帶 --hold
+
+<!-- @trace
+source: propose-write-all-cuts
+updated: 2026-12-23T21:41:11+08:00
 -->

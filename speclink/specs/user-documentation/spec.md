@@ -618,7 +618,7 @@ updated: 2026-11-18T10:56:03+08:00
 ---
 ### Requirement: workflow 文件載明蓋章前的預防規矩
 
-中英文 workflow 文件的「品質關卡的共同規則」SHALL 載明兩條蓋章前的預防規矩，並各自寫出原因：先把最新的主分支合進來（rebase 或合併）再跑品質關卡——主分支前進時改到變更範圍內的檔，即使合併沒有衝突也會讓章失效；專案有 CI 時先等 CI 在所有平台通過再蓋章——章凍結範圍內檔案的內容指紋，蓋章後為了 CI 再修任何一行都會讓章失效。同一節 SHALL 說明章失效後重新蓋章要從首輪重跑兩道關卡（工單在蓋章時已刪除），SHALL NOT 寫成只要「再跑一輪」。
+中英文 workflow 文件的「品質關卡的共同規則」SHALL 載明兩條蓋章前的預防規矩，並各自寫出原因：先把最新的主分支合進來（rebase 或合併）再跑品質關卡——主分支前進時改到變更範圍內的檔，即使合併沒有衝突也會讓章失效；例外是 worktree：以 worktree-merge 技能合併時會核對並沿用章，SHALL 寫明沿用的三種結果（內容沒變、只複查有衝突的檔、不沿用而要重跑）；專案有 CI 時先等 CI 在所有平台通過再蓋章——章凍結範圍內檔案的內容指紋，蓋章後為了 CI 再修任何一行都會讓章失效。同一節 SHALL 說明章失效後重新蓋章要從首輪重跑兩道關卡（工單在蓋章時已刪除），SHALL NOT 寫成只要「再跑一輪」。
 
 #### Scenario: 讀者在共同規則看到兩條預防規矩
 
@@ -630,9 +630,15 @@ updated: 2026-11-18T10:56:03+08:00
 - **WHEN** 讀者在同一節查「蓋章後檔案又被改」怎麼辦
 - **THEN** 說明寫出重新蓋章要從首輪重跑兩道關卡、原因是工單在蓋章時已刪除，沒有「再跑一輪」的說法
 
+#### Scenario: 讀者查到 worktree 合併後章的去向
+
+- **WHEN** 讀者在 docs/workflow.zh-TW.md 或 docs/workflow.md 查「worktree 內蓋的章合併後還算不算數」
+- **THEN** 可見三種結果各自的條件，以及連到遠端的專案不核對的原因，且中英兩版一一對應
+
+
 <!-- @trace
-source: stamp-order-rules
-updated: 2026-10-22T22:36:29+08:00
+source: stamp-survives-merge
+updated: 2026-12-24T23:36:02+08:00
 -->
 
 ---
@@ -708,7 +714,7 @@ updated: 2026-11-18T10:56:03+08:00
 ---
 ### Requirement: 內嵌宿主的文件涵蓋宿主套件的對外介面
 
-Node SDK 文件（中英兩版）SHALL 以宿主套件為主線，並 SHALL 涵蓋：`createHost` 與它的輸入；三個儲存函式（列出、讀取、提交）的輸入輸出與三項保證；用套件裡的合格測試檢查自己的實作；兩個掛鉤（執行前可拒絕、提交後只能旁觀且不保證送達）；`host.dispatch` 與 Agent 工具定義的匯出；`host.handleRequest`（宿主只掛一條路由，驗不出身分時傳空值）；登入方式的宣告；技能清單的設定；呼叫時附上自由欄位；匯出與匯入的方法與大小上限（含宿主框架的本文上限要不小於它、壓縮由路由層做）。文件 SHALL 說明 `createEngine` 只接受本機資料夾，SHALL NOT 含 Store 物件與它的方法表。文件 SHALL 內嵌 SDK 的組成圖與一個動詞的四個步驟圖。文件裡每一段範例程式用到的匯出名稱 SHALL 存在於套件的型別宣告。
+Node SDK 文件（中英兩版）SHALL 以宿主套件為主線，並 SHALL 涵蓋：`createHost` 與它的輸入；三個儲存函式（列出、讀取、提交）的輸入輸出與三項保證；用套件裡的合格測試檢查自己的實作；兩個掛鉤（執行前可拒絕、提交後只能旁觀且不保證送達）；`host.dispatch` 與 Agent 工具定義的匯出；`host.handleRequest`（宿主只掛一條路由，驗不出身分時傳空值）；登入方式的宣告；技能清單的設定；呼叫時附上自由欄位；匯出與匯入的方法與大小上限（含宿主框架的本文上限要不小於它、壓縮由路由層做）。文件 SHALL 說明 `createEngine` 接受本機資料夾與 Server 兩種規格位置，SHALL 有連到 Server 的兩種寫法各一段完整範例（`send` 與網址加 token），並寫明登入由宿主負責、每次呼叫都會握手與失敗時的 `code`；SHALL NOT 含 Store 物件與它的方法表。文件 SHALL 內嵌 SDK 的組成圖與一個動詞的四個步驟圖。文件裡每一段範例程式用到的匯出名稱 SHALL 存在於套件的型別宣告。
 
 #### Scenario: 整合者照文件接上自己的儲存
 
@@ -725,9 +731,15 @@ Node SDK 文件（中英兩版）SHALL 以宿主套件為主線，並 SHALL 涵�
 - **WHEN** 取出 Node SDK 文件範例程式裡從 `@speclink/engine` 取用的名稱，對照套件的型別宣告
 - **THEN** 每個名稱都在型別宣告裡
 
+#### Scenario: 整合者在程式碼旁邊連到自己的 Server
+
+- **WHEN** 規格在 Server 的整合者讀 Node SDK 文件（中英任一版）的「規格在 Server、程式碼在本機」一節
+- **THEN** 該節寫明 `createHost` 與 `createEngine` 各用在哪裡，並有 `send` 直接呼叫 `host.handleRequest` 與網址加 token 兩段可以執行的範例
+
+
 <!-- @trace
-source: docs-embedded-host
-updated: 2026-11-18T10:56:03+08:00
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
 -->
 
 ---
@@ -793,7 +805,7 @@ updated: 2026-11-18T10:56:03+08:00
 ---
 ### Requirement: 已知缺口逐項列出
 
-專案能力狀態（中英兩版）SHALL 有「已知缺口」一節，逐項列出這個系列刻意延後或不做的項目，每項 SHALL 說明影響誰與目前的替代做法。清單 SHALL 至少含：沒有本機規格檔的內嵌宿主不能用需要 checkout 的動詞；`task done` 不替宿主收集改了哪些檔；用 Node 內嵌的宿主沒有推送事件；baseline 與 manual 兩支技能在遠端專案被拒絕；連到沒有宣告技能的舊版 Server 時用本機的範本；已封存的文件不能改自由欄位，也沒有依欄位查詢的動詞；CLI 沒有匯入匯出的動詞；沒有 JavaScript 寫的儲存接口範例；示範用 server 只支援單一實例；規格放在 checkout 之外的本機位置（`spec_dir` 不檢查絕對路徑與 `../`，行為未定義）；唯讀引用另一套規格；遠端專案的自訂產出流程；嚴格一致的讀取快照；多個宿主實例之間的推送事件。已經由後面的變更解決的缺口 SHALL 從這一節的表格移到表格下方列出已解決缺口的清單，每項 SHALL 寫明它已經解決與現在的做法，SHALL NOT 直接刪除，也 SHALL NOT 留在表格裡。「沒有把封存的討論記錄搬回來的動詞」與「沒有寫入詞彙表的動詞」兩項已經由 speclink discuss restore 與 speclink language replace 解決，SHALL 列在表格下方的那份清單，SHALL NOT 列在表格。README 的「目前狀態」SHALL 用一行連到這一節，SHALL NOT 複製清單。路線圖 SHALL 為其中屬於之後方向的項目提供落點。
+專案能力狀態（中英兩版）SHALL 有「已知缺口」一節，逐項列出這個系列刻意延後或不做的項目，每項 SHALL 說明影響誰與目前的替代做法。清單 SHALL 至少含：`task done` 不替宿主收集改了哪些檔；用 Node 內嵌的宿主沒有推送事件；baseline 與 manual 兩支技能在遠端專案被拒絕；連到沒有宣告技能的舊版 Server 時用本機的範本；已封存的文件不能改自由欄位，也沒有依欄位查詢的動詞；CLI 沒有匯入匯出的動詞；沒有 JavaScript 寫的儲存接口範例；示範用 server 只支援單一實例；規格放在 checkout 之外的本機位置（`spec_dir` 不檢查絕對路徑與 `../`，行為未定義）；唯讀引用另一套規格；遠端專案的自訂產出流程；嚴格一致的讀取快照；多個宿主實例之間的推送事件。已經由後面的變更解決的缺口 SHALL 從這一節的表格移到表格下方列出已解決缺口的清單，每項 SHALL 寫明它已經解決與現在的做法，SHALL NOT 直接刪除，也 SHALL NOT 留在表格裡。「沒有把封存的討論記錄搬回來的動詞」與「沒有寫入詞彙表的動詞」兩項已經由 speclink discuss restore 與 speclink language replace 解決；「沒有本機規格檔的內嵌宿主不能用需要 checkout 的動詞」已經由 createEngine 連到 Server 的形式解決。這三項 SHALL 列在表格下方的那份清單，SHALL NOT 列在表格。README 的「目前狀態」SHALL 用一行連到這一節，SHALL NOT 複製清單。路線圖 SHALL 為其中屬於之後方向的項目提供落點。
 
 #### Scenario: 整合者在採用前看得到缺口
 
@@ -810,10 +822,15 @@ updated: 2026-11-18T10:56:03+08:00
 - **WHEN** 讀者在專案能力狀態（中英任一版）的已知缺口一節找「把封存的討論記錄搬回來」與「寫入詞彙表」
 - **THEN** 表格裡沒有這兩項；表格下方的清單各有一條，寫明已經解決，並分別指出 speclink discuss restore 與 speclink language replace
 
+#### Scenario: 需要 checkout 的動詞已經解決
+
+- **WHEN** 規格在 Server 的宿主開發者在專案能力狀態（中英任一版）的已知缺口一節找「需要 checkout 的動詞」
+- **THEN** 表格裡沒有「沒有本機規格檔的內嵌宿主不能用」這一項；表格下方的清單有一條，寫明在有程式碼的地方用 createEngine 連到 Server，並說明 host.dispatch 仍然拒絕這些動詞
+
 
 <!-- @trace
-source: fix-stale-spec-claims
-updated: 2026-11-19T17:02:52+08:00
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
 -->
 
 ---
@@ -992,6 +1009,334 @@ updated: 2026-11-21T23:50:24+08:00
 
 
 <!-- @trace
-source: add-cn-locale
+source: add-cn-locale, task-title-convention
 updated: 2026-11-27T21:49:33+08:00
+-->
+
+---
+### Requirement: 動詞參考文件說明正式規格清單的詳細輸出
+
+動詞參考文件（docs/verb-contract.md 與 docs/verb-contract.zh-TW.md，兩種語言內容一致）SHALL 說明 `speclink list --specs --json --detail`：
+
+- 列出 `specs` 每一項多出的四個鍵 `purposeExcerpt`、`requirementCount`、`lastChange`、`lastChangeDate`，各自的型別、來源與「沒有值就不出現」的條件；`requirementCount` 一定出現。
+- 寫明 `lastChange` 與 `lastChangeDate` 取自規格內文的 `@trace`，不是儲存的修改時間，所以匯入、複製或 clone 之後不變；並寫明它的限制：只刪除需求的變更不留 `@trace`，不會成為 `lastChange`。
+- 寫明 `purposeExcerpt` 是 Purpose 段第一個非空行、不截斷；封存流程留下的佔位文字會原樣出現。
+- 寫明不帶 `--detail` 的輸出只有 `id` 與 `path`；連到舊版 Server 時四個鍵都不出現。
+- 附一筆輸出的例子。
+
+文件 SHALL NOT 再寫「`--detail` 不能和 `--specs` 一起用」；`--detail` 要和 `--json` 一起用、不能和 `--archived` 一起用的說明 SHALL 保留。英文版 SHALL 遵守使用者文件既有的簡化技術英文寫作紀律。
+
+#### Scenario: 兩種語言的文件都說明四個鍵
+
+- **WHEN** 讀者在 docs/verb-contract.md 與 docs/verb-contract.zh-TW.md 找 `list --specs --json --detail`
+- **THEN** 兩份文件都列出 `purposeExcerpt`、`requirementCount`、`lastChange`、`lastChangeDate` 與各自不出現的條件，並各有一筆輸出的例子
+
+#### Scenario: 文件不再說兩個旗標互斥
+
+- **WHEN** 在兩份動詞參考文件裡找 `--detail` 的用法限制
+- **THEN** 文件寫明 `--detail` 要和 `--json` 一起用、不能和 `--archived` 一起用，沒有「不能和 `--specs` 一起用」的句子
+
+#### Scenario: 文件寫明最後變更的來源與限制
+
+- **WHEN** 讀者想知道 `lastChangeDate` 為什麼和文件的修改時間不同
+- **THEN** 文件寫明這兩個鍵取自規格內文的 `@trace`，並寫明只刪除需求的變更不會被算到
+
+<!-- @trace
+source: spec-list-detail-fields
+updated: 2026-11-28T15:40:51+08:00
+-->
+
+---
+### Requirement: 動詞參考文件說明已封存清單的說明那一行
+
+動詞參考文件（docs/verb-contract.md 與 docs/verb-contract.zh-TW.md，兩種語言內容一致）SHALL 在兩處說明 `whyExcerpt`：
+
+- `speclink list --archived --json` 的欄位表 SHALL 多一列 `whyExcerpt`：出現的條件（提案的第一個 Why 段落有一行有內容）、內容（那一行的原文、不截斷），並寫明規則和 `speclink list --json --detail` 的同名鍵相同。同一節的輸出例子 SHALL 有一項帶 `whyExcerpt`。同一節 SHALL 寫明 metadata 解析不了的已封存變更照樣帶這個鍵，以及不送這個欄位的舊版 Server 時鍵不出現、指令不失敗。
+- `GET /archived` 每一項的欄位說明 SHALL 把 `whyExcerpt` 列為選填欄位。
+
+文件既有的「這份清單對儲存的成本是一次列出封存區加一次讀取」SHALL 保留。英文版 SHALL 遵守使用者文件既有的簡化技術英文寫作紀律。
+
+#### Scenario: 兩種語言的文件都說明這個鍵
+
+- **WHEN** 讀者在 docs/verb-contract.md 與 docs/verb-contract.zh-TW.md 找 `list --archived --json` 的欄位表
+- **THEN** 兩份文件的表都有 `whyExcerpt` 這一列與它出現的條件，例子裡各有一項帶 `whyExcerpt`
+
+#### Scenario: 回應欄位的說明列出這個鍵
+
+- **WHEN** 讀者在兩份動詞參考文件找 `GET /archived` 每一項的欄位
+- **THEN** 選填欄位的清單含 `whyExcerpt`
+
+#### Scenario: 中英兩版對等
+
+- **WHEN** 執行 `node --test scripts/*.test.mjs scripts/*/*.test.mjs`
+- **THEN** 文件的中英對照、連結與詞彙檢查都通過
+
+<!-- @trace
+source: archived-list-why-excerpt
+updated: 2026-11-28T16:42:25+08:00
+-->
+
+---
+### Requirement: SDK 文件說明沒有識別的項目怎麼歸到人
+
+Node SDK 文件（docs/sdk-node.md 與 docs/sdk-node.zh-TW.md，兩種語言內容一致）的「把引擎內嵌進你的後端」一節 SHALL 有一個小節，說明宿主怎麼把變更與討論歸到自己的使用者。小節 SHALL 寫明下列事實：
+
+- `createdById` 只在建立變更或討論的那一次寫入，值是那次呼叫的身分的 `id`；引擎不回填，沒有任何動詞可以事後設定或修改它。
+- 三種項目沒有 `createdById`：宿主開始傳入識別之前建立的、由本機 CLI 建立的、從 repo 匯入的（含匯入的已封存變更與已封存討論）。
+- 歸人的順序：有 `createdById` 時用它；沒有時，`createdBy` 是「名字 <信箱>」的形式就取出信箱，和宿主自己的使用者名冊比對；只有名字時不比對名字（名字會重複，也會改），照原樣顯示名字。
+- 比對在讀取時做，宿主 SHALL NOT 為此改寫文件；文件 SHALL 寫明理由：名冊會變，之後才有帳號的人也對得上，匯入的內容也維持和來源相同。
+- 信箱來自文件的內容，寫得進文件的人就寫得了它，所以這個對應只用在顯示與篩選，SHALL NOT 當成權限判斷的依據。
+- 要手動替一個只有名字的進行中項目指定使用者時，用不保留的自由欄位（`change field set` 與 `discuss field set`）；保留前綴的鍵在建立之後不能寫入，已封存的項目不能寫自由欄位。
+
+小節 SHALL 附一段程式碼例子，示範用 `createdById`、再用信箱決定一個清單項屬於哪一個使用者。例子裡的名稱與信箱 SHALL 是虛構的（例如 `ann@example.com`）。英文版 SHALL 遵守使用者文件既有的簡化技術英文寫作紀律；中英兩版 SHALL 有相同的小節、相同的錨點與相同的事實。
+
+#### Scenario: 整合者照文件把匯入的項目歸到人
+
+- **WHEN** 整合者的「我建立的」篩選漏掉了匯入的已封存變更，讀任一語言的 Node SDK 文件
+- **THEN** 文件寫明這些項目沒有 `createdById` 的原因與歸人的順序；整合者照例子取出 `createdBy` 的信箱比對自己的名冊，不需要改寫任何文件，也不會去找不存在的回填動詞
+
+##### Example: 三種項目的歸屬
+
+| 清單項 | 宿主的名冊 | 歸屬 |
+| --- | --- | --- |
+| `"createdById": "u_1"`、`"createdBy": "Ann"` | `u_1` 是 Ann | `u_1` |
+| `"createdBy": "Ann <ann@example.com>"`，沒有 `createdById` | `ann@example.com` 是 `u_1` | `u_1` |
+| `"createdBy": "Ann <ann@example.com>"`，沒有 `createdById` | 名冊沒有這個信箱 | 沒有對應的使用者，顯示 `Ann <ann@example.com>` |
+| `"createdBy": "Ann"`，沒有 `createdById` | 有兩個使用者叫 Ann | 沒有對應的使用者，顯示 `Ann` |
+
+#### Scenario: 文件寫明對應不能當成權限依據
+
+- **WHEN** 整合者想用信箱的對應決定誰可以封存一個變更
+- **THEN** 文件寫明信箱來自文件的內容、這個對應只用在顯示與篩選，權限要用呼叫當時的身分判斷
+
+#### Scenario: 文件寫明自由欄位的限制
+
+- **WHEN** 整合者想用保留前綴的自由欄位替舊項目記下建立者
+- **THEN** 文件寫明保留前綴的鍵在建立之後不能寫入、已封存的項目不能寫自由欄位，並指出進行中的項目要用不保留的自由欄位
+
+#### Scenario: 中英兩版對等
+
+- **WHEN** 對照 docs/sdk-node.md 與 docs/sdk-node.zh-TW.md 的這個小節
+- **THEN** 兩版有相同的錨點、相同的條列數與相同的事實；`node --test scripts/*.test.mjs scripts/*/*.test.mjs` 的文件對照測試通過
+
+<!-- @trace
+source: archived-list-why-excerpt
+updated: 2026-11-28T16:42:25+08:00
+-->
+
+---
+### Requirement: 文件說明章的殘留發現數、已不在的檔、蓋章時間與 commit 何時出現
+
+動詞參考文件（中英兩版）列出關卡物件欄位的每一處（`show --json` 的欄位表、變更清單與單筆變更回應的欄位表）SHALL 列出 `outstanding`、`stampedAtTime` 與 `missing`，並 SHALL 寫明：`outstanding` 大於 0 代表章是帶 `--accept` 蓋的；`stampedAt` 是日期、`stampedAtTime` 帶時間與時區；`missing` 只在 `show --json --detail` 與單筆變更的回應出現；三個鍵在章沒有對應的記錄時不出現。文件裡關卡物件的範例 SHALL 與實際輸出一致：`stampedAt` SHALL 寫成 `YYYY-MM-DD` 的日期，SHALL NOT 寫成帶時間的值。`commit` 的說明 SHALL 寫明：CLI 只在工單 Scope 聯集的內容和 HEAD 相同時才記下它，所以先蓋章、之後才 commit 的章沒有 `commit`。
+
+Node SDK 文件（中英兩版）說明封存前比對蓋章檔案的那一段 SHALL 寫明：
+
+- 章的 `commit` 出現時，代表那個 commit 上 Scope 聯集的內容等於蓋章時的內容；沒有 `commit` 代表蓋章的內容當時沒有對應的 commit。
+- 新增這個規則之前蓋的章，`commit` 是當時 checkout 的 HEAD，不保證含有蓋章的內容；有 `outstanding` 的章一定是照新規則蓋的。要確定時比對 `scope` 的指紋。
+- 用 `missing` 確認蓋章時已刪除的檔在正式分支上也不存在。
+- 用 `outstanding` 決定帶保留的章算不算通過；用 `stampedAtTime` 判斷兩個關卡的章哪一個比較新。
+- 內嵌的宿主自己蓋章時，只在那個 commit 含有蓋章的內容時才在 stdin 的 JSON 給 `headCommit`。
+- `change landed` 記下的 commit 是回報的人給的值，引擎不檢查它含有哪些內容；要確定時比對檔案的內容。
+
+中英兩版 SHALL 在結構與事實上對等。
+
+#### Scenario: 整合者照文件判斷帶保留的章
+
+- **WHEN** 整合者讀 Node SDK 文件說明封存前比對的那一段，要在執行前掛鉤裡拒絕帶保留的章
+- **THEN** 文件說明讀 `review.outstanding` 與 `verify.outstanding`、大於 0 代表帶 `--accept`，不需要翻正式規格
+
+#### Scenario: 動詞參考文件的範例和實際輸出一致
+
+- **WHEN** 比對動詞參考文件（中英兩版）裡每一個關卡物件的範例與 `speclink show <change> --json --detail` 對同樣資料的實際輸出
+- **THEN** 範例的 `stampedAt` 是日期，帶時間的值在 `stampedAtTime`；範例沒有實際輸出不會有的鍵
+
+#### Scenario: 文件說明沒有 commit 的章
+
+- **WHEN** 整合者讀到一個有 `scope`、沒有 `commit` 的章，查閱 Node SDK 文件
+- **THEN** 文件說明這代表蓋章時 Scope 聯集的內容和 HEAD 不同，並指引改用 `scope` 的指紋比對
+
+#### Scenario: 中英兩版對等
+
+- **WHEN** 執行文件的中英對照檢查（`node --test scripts/*.test.mjs scripts/*/*.test.mjs`）
+- **THEN** 檢查通過，兩版的章節結構與新增的欄位說明一致
+
+<!-- @trace
+source: stamp-recorded-facts
+updated: 2026-11-30T11:37:36+08:00
+-->
+
+---
+### Requirement: 文件說明 show 的任務數與已封存變更的讀取
+
+動詞參考文件（中英兩版）的 `show` 一節 SHALL 寫明：`show <change> --json` 帶 `completedTasks` 與 `totalTasks`；`show` 找名稱的順序（進行中的變更、正式規格、已封存的變更）與已封存名稱的兩種給法；已封存變更的輸出多 `archivedAs`、`archivedAt`、`archivedBy`，沒有 `stage`；已封存變更的關卡 `state` 是 `stamped` 或 `notPassed`；名稱同時是正式規格時加 `--item-type change` 才讀到已封存的變更。HTTP 路由的列表 SHALL 列出 `GET /archived/{name}` 與它的回應欄位。
+
+Node SDK 文件（中英兩版）說明執行前掛鉤的段落 SHALL 寫明：掛鉤的 `read(['show', <變更>, '--json', '--detail'])` 一次給齊任務數、兩個關卡的章與自由欄位，判斷封存不需要另外讀清單；封存之後以 `show <封存名稱> --json` 讀回已封存變更的自由欄位、章與落地記錄。中英兩版 SHALL 在結構與事實上對等。
+
+#### Scenario: 整合者照文件在掛鉤裡讀任務數
+
+- **WHEN** 整合者讀 Node SDK 文件的掛鉤段落，要判斷一個變更的任務是否全部完成
+- **THEN** 文件說明從 `show --json` 的 `completedTasks` 與 `totalTasks` 判斷，並寫明不需要另外讀 `list --json --detail`
+
+#### Scenario: 讀者照文件讀已封存的變更
+
+- **WHEN** 讀者查動詞參考文件，要讀一個已封存變更的自由欄位
+- **THEN** 文件說明以封存名稱或原本的名稱執行 `show --json`，並列出三個封存鍵與關卡的兩種 `state`
+
+#### Scenario: 中英兩版對等
+
+- **WHEN** 執行文件的中英對照檢查（`node --test scripts/*.test.mjs scripts/*/*.test.mjs`）
+- **THEN** 檢查通過
+
+<!-- @trace
+source: show-task-counts-and-archived
+updated: 2026-11-30T13:17:39+08:00
+-->
+
+---
+### Requirement: 動詞參考文件說明 status 的必要標示
+
+動詞參考文件（中英兩版）的 `status` 一節與單筆變更回應的欄位表 SHALL 列出文件項目的 `required`，並 SHALL 寫明：它是布林值；文件在 `applyRequires` 裡或是其中某一份的前置時為 `true`；它只由流程定義決定、不隨文件是否已寫而改變；內建的兩個流程裡 design 是 `false`；舊版 Server 不回報時這個鍵不出現。文件裡 `status --json` 的範例 SHALL 與實際輸出一致，含 `required` 與鍵的順序。中英兩版 SHALL 在結構與事實上對等。
+
+#### Scenario: 讀者照文件判斷文件是否必要
+
+- **WHEN** 讀者查動詞參考文件，要知道一個變更沒有寫 design 能不能封存
+- **THEN** 文件說明 design 的 `required` 是 `false`，並說明 `required` 的算法
+
+#### Scenario: 範例與實際輸出一致
+
+- **WHEN** 比對動詞參考文件（中英兩版）的 `status --json` 範例與實際輸出
+- **THEN** 範例的每份文件都有 `required`，鍵的順序與實際輸出相同
+
+#### Scenario: 中英兩版對等
+
+- **WHEN** 執行文件的中英對照檢查（`node --test scripts/*.test.mjs scripts/*/*.test.mjs`）
+- **THEN** 檢查通過
+
+<!-- @trace
+source: archive-skill-refusal-and-required-docs
+updated: 2026-11-30T14:14:13+08:00
+-->
+
+---
+### Requirement: SDK 文件說明掛鉤放行封存時回傳的欄位
+
+Node SDK 文件（中英兩版）的掛鉤段落 SHALL 說明 beforeCommand 的放行回答接受選填的 `fields`，並 SHALL 寫明：它只在命令是 `archive` 時寫入，其他命令忽略；寫入和封存同一次提交，蓋過變更既有的同名鍵；保留前綴底下的鍵可以寫；欄位要符合自由欄位的規則，不符合時呼叫以 `internal` 結束、變更不封存；欄位合規則但變更容不下時（例如變更已經有 32 個鍵）呼叫以 `refused` 結束、變更不封存，訊息說明要修什麼；封存之後從已封存清單的 `fields` 讀回；不要放秘密，讀得到變更的人都讀得到。文件 SHALL 寫明它和 `dispatch`、`handleRequest` 的 `fields` 的差別：那兩個只在建立變更或討論時寫入，放行回答的 `fields` 只在封存時寫入。
+
+文件的封存掛鉤範例 SHALL 示範在放行時記下通過的依據（例如指紋相符、commit 已在正式分支、或人寫的原因各回不同的值）。範例 SHALL 是可以單獨貼上的函式宣告。Node 套件的 README 列出掛鉤回答形狀的地方 SHALL 同步。中英兩版 SHALL 在結構與事實上對等。
+
+#### Scenario: 整合者照文件記下封存的依據
+
+- **WHEN** 整合者照 Node SDK 文件的封存範例寫 beforeCommand，在指紋相符時回 `{ allow: true, fields: { 'host.archive-basis': 'fingerprint' } }`
+- **THEN** 封存之後已封存清單這一筆的 `fields` 有那個鍵；文件說明了讀回的方式，不需要翻正式規格
+
+#### Scenario: 文件說明兩種 fields 的差別
+
+- **WHEN** 整合者查閱文件，想知道為什麼 `dispatch` 的 `fields` 在封存時沒有寫入
+- **THEN** 文件說明 `dispatch` 的 `fields` 只在建立時寫入，封存時要用放行回答的 `fields`
+
+#### Scenario: 文件說明兩種失敗
+
+- **WHEN** 整合者的使用者封存時得到 `refused`，訊息說變更的自由欄位太多，整合者查閱文件
+- **THEN** 文件說明這是變更容不下掛鉤附上的欄位、不是掛鉤的程式有錯，以及使用者要怎麼修（移除用不到的鍵）；掛鉤給的欄位自己不合規則時才是 `internal`
+
+#### Scenario: 中英兩版對等
+
+- **WHEN** 執行文件的中英對照檢查（`node --test scripts/*.test.mjs scripts/*/*.test.mjs`）
+- **THEN** 檢查通過
+
+<!-- @trace
+source: before-command-archive-fields
+updated: 2026-11-30T15:56:39+08:00
+-->
+
+---
+### Requirement: 文件說明待決問題數，以及文件的歷史由宿主保存
+
+動詞參考文件（中英兩版）SHALL 在 `list --json --detail` 的欄位表與 `show` 一節寫明 `openQuestions`：它是設計文件第一個 `## Open Questions` 段落裡最上層清單項目的數量；巢狀的子項目、圍欄程式碼區塊與 HTML 註解裡的行不算；引擎不判讀項目的文字，所以寫成清單項目的「無」算 1、寫成一句話的「無」算 0；沒有設計文件、沒有這個段落或 metadata 無法解析時鍵不出現；只回數量，問題的文字從 `show --json` 的 `design` 鍵讀。同一處 SHALL 寫明連到舊版 Server 時清單的這個鍵不出現、指令不失敗，以及 `show` 不必等 Server 升級。
+
+Node SDK 文件（中英兩版）說明「在提交函式記下最後一次寫入」的段落 SHALL 補一句：要回答「誰在什麼時候改了哪份文件、改了什麼」時，在同一個提交函式、同一次交易裡存每一版的內容、`actor`、`command` 與時間；引擎不提供文件的歷史，也不回報規格差異被誰改過。中英兩版 SHALL 在結構與事實上對等。
+
+#### Scenario: 讀者照文件判讀問題數
+
+- **WHEN** 讀者查動詞參考文件，要知道 `openQuestions` 是 0 與這個鍵不出現的差別
+- **THEN** 文件說明 0 表示設計文件有 `## Open Questions` 段落而沒有清單項目，鍵不出現表示沒有設計文件、沒有這個段落或 metadata 無法解析
+
+#### Scenario: 整合者照文件自己保存每一版
+
+- **WHEN** 整合者讀 Node SDK 文件，要在自己的畫面顯示一份規格差異被誰改過與前後的內容
+- **THEN** 文件說明引擎不提供這份資料，並說明在提交函式存每一版的內容、`actor`、`command` 與時間的做法
+
+#### Scenario: 中英兩版對等
+
+- **WHEN** 執行文件的中英對照檢查（`node --test scripts/*.test.mjs scripts/*/*.test.mjs`）
+- **THEN** 檢查通過
+
+<!-- @trace
+source: design-open-questions-count
+updated: 2026-12-01T13:56:51+08:00
+-->
+
+---
+### Requirement: 文件說明伺服器掛在路徑前綴底下的用法與限制
+
+使用者文件（中英兩版）SHALL 說明 Server 掛在共用主機名的路徑前綴底下時，用戶端怎麼連線、哪些部分不支援。各份文件的內容：
+
+- Node SDK 文件的 HTTP 入口段落 SHALL 寫明：入口收到的路徑要是 `/api/speclink/v1/…`；宿主可以放在會移除路徑前綴的反向代理後面；給 CLI 與 Speclink Desktop 的網址要帶那個前綴。「不能掛到別的前綴」這一句 SHALL 移除。
+- Node SDK 文件的瀏覽器登入段落 SHALL 寫明用戶端讀取登入服務文件的順序：發行者網址帶路徑時先讀 `<發行者網址>/.well-known/openid-configuration`，回 404 才讀 RFC 8414 的位置；發行者網址沒有路徑時先讀 RFC 8414 的位置。
+- 設定文件說明憑證的段落 SHALL 寫明憑證以伺服器根區分：同一主機、不同路徑前綴的兩台 Server 各自登入。
+- 遠端入門文件 SHALL 各給一個帶路徑前綴的 `speclink link` 網址與 Desktop 新增連線位址的例子，並寫明 Desktop 的位址要填 Server 的位址，不是瀏覽器裡某一頁的網址。
+- 動詞參考文件說明事件串流網址的段落 SHALL 把 `{origin}/api/speclink/v1/…` 的寫法改成以伺服器根開頭；完整網址只接受同一個 origin 的規則 SHALL 照舊。
+- 部署文件 SHALL 寫明示範用 server 與它的網頁只支援掛在網域根。
+- 產品現況的已知缺口 SHALL 新增一項：示範用 server 與它的網頁不能掛在路徑前綴底下，寫明影響誰與目前的替代做法；能力清單裡「HTTP 入口固定掛在 `/api/speclink/v1/` 底下」那一格 SHALL 改成和 SDK 文件一致的說法。
+
+中英兩版 SHALL 在結構與事實上對等。
+
+#### Scenario: 整合者照文件把宿主放在路徑前綴底下
+
+- **WHEN** 整合者讀 Node SDK 文件，要把宿主部署在 `https://host.example.com/team` 而反向代理移除 `/team`
+- **THEN** 文件說明入口收到的路徑仍是 `/api/speclink/v1/…`、使用者要用帶 `/team` 的網址連線，並說明發行者網址帶路徑時用戶端先讀哪一個位置；文件裡沒有「不能掛到別的前綴」這一句
+
+#### Scenario: 使用者照文件在前綴底下連線
+
+- **WHEN** 使用者讀遠端入門文件，要連到掛在路徑前綴底下的 Server
+- **THEN** 文件有帶前綴的 `speclink link` 網址與 Desktop 新增連線位址的例子，並說明 Desktop 的位址不能填頁面的網址
+
+#### Scenario: 讀者知道示範用 server 的限制
+
+- **WHEN** 讀者查部署文件與產品現況，要把示範用 server 放在共用主機名的路徑前綴底下
+- **THEN** 兩份文件都寫明不支援；產品現況的已知缺口寫出影響誰與替代做法
+
+#### Scenario: 中英兩版對等
+
+- **WHEN** 執行文件的中英對照檢查（`node --test scripts/*.test.mjs scripts/*/*.test.mjs`）
+- **THEN** 檢查通過
+
+<!-- @trace
+source: server-root-path-prefix
+updated: 2026-12-07T17:20:41+08:00
+-->
+
+---
+### Requirement: Node SDK 文件說明兩種角色的技能與工具定義
+
+Node SDK 文件（中英兩版）SHALL 以一張表並排說明兩種角色各用哪一組技能與工具定義：
+
+- 在程式碼旁邊、有 `createEngine` 引擎的 Agent：`engine.skills()` 與 `engine.agentTool()`，動詞交給 `engine.dispatch`；
+- Server 端、沒有程式碼的 Agent：`skills.render`（`checkout: false`）與 `agentTool`、`agentToolDescription`，動詞交給 `host.dispatch`。
+
+文件 SHALL 有一個完整範例：以 `createEngine` 連到 Server、取得技能與工具定義、把模型的工具輸入交給 `engine.dispatch`。文件 SHALL 說明：兩個入口的 `invocation` 預設不同；`source` 與 `version` 的意義；SDK 不快取也不安裝技能；技能的內容來自你指定的 Server；Server 比套件新時要更新套件；`exclude` 只影響工具說明、不會禁止動詞。文件 SHALL 列出 `dispatch` 沒有的動詞，並說明 `validate` 查出錯誤時照樣回傳報告、不以 Error 拒絕。
+
+#### Scenario: 整合者選對入口
+
+- **WHEN** Agent 與程式碼在使用者電腦、規格在 Server 的整合者，讀 Node SDK 文件（中英任一版）關於 Agent 的段落
+- **THEN** 表格指向 `engine.skills()` 與 `engine.agentTool()`，並說明 `agentTool` 沒有需要 checkout 的動詞
+
+#### Scenario: 範例可以執行
+
+- **WHEN** 整合者照貼完整範例，換上自己的程式碼資料夾、網址與 token
+- **THEN** 程式取得技能與工具定義，並執行一個動詞成功
+
+<!-- @trace
+source: engine-skills-and-tool-text
+updated: 2026-12-26T19:03:29+08:00
 -->

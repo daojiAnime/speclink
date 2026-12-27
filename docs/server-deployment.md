@@ -56,7 +56,7 @@ Without arguments, the launcher does three things:
 2. It uses SQLite by default and keeps the data in `./speclink-data/`.
 3. It starts the server, which listens only on `127.0.0.1:<SPECLINK_PORT>`.
 
-With arguments, the launcher gives the arguments to the server binary without changes, for example `npx @speclink/server invite --config ./speclink-data/config.yaml …`. To get a fixed `speclink-server` command, run `npm i -g @speclink/server`.
+With arguments, the launcher gives the arguments to the server binary without changes, for example `npx @speclink/server invite --config ./speclink-data/config.yaml …`. When `SPECLINK_CONFIG` is set and you give no `--config`, the launcher adds `--config` with that file. To get a fixed `speclink-server` command, run `npm i -g @speclink/server`.
 
 By default, only the local computer can connect to an npx server. To let other computers connect, use Docker Compose with an [HTTPS reverse proxy](#https) in front. If you must use npx, keep your own configuration file and start with `npx @speclink/server --config <file> --addr 0.0.0.0:8080`. With `--config`, the launcher does not change your configuration file.
 
@@ -185,6 +185,7 @@ The reverse proxy must do these things:
 
 - Provide HTTPS and send the requests to the server port.
 - Set `public_url` to the HTTPS URL that your users open. If the scheme, host, or port is different, the server rejects write requests from the browser (`403`, `same_origin_required`).
+- Put the server at the root of a domain, for example `https://speclink.example.com/`. The demonstration server and its web pages do not work below a path prefix on a shared hostname (for example `https://host.example.com/speclink/`): the API address of the web pages, the asset paths, and the approval page of device login all start from the root of the domain. If the server must share a machine with other systems, give it its own hostname. See the [known gaps](product-status.md#known-gaps).
 - Do not buffer `/api/speclink/v1/projects/<project key>/events`. This is a long-lived event stream (Server-Sent Events). The server sends a heartbeat every 15 seconds, so the idle timeout of the proxy must be longer than that.
 
 ## <a id="manage"></a>Management commands

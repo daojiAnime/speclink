@@ -21,6 +21,19 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+/// Run git in `dir`; it has to succeed. The author is given, because a machine
+/// may have none set. Gives the stdout, trimmed.
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(["-c", "user.name=Chain", "-c", "user.email=chain@example.com", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("run git");
+    assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 /// 重量級測試閘門：spawn 真實子程序（server／CLI binary）的測試取此鎖互斥
 /// 執行，壓低合併單 binary 後 loopback 埠競爭、free_port 的 TOCTOU 窗口與
 /// healthz／setup-token 就緒時限在高負載下被擠壓的風險；in-process 測試不取，
@@ -255,6 +268,11 @@ impl TestStore {
     /// no document is created, one with a document is written over. Returns
     /// the scope version after the commit.
     pub fn put(&self, project: &str, repo: &str, docs: &[(&str, &str)]) -> u64 {
+        self.put_at(project, repo, docs, 0)
+    }
+
+    /// [`Self::put`], written at `at_millis` since the Unix epoch.
+    pub fn put_at(&self, project: &str, repo: &str, docs: &[(&str, &str)], at_millis: u64) -> u64 {
         let scope = scope_of(project, repo);
         let keys: Vec<DocKey> = docs.iter().map(|(key, _)| doc_key(key)).collect();
         let current = self.shared.read(&scope, &keys).expect("read the current versions");
@@ -271,7 +289,7 @@ impl TestStore {
         let commit = Commit::new(
             Actor::new("seed", "seed").expect("an actor"),
             "seed",
-            Timestamp::new(0).expect("a time"),
+            Timestamp::new(at_millis).expect("a time"),
             ops,
             Vec::new(),
         )

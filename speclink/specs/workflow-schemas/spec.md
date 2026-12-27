@@ -280,6 +280,143 @@ updated: 2026-10-22T16:43:20+08:00
 
 
 <!-- @trace
-source: add-cn-locale
+source: add-cn-locale, task-title-convention
 updated: 2026-11-27T21:49:33+08:00
+-->
+
+---
+### Requirement: 設計範本含 Open Questions 段落，提案與設計的說明寫明二級標題不翻譯
+
+內建 schema `spec-driven` 與 `no-spec-change` 共用的設計範本 SHALL 以 `## Open Questions` 作為最後一個二級標題，排在 `## Risks / Trade-offs` 之後。這個標題底下 SHALL 只有一行 HTML 註解，內容為 `<!-- One "- " list item per question that is still open. When no question is open, write one sentence, not a list item. -->`。範本既有的五個二級標題（`## Context`、`## Goals / Non-Goals`、`## Decisions`、`## Implementation Contract`、`## Risks / Trade-offs`）與它們底下的內容 SHALL 不變。
+
+兩個內建 schema 的 proposal instruction 與 design instruction SHALL 各含同一句指引：`Keep each "##" section heading in English, exactly as given: do not translate it. Write the content under the heading in the artifact language.`。這句指引 SHALL 是 instruction 的固定文字，SHALL NOT 隨 `locale`（`tw`、`ja`、`en` 或未設定）改變；instructions JSON 的 `locale` 欄位 SHALL 照舊回報這份文件的語言。specs instruction 與 tasks instruction SHALL NOT 含這句指引，兩者的 `instruction` 與 `template` SHALL 維持既有的位元級輸出。
+
+這是刻意的輸出變更：變更前 `speclink instructions design` 的範本沒有 `## Open Questions`，proposal 與 design 的 instruction 沒有這句指引；變更後多出它們，其餘文字不變。人眼輸出（不帶 `--json`）SHALL 印出同一份範本與同一份 instruction；`--no-color` SHALL NOT 改變範本與 instruction 的文字。`speclink schema fork` 對兩個內建 schema 的輸出 SHALL 帶著新的範本與新的 instruction（與正典逐位元組相同的既有規則不變）。已經 fork 出去的自訂 schema SHALL NOT 被改寫。
+
+這條需求是給寫文件的人與 agent 的指引，不是寫入時的檢查：`speclink new artifact design` 與 `speclink new artifact proposal` SHALL NOT 因為文件缺少 `## Open Questions`、或二級標題不是英文而拒絕寫入；`speclink validate` 與 `speclink analyze` SHALL NOT 為此回報任何訊息。既有的寫入檢查（設計文件要有 `## Context`，提案要有 `## Why`、`## Problem` 或 `## Summary`）SHALL 維持不變，這條需求 SHALL NOT 新增其他檢查。這條需求 SHALL NOT 新增子指令或旗標；`speclink instructions` 不讀 stdin，成功時 exit code 為 0、內容印到 stdout，失敗時（例如找不到變更）SHALL 維持既有的非 0 exit code 與 stderr 訊息。它只讀取，SHALL NOT 建立或修改任何檔案。
+
+#### Scenario: spec-driven 的設計範本以 Open Questions 結尾
+
+- **WHEN** 對 spec-driven 的變更 demo 執行 `speclink instructions design --change demo --json`
+- **THEN** exit code 為 0；`template` 的二級標題依序是 `## Context`、`## Goals / Non-Goals`、`## Decisions`、`## Implementation Contract`、`## Risks / Trade-offs`、`## Open Questions`；`## Open Questions` 底下只有那一行 HTML 註解；`instruction` 含 `Keep each "##" section heading in English, exactly as given: do not translate it. Write the content under the heading in the artifact language.`
+
+#### Scenario: no-spec-change 的設計範本與說明相同
+
+- **WHEN** 對 no-spec-change 的變更 chore 執行 `speclink instructions design --change chore --json`
+- **THEN** exit code 為 0；`template` 與 spec-driven 的設計範本逐字相同；`instruction` 含同一句指引
+
+#### Scenario: 提案的說明含同一句指引，範本不變
+
+- **WHEN** 分別對 spec-driven 的變更 demo 與 no-spec-change 的變更 chore 執行 `speclink instructions proposal --change <名稱> --json`
+- **THEN** 兩者 exit code 為 0；兩者的 `instruction` 都含那一句指引；兩者的 `template` 與這條需求加入之前逐位元相同
+
+#### Scenario: specs 與 tasks 的說明不變
+
+- **WHEN** 對 spec-driven 的變更 demo 執行 `speclink instructions specs --change demo --json` 與 `speclink instructions tasks --change demo --json`
+- **THEN** 兩者的 `instruction` 都不含那一句指引，`instruction` 與 `template` 和這條需求加入之前逐位元相同
+
+#### Scenario: 指引不隨語言改變
+
+- **WHEN** 專案的 `locale` 分別是 `tw`、`ja`、`en` 與未設定，各執行一次 `speclink instructions design --change demo --json`
+- **THEN** 四次的 `template` 逐字相同，四次的 `instruction` 都含同一句英文指引；`locale` 欄位分別回報繁體中文、日文、英文與英文
+
+#### Scenario: 人眼輸出帶同一份範本
+
+- **WHEN** 執行 `speclink instructions design --change demo --no-color`
+- **THEN** exit code 為 0；stdout 含 `## Open Questions` 與那一行 HTML 註解，也含那一句指引；輸出沒有 ANSI 控制碼
+
+#### Scenario: fork 的輸出帶新的範本與說明
+
+- **WHEN** 執行 `speclink schema fork spec-driven my-flow`
+- **THEN** exit code 為 0；產出的設計範本含 `## Open Questions` 與那一行 HTML 註解；產出的 schema YAML 的 proposal 與 design 的 instruction 含那一句指引
+
+#### Scenario: 寫入不檢查標題與段落
+
+- **WHEN** 以 `speclink new artifact design --change demo --stdin` 寫入一份有 `## Context`、沒有 `## Open Questions`、而且把 `## Decisions` 寫成「## 決策」的設計文件，再執行 `speclink validate demo`
+- **THEN** 寫入的 exit code 為 0；`validate` 的輸出沒有任何一條訊息提到 Open Questions 或標題的語言
+
+#### Scenario: 找不到變更時照既有方式失敗
+
+- **WHEN** 沒有名為 missing 的變更，執行 `speclink instructions design --change missing --json`
+- **THEN** exit code 不是 0，錯誤訊息印到 stderr，與這條需求加入之前相同；stdout 沒有範本
+
+<!-- @trace
+source: design-open-questions-count
+updated: 2026-12-01T13:56:51+08:00
+-->
+
+---
+### Requirement: specs 指示說明需求的四條寫法
+
+內建 schema `spec-driven` 的 specs instruction SHALL 含一段寫法指引，列出四條寫法：
+
+| 寫法 | 內容 |
+| ---- | ---- |
+| 一條需求只講一件事 | 一條需求陳述一個行為；需要再講第二個行為時，寫成第二條需求 |
+| 第一句用短句講行為 | 第一句講誰做什麼；只讀第一句的人就知道這條需求承諾什麼 |
+| 條件用清單列，對照用表格 | 三個以上的條件、情況或例外一行一個列成清單；隨情況而不同的值排成表格；不把它們串在同一個句子裡 |
+| 歷史不寫進需求 | 行為以前是怎樣、為什麼改，寫在 design.md；MODIFIED 需求提到舊行為的地方只有一行 `<!-- BEFORE: … -->` 註記 |
+
+指引 SHALL 另外寫明兩件事：
+
+- 適用範圍：新增的每一條需求，以及 MODIFIED 需求裡這次新增或改動的文字。沒有要改的需求不重排；不為了第一條寫法去拆既有的需求。
+- 精確的名稱照樣寫：指令、旗標、欄位名、檔名與數值維持原樣；四條寫法改的是結構，不是精確度。
+
+既有的格式規定（`### Requirement:`、SHALL／MUST、`#### Scenario:` 與 WHEN／THEN、每條需求至少一個情境）SHALL 照舊留在 instruction 裡。
+
+指引的文字 SHALL 是英文，SHALL NOT 隨 `locale` 或 `spec_locale` 是 `tw`、`ja`、`en` 或未設定而改變；引擎依規格語言附加在 instruction 最後的那一段照舊。
+
+`spec-driven` 的 specs 範本裡，需求內文的佔位文字 SHALL 為 `<!-- One short sentence that states the behavior. Then the conditions, one per line. -->`，SHALL NOT 再是 `<!-- requirement text -->`。
+
+這段指引 SHALL NOT 成為格式守門：規格差異不符合四條寫法時，`speclink new artifact spec`、`speclink validate`、`speclink analyze` 與 `speclink archive` 的結果 SHALL 與符合時相同。
+
+`no-spec-change` 沒有 specs 產出，SHALL NOT 受本需求影響。`speclink schema fork spec-driven` 的輸出 SHALL 仍與正典 YAML 逐位元組相同。專案層與使用者層的自訂 schema SHALL NOT 被改寫。remote 模式下 instruction 由 server 計算，內容 SHALL 是 server 所用引擎版本的指示。
+
+#### Scenario: specs 指示列出四條寫法
+
+- **WHEN** 對 schema 為 spec-driven 的變更 `demo` 執行 `speclink instructions specs --change demo --json`
+- **THEN** exit code 為 0；`instruction`（字串）含四條寫法各一行、適用範圍、精確的名稱照樣寫三段文字，並照舊含 `MUST include full updated content` 與 `Scenarios MUST use exactly 4 hashtags`；`template`（字串）含新的佔位文字 `<!-- One short sentence that states the behavior. Then the conditions, one per line. -->`，不含 `<!-- requirement text -->`
+
+#### Scenario: 人眼輸出帶同一段指引
+
+- **WHEN** 執行 `speclink instructions specs --change demo` 與 `speclink instructions specs --change demo --no-color`
+- **THEN** 兩次的 exit code 都是 0；stdout 的指示內容含同樣的四條寫法；`--no-color` 的輸出不含 ANSI 色彩
+
+#### Scenario: 指引不隨語言設定改變
+
+- **WHEN** `locale` 與 `spec_locale` 依下表設定，執行 `speclink instructions specs --change demo --json`
+- **THEN** 四次的 `instruction` 中寫法指引的那一段逐字相同；只有最後一段（規格語言的說明）依下表不同
+
+##### Example: 指引與語言設定
+
+| locale | spec_locale | 寫法指引的那一段 | 最後一段 |
+| ------ | ----------- | ---------------- | -------- |
+| 未設定 | 未設定 | 英文，逐字相同 | 規格以英文撰寫 |
+| tw | auto | 英文，逐字相同 | 規格以繁體中文撰寫 |
+| ja | ja | 英文，逐字相同 | 規格以日文撰寫 |
+| en | tw | 英文，逐字相同 | 規格以繁體中文撰寫 |
+
+#### Scenario: 不照寫法寫的規格照常通過
+
+- **WHEN** 以 `speclink new artifact spec demo-cap --change demo --stdin --new` 寫入一條把五個行為與一段修訂歷史寫成同一個長句的需求（格式合法、有一個情境），接著執行 `speclink validate demo` 與 `speclink analyze demo --json`
+- **THEN** 寫入的 exit code 為 0；`validate` 通過；`validate` 與 `analyze` 的輸出沒有任何一條訊息提到需求的長度、句數、清單、表格或歷史
+
+#### Scenario: 找不到變更時照舊失敗
+
+- **WHEN** 執行 `speclink instructions specs --change no-such-change --json`
+- **THEN** exit code 非 0，stderr 指出找不到這個變更，stdout 不輸出 payload（與本次修訂前相同）
+
+#### Scenario: fork 的輸出帶著寫法指引
+
+- **WHEN** 執行 `speclink schema fork spec-driven my-flow` 並讀取產出的 schema.yaml
+- **THEN** specs 的 instruction 含四條寫法的指引，檔案內容與內建的正典 YAML 逐位元組相同
+
+#### Scenario: 既有的自訂 schema 不被改寫
+
+- **WHEN** 專案在本次修訂前已有 fork 出來的自訂 schema `my-flow`，升級後執行 `speclink update`，再對用 `my-flow` 的變更執行 `speclink instructions specs --change demo --json`
+- **THEN** `my-flow` 的 schema.yaml 逐位元組不變；`instruction` 是該檔原本的內容，不含四條寫法的指引
+
+<!-- @trace
+source: spec-requirement-writing-rules
+updated: 2026-12-03T14:17:53+08:00
 -->

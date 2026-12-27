@@ -123,11 +123,28 @@ The panel knows about work that starts from the panel or the Skills pop-up. For 
 
 Each hook has one job:
 
-- **`UserPromptSubmit`**: when a message starts with `/speclink-…`, it records the skill and the first argument (the slug after `--from-discussion` also counts).
-- **`PostToolUse`**: when the model calls a skill, it records the skill and the arguments. When the agent runs a speclink command that changes a change or discussion, it records the name. So the panel also finds a command with no name, a request in plain words, a change that propose creates, and a slug that discuss creates. It also finds a command with a path (`~/.local/bin/speclink`) or in a variable (`S=…; $S discuss …`). Queries such as `show` and `status` do not count, because they can be only a mention. This hook runs in the background and does not slow the command. When a change comes from a discussion (`new change … --from-discussion`), the discussion label stays.
-- **`SessionStart`**: `/clear` and `/resume` change the conversation, so it removes the old labels.
+- **`UserPromptSubmit`**: when a message starts with `/speclink-…`, it records the skill, and the change or discussion that the first argument names. What counts as a name is described below.
+- **`PostToolUse`**: when the model calls a skill, it records the skill and the arguments. When the model calls discuss or propose and the arguments give no name, it records only the skill, because the agent can have set the name just before. When the agent runs a speclink command that changes a change or discussion, it records the name. So the panel also finds a command with no name, a request in plain words, a change that propose creates, and a slug that discuss creates. It also finds a command with a path (`~/.local/bin/speclink`) or in a variable (`S=…; $S discuss …`). Queries such as `show` and `status` do not count, because they can be only a mention. This hook runs in the background and does not slow the command. When a change comes from a discussion (`new change … --from-discussion`), the discussion label stays, also when the command gives the discussion as a variable or in Chinese.
+- **`SessionStart`**: `/clear` and `/resume` change the conversation, so it removes the old labels. Reopen in Speclink Herd is different: it brings back the same conversation, so the labels stay.
 
-The hooks write no output and do not stop the message. Outside Herdr they do nothing. A conversation that `--resume` brings back shows up only after its next command.
+A name has lowercase letters and digits, with single hyphens between them, for example `export-plan`. This is the form that speclink accepts when it creates a change or a discussion. When the first argument of a skill for changes does not have this form (for example `/speclink-ingest plan.md`), the hook records only the skill, and the change stays as it was.
+
+For the words after `/speclink-discuss` or `/speclink-propose --from-discussion`, the hook uses these rules:
+
+| Words | What the hook records |
+| --- | --- |
+| One word, and it has the form of a name | the skill and the name of the discussion |
+| The first word has the form of a name, more words follow, and the project has a discussion with this name that is not archived | the skill and the name of the discussion |
+| The first word has characters outside ASCII, for example Chinese, and the project has a discussion with this name that is not archived | the skill and the name of the discussion |
+| Anything else, for example a URL, a file path or a question | only the skill |
+
+For the second and third rows, the hook runs `speclink discuss list --json` in the project one time and waits 2 seconds at most. If it does not find the discussion, it records no name.
+
+When you send a `/speclink-…` command, or change the conversation with `/clear` or `/resume`, the hook also removes `speclink-herd.task`. The agent writes one line there about its work, and Speclink Herd shows that line as the name in the left column. The line is out of date when the work changes. Other messages do not remove it.
+
+The hooks use the files that you copied when you installed the panel. When these files change in this repository, install the panel again to get the new ones. See "Update the mod".
+
+The hooks write no output and do not stop the message. Outside Herdr they do nothing. Outside Speclink Herd, a conversation that `--resume` brings back shows up only after its next command.
 
 **Codex:** add this to `~/.codex/hooks.json` and change the path to your absolute path. When Codex starts, it asks if you trust this hook. The hook works only after you trust it. It recognizes `$speclink-…` at the start of a message.
 
@@ -183,7 +200,33 @@ Claude Code does not know `hc`. When you tell it "start the next wave" in Herdr,
 node scripts/herdr/install-skill.mjs
 ```
 
-The script copies `integrations/herdr/skills/herdr-speclink` to `~/.claude/skills/`. New sessions load it. Run the script again to update. Then you can tell the agent "start the next wave" or "run quality on add-auth in a new tab". It opens one tab for each change and does not answer questions for those tabs. When the work belongs to another project, the tab opens in the space of that project. You can also tell it to wait for the results, for example "start them and tell me when they finish". The skill is for Claude Code only, and it only works in a Herdr terminal.
+The script copies the two skills in `integrations/herdr/skills/` to `~/.claude/skills/` (to `skills/` in `CLAUDE_CONFIG_DIR` when that is set). New sessions load them. Run the script again to update:
+
+| Skill | What it does | After the start |
+| --- | --- | --- |
+| `herdr-speclink` | Opens tabs for the work | You follow each tab, answer its questions and decide what comes next |
+| `herdr-speclink-lead` | One agent leads a batch of changes until they are archived and committed | It answers the other agents' questions about the flow, decides the order, and comes to you only in a few cases |
+
+**`herdr-speclink`**: you can tell the agent "start the next wave" or "run quality on add-auth in a new tab". It opens one tab for each change and does not answer questions for those tabs. When the work belongs to another project, the tab opens in the space of that project. You can also tell it to wait for the results, for example "start them and tell me when they finish". The skill is for Claude Code only, and it only works in a Herdr terminal.
+
+**`herdr-speclink-lead`**: open Claude Code in a Herdr or Speclink Herd terminal and enter this line. The range can be the whole project, some discussions or some changes. No range means the whole project:
+
+```
+/goal use the herdr-speclink-lead skill, archive and commit everything
+```
+
+You can also start it from Speclink Herd: on the Changes page of the project, press the "全部做到封存" (archive everything) button. It opens a new Claude Code and puts the line for the whole project into the input box. Read it, change the range if you like, and press Enter. When the skill is not there yet, the app first asks if it can add it. A skill that the app added gets updates by itself when the app has a new version, and the "Herdr 用法" (Herdr guide) page of the settings can compare, restore or remove it. A skill from the install script does not update by itself: run the script again, or press "換成新的" (replace) on the same page.
+
+- **One agent for each change**, started in the order of `speclink plan`. When the project uses the worktree flow, the changes of one wave run at the same time, each in its own worktree. The main folder belongs to one change at a time.
+- **Each change stops at most two times** and waits until the lead has looked: when it is done and committed in the worktree (then come the merge, the test of the manual tasks and the quality stations), and when neither station has a must-fix finding (then come the stamps, the archive and the commit). A change in the main folder has only the second stop.
+- **The start approves that agents test the manual tasks (`[M]`)**. They check off what passes and write down how they tested it. What they cannot test stays unchecked, and the task says so.
+- **It comes to you only for these**: permission prompts, folder trust or requests of the operating system; something that costs money; requirements that contradict each other, or cutting something that was agreed; a cut marked `**Waits for**`; a manual task that the agent cannot test; other uncommitted files in the main folder that block a merge (an edit of an existing file, a file that you added with `git add`, or one in the place of a file of the merge); an agent for the same change that failed twice in a row; whether to take over an agent that an earlier lead left behind. You always answer permission prompts yourself. If the project folder is not trusted yet, the lead says so before the work starts, and opens the other agents only after you answered once.
+- **A proposal starts only when it is committed**: until then the lead takes it that you still write it. It leaves the proposal alone, its files go into no commit of others, and other changes merge as usual. You can add more on the way. To have an uncommitted one done now, name it in the command.
+- **It leaves your own tabs alone**: when a tab only finished writing a proposal and stayed open, the change starts as usual. In every other case the lead takes it that somebody works on the change. It opens no second agent and names the terminal at the end.
+- **It never pushes**, releases or installs. Each change is committed on this computer only.
+- **It uses more tokens**: one agent for each change, and the quality stations start sub-agents too. To use less, name a smaller range, for example one discussion.
+
+You can talk to the lead at any time while it waits, for example "do not start add-chart yet". When everything that is left waits for you or for somebody else, `/goal` asks the lead a few more times and then shows that it paused (Goal paused). That is no error: do your part, send the lead one message, and it goes on.
 
 When you start agents from your own script, set these labels and the panel knows them:
 
@@ -277,7 +320,7 @@ The logo sends a `speclink://project` URL. The desktop app goes to the project o
 
 ## Requirements
 
-- Herdr 0.1.17 or later (tested with 0.1.18). The command palette items and "No updates while the window is out of view" need 0.1.18. On 0.1.17 these two are missing, and all else works. Cmd-click in a terminal needs 0.1.17, and the panel needs 0.1.16 to cancel the folder watches that it does not need. The lines that `dock-panel.mjs` edits also follow the Herdr version, so the script stops on 0.1.12.
+- Herdr 0.1.19 or later (tested with 0.1.20). `dock-panel.mjs` connects to the sidebar of the new look in 0.1.19. On an older version, the script stops before it changes anything. For the pop-up only (`⌘⇧S`, no dock), 0.1.17 or later is enough: the command palette items and "No updates while the window is out of view" need 0.1.18, and Cmd-click in a terminal needs 0.1.17.
 - The `speclink` CLI on PATH, with `unpromotedCuts` in `plan --json`. The panel reads the `--json` output of `speclink list`, `speclink plan`, `speclink discuss list`, `speclink workflow-config show` and `speclink instructions apply`. The CLI does not give the stamps, so the panel also reads `.meta.yaml` in the change folder.
 - A project with `speclink init` done. If it is not done, the panel gives an initialize button.
 - To open pages in Speclink, or to go to a project with the logo, a desktop app that knows `speclink://` URLs (a version after v0.11.0). Releases up to and including v0.11.0 do not have these URLs, so the logo only brings up the app. A version that you built yourself after 2026-11-03 may not know `speclink://project` yet. In that version the logo brings the app to the front, the project does not change, and the app shows "Can't open this speclink link". The message goes away after you update the app.
@@ -319,13 +362,12 @@ Use `⌘⇧L` to switch layouts.
 
 ### Update the mod
 
-The cloned sidebar mods hold copies of the panel files, so copy them too. Herdr reloads at once. The layout and the column widths do not change:
+The cloned sidebar holds copies of the panel files, so copy them too. Herdr reloads at once. The layout and the column widths do not change:
 
 ```bash
 M=integrations/herdr/mods/speclink; H=~/.config/herdr-app/mods
 cp -R $M integrations/herdr/mods/speclink-new $H/
-cp $M/i18n.js $M/model.js $M/shared.js $H/speclink-agents/
-cp $M/i18n.js $H/speclink-spaces/
+cp $M/i18n.js $M/model.js $M/shared.js $H/speclink-side/
 ```
 
 If `integrations/herdr/spaces-badge/`, `integrations/herdr/agents-list/` or `scripts/herdr/dock-panel.mjs` changed, dock again. See the next section.
@@ -334,7 +376,7 @@ Do not install with a symbolic link. Herdr loads the code, but it does not draw 
 
 ### Dock again after a Herdr update
 
-A clone does not follow Herdr updates: new things in Herdr's `main` layout, Spaces list or Agents list do not appear in the `speclink` layout. `cloned_from.version` in `~/.config/herdr-app/layouts/speclink.json` is the Herdr version at the time of the clone. When it differs from `herdr-app --version`, dock again. Run the same line:
+A clone does not follow Herdr updates: new things in Herdr's `main` layout or sidebar do not appear in the `speclink` layout. `cloned_from.version` in `~/.config/herdr-app/layouts/speclink.json` is the Herdr version at the time of the clone. When it differs from `herdr-app --version`, dock again. Run the same line:
 
 ```bash
 node scripts/herdr/dock-panel.mjs
@@ -343,31 +385,31 @@ node scripts/herdr/dock-panel.mjs
 The script does these steps:
 
 1. It switches to `main`.
-2. It renames the old clone to `layouts/speclink.json.old-<time>` and deletes the old `mods/speclink-spaces`, `mods/speclink-agents`, `mods/speclink-files`, `mods/speclink-changes`, and the `mods/speclink-tabs` that earlier versions made.
-3. It clones the new `spaces`, `agents`, `files` and `changes` and connects them. If Herdr changed the lines that the script edits in `spaces` or `agents`, the script stops before it changes anything. If it cannot edit `files` or `changes`, it warns, uses the built-in mod, and continues.
+2. It renames the old clone to `layouts/speclink.json.old-<time>` and deletes the old `mods/speclink-side`, `mods/speclink-files`, `mods/speclink-changes`, and the `mods/speclink-tabs`, `mods/speclink-spaces` and `mods/speclink-agents` that earlier versions made.
+3. It clones the new sidebar `sheet-side`, `files` and `changes` and connects them. If Herdr changed the lines that the script edits in the sidebar, or the `main` layout does not fit, the script stops before it changes anything. If it cannot edit `files` or `changes`, it warns, uses the built-in mod, and continues.
 4. It clones the new `main`, adds the panel and Cmd-click, and switches to the new `speclink` layout.
 
 If you edited `keys.json`, a Herdr update does not add new shortcuts, so add them yourself. For example, for terminal search in 0.1.13, add `"cmd-f": "terminal.search"` to the `terminal` section.
 
-After this, the panel column has its default width, and the other column widths and open or closed states are the same as in `main`. The state that each space remembers does not change. If you edited the old clone by hand, your edits are in the `.old` file, and you must move them yourself. You can delete the `.old` file when all is well.
+After this, the Speclink column has its default width. Herdr restores the widths of the sidebar and the Files column that it saved for the `speclink` layout. The state that each space remembers does not change. If you edited the old clone by hand, your edits are in the `.old` file, and you must move them yourself. You can delete the `.old` file when all is well.
 
 ### Remove
 
 1. Press `⌘⇧L` to switch to `main`.
-2. Delete `~/.config/herdr-app/layouts/speclink.json`, and `speclink`, `speclink-new`, `speclink-spaces`, `speclink-agents`, `speclink-files`, `speclink-changes` and `speclink-tabs` in `~/.config/herdr-app/mods/`.
+2. Delete `~/.config/herdr-app/layouts/speclink.json`, and `speclink`, `speclink-new`, `speclink-side`, `speclink-files` and `speclink-changes` in `~/.config/herdr-app/mods/`. Also delete `speclink-spaces`, `speclink-agents` and `speclink-tabs` if earlier versions left them.
 3. Remove the additions from `keys.json`.
 4. If Herdr added Cmd-click to other personal layouts, remove `speclink` from `link_handlers` in those layouts.
-5. If you installed the skill, delete `~/.claude/skills/herdr-speclink`.
+5. If you installed the skills, delete `herdr-speclink` and `herdr-speclink-lead` in `~/.claude/skills/`.
 
 ### Why a cloned layout
 
 The conclusion of the `herdr-speclink-panel` discussion rejected a dedicated cloned `speclink` layout, because a clone does not follow Herdr updates. On 2026-11-04, after a look at the real screen, this decision was reversed and the cost of a clone was accepted: the floating window covers the terminal, and that is too far from the agreed right column.
 
-The same conclusion rejected the Spaces sidebar badge, because it needs a clone of the spaces mod. The layout is a clone now and several projects run at once, so this was reversed on the same day. The built-in spaces mod has no extension point, so the script clones it, adds `integrations/herdr/spaces-badge/stage-badge.js`, and changes a few lines to connect it. One change moves the git arrows next to the badge, so they do not cover the name when the row is full.
+The same conclusion rejected the Spaces sidebar badge, because it needs a clone of the spaces mod. The layout is a clone now and several projects run at once, so this was reversed on the same day. From Herdr 0.1.19, the built-in `sheet-side` mod draws the whole left sidebar. It has no extension point, so the script clones it, adds `integrations/herdr/spaces-badge/stage-badge.js`, and changes a few lines to connect it. The badge comes after the git information and does not shrink.
 
 The conclusion first said that Start opens a new space, on the assumption that it would indent under the project. A real test showed that it does not: the skill must check and commit documents in the main folder before it makes the worktree, and the terminal stays in the main folder. The result was only a second space with the same name. So on the same day Start changed to open in the current space, and to ask first about a worktree or a direct apply.
 
-The Agents list works the same way. The built-in agents mod has no extension point, so the script clones it, adds `integrations/herdr/agents-list/speclink-rows.js` and the panel's `model.js` and `shared.js`, and changes about fifteen lines. The list and the panel then use the same rules to find the change that an agent works on.
+The Agents list is in the same clone. The script adds `integrations/herdr/agents-list/speclink-rows.js` and the panel's `model.js` and `shared.js`, and changes about fifteen lines. The list and the panel then use the same rules to find the change that an agent works on.
 
 The script also clones the Files and Changes panels and edits two or three lines, so file names and diff lines do not get translated. Herdr's other screens do not need clones. See "Language". The translations for all the clones are in the panel's `i18n.js`.
 
@@ -375,7 +417,7 @@ Herdr's own `main` layout cannot dock a mod: `"place": "right"` in `mod.json` ha
 
 ## Known limits
 
-- **A clone does not follow Herdr updates**: the `speclink` layout stays as `main` was at the time of the clone, and the Spaces and Agents lists stay as `spaces` and `agents` were. Dock again after a Herdr update. See "Dock again after a Herdr update".
+- **A clone does not follow Herdr updates**: the `speclink` layout stays as `main` was at the time of the clone, and the sidebar stays as `sheet-side` was. Dock again after a Herdr update. See "Dock again after a Herdr update".
 - **The panel reads the stamps itself**: `list --json` leaves the stamps out on purpose, so the panel reads `.meta.yaml` in the change folder and uses `perl` to get the file fingerprints. A change with a worktree uses the copy in the worktree. On a machine with no `perl` or no `Digest::SHA`, the panel checks only the task count. `speclink archive` still decides, and it refuses a stale stamp.
 - **A changed file in the scope takes up to 10 seconds to change the color**: the panel does not watch those files, so it waits for the timer.
 - **No updates while the window is out of view**: when the Herdr window is minimized, fully covered or on another desktop, the panel does not ask the CLI. It catches up when the window shows again. The agent status is not affected, because Herdr gives it live.
@@ -390,6 +432,7 @@ Herdr's own `main` layout cannot dock a mod: `"place": "right"` in `mod.json` ha
 - **What the panel was tested with in Codex and Pi**: status reports, paste into the input box, start and labels, with the real programs in an isolated Herdr window. Codex ran one turn and was stopped. Pi had no model login, so the test only shows that the command was sent. Neither finished a whole change. For Codex, only the `UserPromptSubmit` hook was tested. Cursor was not tested with the real program, only with the `model.js` tests.
 - **What the CLI report was tested with**: a scratch project in the real Herdr. Codex finished one change with speclink-apply and ran one discussion command (all labels were correct after the sandbox network was turned on). Pi has no model login, so only commands typed with `!` in its input box were tested. Cursor was not tested.
 - **Opening many tabs can hit a git lock**: the same as starting a whole wave. An agent that hits a lock stops and reports it.
+- **What the lead skill was tested with**: `herdr-speclink-lead` is for Claude Code only, because it needs `/goal` to work until everything is done. It was tested only on macOS. Windows and remote projects were not tested.
 - **The button and the folder have different names**: the button is "Skills" and the folder is still `speclink-new`, so `keys.json` does not change.
 - **Pasting into the input box works only on macOS and takes about 0.7 seconds**: Herdr has no command that pastes without Enter, so the panel uses `script` to run a hidden `hc attach`, sends the paste, and leaves. It is one paste, not typing. It does not touch the clipboard or change the terminal size. The attach button shows a turning arc while it pastes and a check mark when it finishes. `script` works differently on other systems, so the paste fails with a notice. In this case, use the button that opens a new tab.
 - **Row buttons do not check installed skills**: for example, in a project without Codex skill files, the button still sends `$speclink-…`. The Skills pop-up checks, and it shows how to install them.
@@ -410,9 +453,11 @@ Herdr's own `main` layout cannot dock a mod: `"place": "right"` in `mod.json` ha
 ## Development
 
 ```bash
-node --test scripts/herdr/panel-model.test.mjs
+node --test scripts/herdr/*.test.mjs
 herdr-app check ~/.config/herdr-app/mods/speclink
 herdr-app check ~/.config/herdr-app/mods/speclink-new
 ```
 
-`model.js` holds the pure logic: data merge, skill table, stamp states and delivery decisions. The tests run it directly. `i18n.js` holds the interface text. `shared.js` holds small helpers that the panel and the pop-up share and that use the Herdr API, including the code that reads the stamps. `label-skill.mjs` is the hook that tracks commands. `main.js` holds the panel view and the Herdr API calls. `my-skills.js` is the My skills page of the pop-up. `pi-labels.ts` is the Pi extension that tracks labels. `omp-labels.ts` is the oh-my-pi (`omp`) extension that tracks labels. `skill-picker.js` holds the Skills pop-up view. The rules for the input box and the new tab are in `model.js`. `column-sync.js` makes each space remember the state of the right column. It runs in the invisible floating block that `dock-panel.mjs` adds, because the panel does not redraw while its column is closed. `speclink-new` holds only settings: a mod can set only one overlay, and Herdr does not let a mod import code from another folder, so this folder opens the pop-up view of the `speclink` mod. `scripts/herdr/panel-model.test.mjs` also compares the skill table with `.claude/skills/speclink-*`, so it fails when speclink adds or removes a skill.
+`model.js` holds the pure logic: data merge, skill table, stamp states and delivery decisions. The tests run it directly. `i18n.js` holds the interface text. `shared.js` holds small helpers that the panel and the pop-up share and that use the Herdr API, including the code that reads the stamps. `label-skill.mjs` is the hook that tracks commands, and `live-discussion.mjs` checks for it and for `pi-labels.ts` if the project has a discussion. `main.js` holds the panel view and the Herdr API calls. `my-skills.js` is the My skills page of the pop-up. `pi-labels.ts` is the Pi extension that tracks labels. `omp-labels.ts` is the oh-my-pi (`omp`) extension that tracks labels. `skill-picker.js` holds the Skills pop-up view. The rules for the input box and the new tab are in `model.js`. `column-sync.js` makes each space remember the state of the right column. It runs in the invisible floating block that `dock-panel.mjs` adds, because the panel does not redraw while its column is closed. `speclink-new` holds only settings: a mod can set only one overlay, and Herdr does not let a mod import code from another folder, so this folder opens the pop-up view of the `speclink` mod. `scripts/herdr/panel-model.test.mjs` also compares the skill table with `.claude/skills/speclink-*`, so it fails when speclink adds or removes a skill.
+
+Speclink Herd carries the files of `herdr-speclink-lead` inside the app. When you change this skill, add one to `VERSION` in `apps/herd/core/src/lead_skill.rs`, or people who already have the skill do not get the new text. When you add or remove a file, change the list there too. `cargo test -p speclink-herd-core lead_skill::` reminds you.

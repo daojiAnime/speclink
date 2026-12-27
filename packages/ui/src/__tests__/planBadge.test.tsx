@@ -100,7 +100,7 @@ describe("ChangeCard 波次章與被擋變淡", () => {
             {
               change: "add-b",
               capability: "desktop-app",
-              requirement: "看板與任務",
+              requirement: "看板與任务",
               ownOperation: "MODIFIED",
               otherOperation: "MODIFIED",
               conflict: false,

@@ -38,7 +38,7 @@ function LocaleRow({
           value={localePref ?? FOLLOW_SYSTEM}
           options={[
             { value: FOLLOW_SYSTEM, label: t("settings.followSystem") },
-            { value: "zh-TW", label: "繁體中文" },
+            { value: "zh-TW", label: "简体中文" },
             { value: "en", label: "English" },
           ]}
           onChange={(v) => onLocalePrefChange(v === "zh-TW" || v === "en" ? v : null)}

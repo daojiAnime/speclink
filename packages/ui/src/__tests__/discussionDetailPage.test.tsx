@@ -52,11 +52,11 @@ created: 2026-07-01
 
 ### Round 1 — assumptions (2026-07-01)
 
-**Focus**: 範圍界定
+**Focus**: 范围界定
 
 ## Conclusion
 
-**Decision**: 建置 alpha 搜尋
+**Decision**: 建置 alpha 搜索
 `;
 
 const concludedD: DiscussionItem = {
@@ -136,8 +136,8 @@ describe("輪卡片渲染（討論輪以卡片呈現）", () => {
   async function openRoundsTab(doc: string) {
     const props = makeProps({ loadDocument: vi.fn(async () => discussionDoc(doc)) });
     const result = render(<DiscussionDetailPage {...(props as never)} />);
-    await waitFor(() => screen.getByRole("tab", { name: /討論過程/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /討論過程/ }));
+    await waitFor(() => screen.getByRole("tab", { name: /讨论过程/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /讨论过程/ }));
     return result;
   }
 
@@ -161,8 +161,8 @@ describe("輪卡片渲染（討論輪以卡片呈現）", () => {
     await waitFor(() => screen.getByText("第一輪焦點"));
     const card1 = baseElement.querySelector('[data-round="1"]') as HTMLElement;
     expect(card1.querySelector("button[aria-expanded]")!.textContent).toContain("第一輪焦點");
-    expect(within(card1).getByText("立場")).toBeTruthy();
-    expect(within(card1).getByText("未解")).toBeTruthy();
+    expect(within(card1).getByText("立场")).toBeTruthy();
+    expect(within(card1).getByText("待决")).toBeTruthy();
     // 舊行為把 **Focus**: 渲染成粗體 Focus 文字；卡片模式下英文前綴不再出現。
     expect(screen.queryByText("Focus")).toBeNull();
     expect(screen.queryByText("Position")).toBeNull();
@@ -200,21 +200,21 @@ describe("輪卡片渲染（討論輪以卡片呈現）", () => {
 
 // spec 需求「討論結論以欄位標籤呈現」（design D7 六詞白名單共用欄位解析）。
 function docWithConclusion(conclusion: string): string {
-  return DOC.replace("**Decision**: 建置 alpha 搜尋", conclusion);
+  return DOC.replace("**Decision**: 建置 alpha 搜索", conclusion);
 }
 
 // spec Scenario「未轉出刀的提示框與前往」：cut 1 已轉出、cut 2 尚未轉出。
 const CUTS_DECISION = [
   "**Decision**: 分兩刀。",
   "- **cut 1 `add-plugin-library`**: 團隊外掛庫",
-  "- **cut 2 `remove-builtin-work`**: 移除內建 legacy-work",
+  "- **cut 2 `remove-builtin-work`**: 移除内置 legacy-work",
 ].join("\n");
 
-/** 引擎對 CUTS_DECISION 回的兩把刀：`promoted` 之外的變更名尚未轉出。 */
+/** 引擎對 CUTS_DECISION 回的兩把刀：`promoted` 之外的變更名尚未转出。 */
 const sampleCuts = (promoted: string[]) =>
   [
     ["**cut 1 `add-plugin-library`**: 團隊外掛庫", "cut 1", "團隊外掛庫", "add-plugin-library"],
-    ["**cut 2 `remove-builtin-work`**: 移除內建 legacy-work", "cut 2", "移除內建 legacy-work", "remove-builtin-work"],
+    ["**cut 2 `remove-builtin-work`**: 移除内置 legacy-work", "cut 2", "移除内置 legacy-work", "remove-builtin-work"],
   ].map(([line, cut, title, name]) =>
     engineCut(line, { cut, title, changes: [name], changesInBold: true, unpromoted: promoted.includes(name) ? [] : [name] }),
   );
@@ -236,7 +236,7 @@ describe("結論欄位標籤化（討論結論以欄位標籤呈現）", () => {
     render(<DiscussionDetailPage {...(props as never)} />);
     // 結論非空 → 預設分頁即結論。
     await waitFor(() => expect(screen.getByText("拍板做 A")).toBeTruthy());
-    for (const label of ["決定", "理由", "否決替代案", "擱置", "記錄去向", "下一步"]) {
+    for (const label of ["决定", "理由", "否决替代方案", "搁置", "记录去向", "下一步"]) {
       expect(body().getByText(label)).toBeTruthy();
     }
     expect(screen.queryByText("Decision")).toBeNull();
@@ -248,9 +248,9 @@ describe("結論欄位標籤化（討論結論以欄位標籤呈現）", () => {
     const props = makeProps({ loadDocument: vi.fn(async () => discussionDoc(doc)) });
     render(<DiscussionDetailPage {...(props as never)} />);
     await waitFor(() => expect(screen.getByText("只有決定")).toBeTruthy());
-    expect(body().getByText("決定")).toBeTruthy();
+    expect(body().getByText("决定")).toBeTruthy();
     expect(body().getByText("理由")).toBeTruthy();
-    expect(screen.queryByText("擱置")).toBeNull();
+    expect(screen.queryByText("搁置")).toBeNull();
     expect(screen.queryByText("下一步")).toBeNull();
   });
 
@@ -258,8 +258,8 @@ describe("結論欄位標籤化（討論結論以欄位標籤呈現）", () => {
   it("結論欄位的區段標題為 16px 粗體章節標題", async () => {
     const props = makeProps({ loadDocument: vi.fn(async () => discussionDoc(docWithConclusion(FULL_CONCLUSION))) });
     render(<DiscussionDetailPage {...(props as never)} />);
-    await waitFor(() => expect(body().getByText("決定")).toBeTruthy());
-    const conclusionLabel = body().getByText("決定");
+    await waitFor(() => expect(body().getByText("决定")).toBeTruthy());
+    const conclusionLabel = body().getByText("决定");
     for (const cls of SECTION_HEADING_CLS.split(" ")) expect(conclusionLabel.className).toContain(cls);
     expect(conclusionLabel.className).not.toContain("text-xl");
   });
@@ -282,7 +282,7 @@ describe("結論欄位標籤化（討論結論以欄位標籤呈現）", () => {
       expect(el).toBeTruthy();
       return el!;
     });
-    expect(within(card).getByText("已封存")).toBeTruthy();
+    expect(within(card).getByText("已归档")).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "cut-old" }));
     expect(onOpenArchivedChange).toHaveBeenCalledWith("2026-07-20-cut-old");
   });
@@ -313,7 +313,7 @@ describe("結論欄位標籤化（討論結論以欄位標籤呈現）", () => {
     // cut 1 已轉出：一般外框、變更名籤附「進行中」階段籤。
     const cut1 = document.querySelector('[data-cut="cut 1"]') as HTMLElement;
     expect(cut1.hasAttribute("data-cut-todo")).toBe(false);
-    expect(within(cut1).getByText("進行中")).toBeTruthy();
+    expect(within(cut1).getByText("进行中")).toBeTruthy();
     targets.length = 0;
     scrollSpy.mockClear();
     fireEvent.click(within(row).getByRole("button", { name: /前往/ }));
@@ -327,7 +327,7 @@ describe("結論欄位標籤化（討論結論以欄位標籤呈現）", () => {
     });
     render(<DiscussionDetailPage {...(props as never)} />);
     await waitFor(() => expect(screen.getByText(/就這樣定了/)).toBeTruthy());
-    expect(screen.queryByText("決定")).toBeNull();
+    expect(screen.queryByText("决定")).toBeNull();
   });
 });
 
@@ -359,15 +359,15 @@ describe("DiscussionDetailPage", () => {
   it("分頁依序為 結論/討論過程 N/背景/衍生變更，結論非空時預設呈現結論", async () => {
     render(<DiscussionDetailPage {...(makeProps() as never)} />);
     // 預設分頁＝結論（讀者第一想看的），無需切換即可見。
-    await waitFor(() => expect(screen.getByText(/建置 alpha 搜尋/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/建置 alpha 搜索/)).toBeTruthy());
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent ?? "");
-    expect(tabs[0]).toContain("結論");
-    expect(tabs[1]).toContain("討論過程");
+    expect(tabs[0]).toContain("结论");
+    expect(tabs[1]).toContain("讨论过程");
     expect(tabs[1]).toContain("1");
     expect(tabs[2]).toContain("背景");
-    expect(tabs[3]).toContain("衍生變更");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /討論過程/ }));
-    expect(screen.getByText(/範圍界定/)).toBeTruthy();
+    expect(tabs[3]).toContain("衍生变更");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /讨论过程/ }));
+    expect(screen.getByText(/范围界定/)).toBeTruthy();
     fireEvent.mouseDown(screen.getByRole("tab", { name: /背景/ }));
     expect(screen.getByText(/框架脈絡內容/)).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /脈絡/ })).toBeNull();
@@ -400,15 +400,15 @@ describe("DiscussionDetailPage", () => {
     const { unmount } = render(<DiscussionDetailPage {...(makeProps() as never)} />);
     await waitFor(() => expect(stageRow()).toBeTruthy());
     const row = stageRow();
-    for (const label of ["討論中", "已結論", "已轉出", "已封存"]) expect(within(row).getByText(label)).toBeTruthy();
-    expect(within(row).getByText("已結論").closest("[aria-current]")).toBeTruthy();
-    expect(within(row).getByText("討論中").closest("[aria-current]")).toBeNull();
+    for (const label of ["讨论中", "已定案", "已转出", "已归档"]) expect(within(row).getByText(label)).toBeTruthy();
+    expect(within(row).getByText("已定案").closest("[aria-current]")).toBeTruthy();
+    expect(within(row).getByText("讨论中").closest("[aria-current]")).toBeNull();
     unmount();
     // promoted → 現站「已轉出」。
     render(<DiscussionDetailPage {...(makeProps({ discussion: promotedD }) as never)} />);
     await waitFor(() => expect(stageRow()).toBeTruthy());
-    expect(within(stageRow()).getByText("已轉出").closest("[aria-current]")).toBeTruthy();
-    expect(within(stageRow()).getByText("已封存").closest("[aria-current]")).toBeNull();
+    expect(within(stageRow()).getByText("已转出").closest("[aria-current]")).toBeTruthy();
+    expect(within(stageRow()).getByText("已归档").closest("[aria-current]")).toBeNull();
   });
 
   it("非預期格式整篇以單一檢視退回（無背景分頁、全文可見）", async () => {
@@ -428,16 +428,16 @@ describe("DiscussionDetailPage", () => {
     // mount），選中分頁重置回預設，衍生變更面板被隱藏、cut-a 從 DOM 消失。與本檔
     // 其他分頁測試一致的等待。
     await screen.findByRole("tab", { name: /背景/ });
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生變更/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生变更/ }));
     // 狀態卡的衍生變更籤也列同名——分頁內的列以分頁面板為範圍。
     const panel = screen.getByRole("tabpanel");
     const rowA = within(panel).getByText("cut-a").closest("[data-promoted-row]") as HTMLElement;
     expect(within(rowA).getByText("提案中")).toBeTruthy();
-    fireEvent.click(within(rowA).getByRole("button", { name: /開啟卡片/ }));
+    fireEvent.click(within(rowA).getByRole("button", { name: /打开卡片/ }));
     expect(props.onOpenChangeCard).toHaveBeenCalledWith("cut-a");
     const rowGone = within(panel).getByText("cut-gone").closest("[data-promoted-row]") as HTMLElement;
-    expect(within(rowGone).getByText("已刪除")).toBeTruthy();
-    expect(within(rowGone).queryByRole("button", { name: /開啟卡片/ })).toBeNull();
+    expect(within(rowGone).getByText("已删除")).toBeTruthy();
+    expect(within(rowGone).queryByRole("button", { name: /打开卡片/ })).toBeNull();
   });
 
   it("衍生變更分頁唯讀：concluded／promoted 皆無「轉為變更／再轉出一個變更」動作（D3）", async () => {
@@ -445,7 +445,7 @@ describe("DiscussionDetailPage", () => {
     // 各實例先等初始載入落地（標準格式解析出「背景」分頁），避免 act 警告。
     const { unmount } = render(<DiscussionDetailPage {...(makeProps() as never)} />);
     await screen.findByRole("tab", { name: /背景/ });
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生變更/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生变更/ }));
     expect(screen.queryByRole("button", { name: /轉為變更/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /促轉/ })).toBeNull();
     unmount();
@@ -454,15 +454,15 @@ describe("DiscussionDetailPage", () => {
       <DiscussionDetailPage {...(makeProps({ discussion: promotedD }) as never)} />,
     );
     await screen.findByRole("tab", { name: /背景/ });
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生變更/ }));
-    expect(screen.queryByRole("button", { name: /再轉出一個變更/ })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生变更/ }));
+    expect(screen.queryByRole("button", { name: /再轉出一个变更/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /轉為變更/ })).toBeNull();
     unmount2();
 
     const props3 = makeProps({ discussion: openD, loadDocument: vi.fn(async () => discussionDoc(OPEN_DOC)) });
     render(<DiscussionDetailPage {...(props3 as never)} />);
     await screen.findByRole("tab", { name: /背景/ });
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生變更/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生变更/ }));
     expect(screen.queryByRole("button", { name: /轉為變更/ })).toBeNull();
   });
 });
@@ -477,10 +477,10 @@ describe("change 側同源連結", () => {
       fromDiscussions: ["alpha-search"],
     };
     const { unmount } = render(<ChangeCard change={withSource} />);
-    expect(screen.getByLabelText("來自討論")).toBeTruthy();
+    expect(screen.getByLabelText("来自讨论")).toBeTruthy();
     unmount();
     render(<ChangeCard change={{ ...withSource, fromDiscussions: [] }} />);
-    expect(screen.queryByLabelText("來自討論")).toBeNull();
+    expect(screen.queryByLabelText("来自讨论")).toBeNull();
   });
 
   it("多來源的 change 卡仍是單一徽章、以主題化提示取代原生 title（D3）", () => {
@@ -493,9 +493,9 @@ describe("change 側同源連結", () => {
     };
     render(<ChangeCard change={multi} />);
     // 單一徽章（不因多來源而增生）。
-    expect(screen.getAllByLabelText("來自討論")).toHaveLength(1);
+    expect(screen.getAllByLabelText("来自讨论")).toHaveLength(1);
     // D3：改用 shadcn Tooltip——徽章不再帶原生 title（提示列出全部來源於 hover 呈現，實窗驗證）。
-    expect(screen.getByLabelText("來自討論").getAttribute("title")).toBeNull();
+    expect(screen.getByLabelText("来自讨论").getAttribute("title")).toBeNull();
   });
 
   it("change 詳情頁列出全部來源討論與同源清單並可互跳", async () => {
@@ -523,11 +523,11 @@ describe("change 側同源連結", () => {
         onOpenSibling={onOpenSibling}
       />,
     );
-    await waitFor(() => expect(screen.getByText("來自")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("来自")).toBeTruthy());
     // 全部來源討論可及並互跳（change-drawer-header-redesign：首籤 slug 直出、其餘經 +N 浮層）。
     fireEvent.click(screen.getByRole("button", { name: /alpha-search/ }));
     expect(onOpenDiscussion).toHaveBeenCalledWith("alpha-search");
-    fireEvent.click(screen.getByRole("button", { name: /其餘 1 份/ }));
+    fireEvent.click(screen.getByRole("button", { name: /其余 1 份/ }));
     const popover = await waitFor(() => {
       const el = document.querySelector("[data-source-overflow-list]") as HTMLElement | null;
       expect(el).toBeTruthy();
@@ -544,9 +544,9 @@ describe("DiscussionDetailPage 世代重載（spec：外部推進討論後頁內
   it("refreshGen 遞增時重載記錄，回合分頁呈現新回合且分頁選擇不重置", async () => {
     const props = makeProps();
     const { rerender } = render(<DiscussionDetailPage {...(props as never)} refreshGen={0} />);
-    await waitFor(() => screen.getByRole("tab", { name: /討論過程/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /討論過程/ }));
-    await waitFor(() => expect(screen.getByText(/範圍界定/)).toBeTruthy());
+    await waitFor(() => screen.getByRole("tab", { name: /讨论过程/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /讨论过程/ }));
+    await waitFor(() => expect(screen.getByText(/范围界定/)).toBeTruthy());
     const calls = () => (props.loadDocument as ReturnType<typeof vi.fn>).mock.calls.length;
     const c0 = calls();
     // 外部 speclink discuss add-round 後 watcher 觸發 refresh → 世代遞增。
@@ -559,7 +559,7 @@ describe("DiscussionDetailPage 世代重載（spec：外部推進討論後頁內
     await waitFor(() => expect(calls()).toBeGreaterThan(c0));
     await waitFor(() => expect(screen.getByText(/第二輪新內容/)).toBeTruthy());
     // 舊回合仍在、分頁停留在討論過程——重載為就地替換，非重開頁。
-    expect(screen.getByText(/範圍界定/)).toBeTruthy();
+    expect(screen.getByText(/范围界定/)).toBeTruthy();
   });
 });
 
@@ -574,10 +574,10 @@ describe("DiscussionDetailPage 標題 slug 化（design D4）", () => {
     const title = screen.getByText("alpha-search");
     expect(title.className).toContain("font-mono");
     expect(screen.getByText("Alpha search")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "複製 slug" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制 slug" }));
     expect(writeText).toHaveBeenCalledWith("alpha-search");
     // 共用 CopyButton：成功以 status 宣告「已複製」。
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("已複製"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("已复制"));
   });
 });
 
@@ -587,7 +587,7 @@ describe("討論詳情頁閱讀欄置中", () => {
   // spec「markdown 文件內容行寬有上限」（desktop-change-doc-views design D10）：閱讀卡內以 768px 卡欄為上限，不再另套 96ch。
   it("閱讀卡內文撐滿卡欄（w-full、無 96ch）且輪卡片在欄內", async () => {
     const { baseElement } = render(<DiscussionDetailPage {...(makeProps() as never)} />);
-    await screen.findByRole("tab", { name: /討論過程/ });
+    await screen.findByRole("tab", { name: /讨论过程/ });
     const col = baseElement.querySelector("[data-doc-body]") as HTMLElement;
     expect(col).toBeTruthy();
     expect(col.className).toContain("w-full");
@@ -597,9 +597,9 @@ describe("討論詳情頁閱讀欄置中", () => {
     expect(frame.className).toContain("max-w-[768px]");
     expect(frame.contains(col)).toBe(true);
     // 結論分頁（預設）內文在欄內。
-    expect(within(col).getByText("建置 alpha 搜尋")).toBeTruthy();
+    expect(within(col).getByText("建置 alpha 搜索")).toBeTruthy();
     // 討論過程分頁：輪卡片同欄。
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /討論過程/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /讨论过程/ }));
     expect(col.querySelector("[data-round]")).toBeTruthy();
   });
 });
@@ -610,7 +610,7 @@ describe("頁內封存動詞", () => {
   it("concluded 討論顯示封存動作,點擊觸發 onArchiveDiscussion", async () => {
     const onArchiveDiscussion = vi.fn();
     render(<DiscussionDetailPage {...(makeProps({ onArchiveDiscussion }) as never)} />);
-    const btn = await screen.findByRole("button", { name: /封存/ });
+    const btn = await screen.findByRole("button", { name: /归档/ });
     fireEvent.click(btn);
     expect(onArchiveDiscussion).toHaveBeenCalledWith("alpha-search");
   });
@@ -622,20 +622,45 @@ describe("頁內封存動詞", () => {
       />,
     );
     await screen.findByText("Alpha search");
-    expect(screen.queryByRole("button", { name: /封存/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /归档/ })).toBeNull();
 
     render(
       <DiscussionDetailPage
         {...(makeProps({ discussion: promotedD, onArchiveDiscussion: vi.fn() }) as never)}
       />,
     );
-    expect(screen.queryByRole("button", { name: /封存/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /归档/ })).toBeNull();
   });
 
   it("已封存(宿主不提供 handler)不顯示封存動作", async () => {
     render(<DiscussionDetailPage {...(makeProps() as never)} />);
     await screen.findByText("Alpha search");
-    expect(screen.queryByRole("button", { name: /封存/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /归档/ })).toBeNull();
+  });
+});
+
+// add-herd-detail-pages design D1：宿主自己的主要動作。
+describe("primaryAction", () => {
+  const primaryAction = <button type="button">寫提案</button>;
+  const names = () =>
+    [...document.querySelectorAll<HTMLElement>("[data-detail-actions] button")].map((b) => b.textContent?.trim());
+
+  it("排在封存的右邊；沒有封存時單獨出現", async () => {
+    const both = render(
+      <DiscussionDetailPage {...(makeProps({ onArchiveDiscussion: vi.fn(), primaryAction }) as never)} />,
+    );
+    await screen.findByRole("tab", { name: /背景/ });
+    expect(names()).toEqual(["归档", "寫提案"]);
+    both.unmount();
+    render(<DiscussionDetailPage {...(makeProps({ discussion: openD, primaryAction }) as never)} />);
+    await screen.findByRole("tab", { name: /背景/ });
+    expect(names()).toEqual(["寫提案"]);
+  });
+
+  it("兩者都沒有：不畫動作區", async () => {
+    render(<DiscussionDetailPage {...(makeProps() as never)} />);
+    await screen.findByRole("tab", { name: /背景/ });
+    expect(document.querySelector("[data-detail-actions]")).toBeNull();
   });
 });
 
@@ -648,13 +673,20 @@ describe("討論詳情頁文件三態", () => {
       />,
     );
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeTruthy());
-    expect(screen.queryByText("（無內容）")).toBeNull();
+    expect(screen.queryByText("（无内容）")).toBeNull();
   });
 
   it("載入完成且記錄不存在 → 空態文案，無骨架", async () => {
     render(<DiscussionDetailPage {...(makeProps({ loadDocument: vi.fn(async () => null) }) as never)} />);
-    await waitFor(() => expect(screen.getByText("（無內容）")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("（无内容）")).toBeTruthy());
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it("首載失敗而宿主給了 failureText → 寫出原因", async () => {
+    const loadDocument = vi.fn(() => Promise.reject("權限不足"));
+    const failureText = (reason: unknown) => `讀不到：${String(reason)}`;
+    render(<DiscussionDetailPage {...(makeProps({ loadDocument, failureText }) as never)} />);
+    expect(await screen.findByText("讀不到：權限不足")).toBeTruthy();
   });
 
   it("首載失敗 → 落到空態文案，不停在骨架", async () => {
@@ -663,7 +695,7 @@ describe("討論詳情頁文件三態", () => {
         {...(makeProps({ loadDocument: vi.fn().mockRejectedValue(new Error("offline")) }) as never)}
       />,
     );
-    await waitFor(() => expect(screen.getByText("（無內容）")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("（无内容）")).toBeTruthy());
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 });
@@ -700,19 +732,19 @@ describe("討論詳情頁狀態卡的保留與衍生列", () => {
     );
     await screen.findByRole("tab", { name: /背景/ });
     const status = document.querySelector("[data-discussion-status]") as HTMLElement;
-    expect(status.textContent).toBe("已轉出・保留中");
+    expect(status.textContent).toBe("已转出·保留中");
     expect(status.className).toContain("text-status-warning");
-    expect(within(row("stage")!).getByText("已轉出").closest("[aria-current]")).toBeTruthy();
-    expect(row("hold")!.textContent).toContain("結論保留在途；最後一刀轉出後自動封存");
+    expect(within(row("stage")!).getByText("已转出").closest("[aria-current]")).toBeTruthy();
+    expect(row("hold")!.textContent).toContain("结论保留在途；最后一刀转出后自动归档");
     const old = document.querySelector('[data-promoted-chip="cut-old"]') as HTMLElement;
     const live = document.querySelector('[data-promoted-chip="cut-b"]') as HTMLElement;
     expect(row("promoted")!.contains(old) && row("promoted")!.contains(live)).toBe(true);
-    expect(within(old).getByText("已封存")).toBeTruthy();
-    expect(within(live).getByText("進行中")).toBeTruthy();
+    expect(within(old).getByText("已归档")).toBeTruthy();
+    expect(within(live).getByText("进行中")).toBeTruthy();
     fireEvent.click(within(live).getByRole("button", { name: "cut-b" }));
     expect(onOpenChangeCard).toHaveBeenCalledWith("cut-b");
     expect((within(old).getByRole("button", { name: "cut-old" }) as HTMLButtonElement).disabled).toBe(true);
-    const archive = screen.getByRole("button", { name: /封存/ }) as HTMLButtonElement;
+    const archive = screen.getByRole("button", { name: /归档/ }) as HTMLButtonElement;
     expect(archive.disabled).toBe(true);
     fireEvent.click(archive);
     expect(onArchiveDiscussion).not.toHaveBeenCalled();
@@ -726,24 +758,24 @@ describe("討論詳情頁狀態卡的保留與衍生列", () => {
   it("hold 為 true 的已轉出討論：現站為 warning 色、「已結論」站打勾", async () => {
     render(<DiscussionDetailPage {...(makeProps({ discussion: heldD, changes: liveChanges, archivedChanges: archived }) as never)} />);
     await screen.findByRole("tab", { name: /背景/ });
-    expect(current().textContent).toBe("已轉出");
+    expect(current().textContent).toBe("已转出");
     expect(current().className).toContain("status-warning");
-    expect(station("已結論").querySelector("svg.lucide-check")).toBeTruthy();
+    expect(station("已定案").querySelector("svg.lucide-check")).toBeTruthy();
   });
 
   it("concluded 為 false 的已轉出討論：現站為 warning 色、「已結論」站為未到站灰圈", async () => {
     const unconcluded: DiscussionItem = { ...concludedD, status: "promoted", concluded: false, promotedTo: ["cut-b"] };
     render(<DiscussionDetailPage {...(makeProps({ discussion: unconcluded, changes: liveChanges }) as never)} />);
     await screen.findByRole("tab", { name: /背景/ });
-    expect((document.querySelector("[data-discussion-status]") as HTMLElement).textContent).toBe("已轉出・尚無結論");
-    expect(current().textContent).toBe("已轉出");
+    expect((document.querySelector("[data-discussion-status]") as HTMLElement).textContent).toBe("已转出·暂无结论");
+    expect(current().textContent).toBe("已转出");
     expect(current().className).toContain("status-warning");
-    const concluded = station("已結論");
+    const concluded = station("已定案");
     expect(concluded.querySelector("svg.lucide-check")).toBeNull();
     expect(concluded.querySelector("svg.lucide-circle")).toBeTruthy();
     expect(concluded.className).toContain("text-muted-foreground/50");
-    expect(station("討論中").querySelector("svg.lucide-check")).toBeTruthy();
-    expect(station("已封存").querySelector("svg.lucide-circle")).toBeTruthy();
+    expect(station("讨论中").querySelector("svg.lucide-check")).toBeTruthy();
+    expect(station("已归档").querySelector("svg.lucide-circle")).toBeTruthy();
   });
 
   it("hold 為 false、已結論的已轉出討論：現站為主色", async () => {
@@ -752,7 +784,7 @@ describe("討論詳情頁狀態卡的保留與衍生列", () => {
     await screen.findByRole("tab", { name: /背景/ });
     expect(current().className).toContain("primary");
     expect(current().className).not.toContain("status-warning");
-    expect(station("已結論").querySelector("svg.lucide-check")).toBeTruthy();
+    expect(station("已定案").querySelector("svg.lucide-check")).toBeTruthy();
   });
 
   it("無 hold 無 promoted_to 時保留列與衍生列缺席", async () => {
@@ -766,8 +798,8 @@ describe("討論詳情頁狀態卡的保留與衍生列", () => {
   it("分頁標頭：討論過程 N 與衍生變更 N 帶計數", async () => {
     render(<DiscussionDetailPage {...(makeProps({ discussion: promotedD }) as never)} />);
     await screen.findByRole("tab", { name: /背景/ });
-    expect(screen.getByRole("tab", { name: /討論過程/ }).textContent).toContain("1");
-    expect(screen.getByRole("tab", { name: /衍生變更/ }).textContent).toContain("2");
+    expect(screen.getByRole("tab", { name: /讨论过程/ }).textContent).toContain("1");
+    expect(screen.getByRole("tab", { name: /衍生变更/ }).textContent).toContain("2");
   });
 });
 
@@ -798,10 +830,10 @@ describe("討論詳情頁的關聯列與標題列動作", () => {
       expect(el).toBeTruthy();
       return el!;
     });
-    expect(within(related).getByText("關聯")).toBeTruthy();
+    expect(within(related).getByText("关联")).toBeTruthy();
     // 預設文件為結論；點關聯籤切到背景。
-    expect(screen.getByRole("tab", { name: /結論/ }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(within(related).getByRole("button", { name: "先前討論 3" }));
+    expect(screen.getByRole("tab", { name: /结论/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(within(related).getByRole("button", { name: "历史讨论 3" }));
     expect(screen.getByRole("tab", { name: /背景/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText(/框架脈絡內容/)).toBeTruthy();
   });
@@ -814,7 +846,7 @@ describe("討論詳情頁的關聯列與標題列動作", () => {
       expect(el).toBeTruthy();
       return el!;
     });
-    expect(within(related).getByRole("button").textContent).toBe("先前討論 2");
+    expect(within(related).getByRole("button").textContent).toBe("历史讨论 2");
   });
 
   it("Prior discussions 為 none 或缺行時無關聯列", async () => {
@@ -851,13 +883,13 @@ describe("討論詳情頁的關聯列與標題列動作", () => {
     await screen.findByRole("tab", { name: /背景/ });
     const provenance = () => document.querySelector("[data-doc-header] [data-doc-provenance]")?.textContent;
     // 資料來源沒帶規格資料夾時以預設 speclink 組成。
-    expect(provenance()).toBe("speclink/discussions/alpha-search.md·1 輪之後寫入");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /討論過程/ }));
-    expect(provenance()).toBe("2026-07-01·assumptions 1 輪");
+    expect(provenance()).toBe("speclink/discussions/alpha-search.md·1 轮之后写入");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /讨论过程/ }));
+    expect(provenance()).toBe("2026-07-01·assumptions 1 轮");
     fireEvent.mouseDown(screen.getByRole("tab", { name: /背景/ }));
-    expect(provenance()).toBe("記錄建立時寫入一次·2026-07-01");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生變更/ }));
-    expect(provenance()).toBe("依轉出順序");
+    expect(provenance()).toBe("记录创建时一次性写入·2026-07-01");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /衍生变更/ }));
+    expect(provenance()).toBe("按转出顺序");
   });
 
   it("背景的規格籤呼叫 onOpenSpec、討論籤呼叫 onOpenDiscussion", async () => {
@@ -902,7 +934,7 @@ describe("討論詳情頁的關聯列與標題列動作", () => {
     render(<DiscussionDetailPage {...(makeProps({ onArchiveDiscussion: vi.fn() }) as never)} />);
     await screen.findByRole("tab", { name: /背景/ });
     const actions = document.querySelector("[data-detail-actions]") as HTMLElement;
-    const archive = within(actions).getByRole("button", { name: /封存/ });
+    const archive = within(actions).getByRole("button", { name: /归档/ });
     expect(document.querySelector("[data-detail-tree]")!.contains(archive)).toBe(false);
     expect(document.querySelector("[data-doc-header]")!.contains(archive)).toBe(false);
   });
@@ -920,7 +952,7 @@ describe("數字磚、出處行與提示框", () => {
     totalTasks: total,
     completedTasks: done,
   });
-  const roundsOf = (modes: string[], dates: string[], lastOpen = "無：寫入結論") =>
+  const roundsOf = (modes: string[], dates: string[], lastOpen = "無：寫入结论") =>
     modes
       .map(
         (mode, i) =>
@@ -937,7 +969,7 @@ describe("數字磚、出處行與提示框", () => {
     const summary = discussionDocSummary(tab, data, { t, tn });
     return (
       <>
-        <DocHeader title="文件" provenance={discussionDocProvenance(tab, data, { t, tn })} />
+        <DocHeader title="文档" provenance={discussionDocProvenance(tab, data, { t, tn })} />
         <DocTiles tiles={summary.tiles} />
         {summary.callout && <div data-doc-callout>{summary.callout}</div>}
       </>
@@ -963,15 +995,15 @@ describe("數字磚、出處行與提示框", () => {
     });
     render(<Harness tab="rounds" data={data} />);
     expect(tiles()).toEqual([
-      ["20", "輪"],
-      ["1", "天"],
+      ["20", "轮次"],
+      ["1", "天数"],
       ["10", "assumptions"],
       ["10", "interview"],
     ]);
-    expect(provenance()).toBe("2026-10-08·assumptions 10 輪·interview 10 輪");
-    expect(callout()!.textContent).toContain("討論已收斂");
-    expect(callout()!.textContent).toContain("第 20 輪之後寫入結論");
-    expect(callout()!.textContent).toContain("最後一輪待決：無");
+    expect(provenance()).toBe("2026-10-08·assumptions 10 轮·interview 10 轮");
+    expect(callout()!.textContent).toContain("讨论已收敛");
+    expect(callout()!.textContent).toContain("第 20 轮之后写入结论");
+    expect(callout()!.textContent).toContain("最后一轮待决：无");
   });
 
   it("結論文件的數字磚與出處行", () => {
@@ -1003,12 +1035,12 @@ describe("數字磚、出處行與提示框", () => {
       names: NAMES,
     });
     render(<Harness tab="conclusion" data={data} />);
-    expect(provenance()).toBe("openspec/discussions/demo.md·11 輪之後寫入");
+    expect(provenance()).toBe("openspec/discussions/demo.md·11 轮之后写入");
     expect(tiles()).toEqual([
-      ["20", "定案細節"],
-      ["3", "分刀 · 3 個變更"],
-      ["11", "否決的替代方案"],
-      ["4", "擱置"],
+      ["20", "定案细节"],
+      ["3", "分刀 · 3 个变更"],
+      ["11", "否决的替代方案"],
+      ["4", "搁置"],
     ]);
     expect(callout()).toBeNull();
   });
@@ -1035,18 +1067,18 @@ describe("數字磚、出處行與提示框", () => {
     render(<Harness tab="conclusion" data={sampleData(CUTS_DECISION, ["add-plugin-library"])} />);
     const box = callout()!;
     expect(box).toBeTruthy();
-    expect(box.querySelector(".markdown-alert-title")!.textContent).toBe("1 刀尚未轉出");
+    expect(box.querySelector(".markdown-alert-title")!.textContent).toBe("1 刀尚未转出");
     expect(box.firstElementChild!.className).toContain("status-manual");
     const rows = Array.from(box.querySelectorAll("[data-unpromoted-cut]"));
     expect(rows.length).toBe(1);
     expect(rows[0].textContent).toContain("cut 2");
-    expect(rows[0].textContent).toContain("移除內建 legacy-work");
+    expect(rows[0].textContent).toContain("移除内置 legacy-work");
     expect(box.querySelector("[data-command-chip]")!.textContent).toBe(
       "/speclink-propose --from-discussion plugins-merge-or-split",
     );
     const writeText = vi.fn();
     Object.assign(navigator, { clipboard: { writeText } });
-    fireEvent.click(within(box).getByRole("button", { name: "複製指令" }));
+    fireEvent.click(within(box).getByRole("button", { name: "复制命令" }));
     expect(writeText).toHaveBeenCalledWith("/speclink-propose --from-discussion plugins-merge-or-split");
   });
 
@@ -1057,11 +1089,11 @@ describe("數字磚、出處行與提示框", () => {
   });
 
   it("名稱只寫在粗體之後的舊式刀列不列入提示框", () => {
-    const line = "**刀一（候選 1＋2）**：`KeyLines` 原語＋`DiscussionHead`。檔案面：`util.rs`";
+    const line = "**刀一（候選 1＋2）**：`KeyLines` 原語＋`DiscussionHead`。文件面：`util.rs`";
     const cut = engineCut(line, {
       cut: "刀一",
       title: "（候選 1＋2）",
-      note: "`KeyLines` 原語＋`DiscussionHead`。檔案面：`util.rs`",
+      note: "`KeyLines` 原語＋`DiscussionHead`。文件面：`util.rs`",
       changes: ["KeyLines", "DiscussionHead", "util.rs"],
     });
     render(<Harness tab="conclusion" data={sampleData(`**Decision**: 一刀。\n- ${line}`, ["lifecycle-discussion-head"], "promoted", true, [cut])} />);
@@ -1089,7 +1121,7 @@ describe("數字磚、出處行與提示框", () => {
     const decision = [
       "**Decision**: 三刀。",
       "- **cut 1 `a-one` `b-two`**: 部分轉出",
-      "- **cut 2 `c-three`**: 已轉出",
+      "- **cut 2 `c-three`**: 已转出",
       "- **刀三**：沒有變更名",
     ].join("\n");
     const cuts = [
@@ -1100,17 +1132,17 @@ describe("數字磚、出處行與提示框", () => {
         changesInBold: true,
         unpromoted: ["b-two"],
       }),
-      engineCut("**cut 2 `c-three`**: 已轉出", { cut: "cut 2", title: "已轉出", changes: ["c-three"], changesInBold: true }),
+      engineCut("**cut 2 `c-three`**: 已转出", { cut: "cut 2", title: "已转出", changes: ["c-three"], changesInBold: true }),
       engineCut("**刀三**：沒有變更名", { cut: "刀三", title: "沒有變更名" }),
     ];
     render(<Harness tab="conclusion" data={sampleData(decision, ["a-one", "c-three"], "promoted", true, cuts)} />);
-    expect(tiles()[1]).toEqual(["3", "分刀 · 3 個變更"]);
+    expect(tiles()[1]).toEqual(["3", "分刀 · 3 个变更"]);
     expect(callout()).toBeNull();
   });
 
   it("status 為 archived 時無提示框", () => {
     render(<Harness tab="conclusion" data={sampleData(CUTS_DECISION, ["add-plugin-library"], "archived")} />);
-    expect(tiles()[1]).toEqual(["2", "分刀 · 2 個變更"]);
+    expect(tiles()[1]).toEqual(["2", "分刀 · 2 个变更"]);
     expect(callout()).toBeNull();
   });
 
@@ -1120,11 +1152,11 @@ describe("數字磚、出處行與提示框", () => {
       "**Decision**: 定論。",
       ...Array.from({ length: 5 }, (_, i) => `- 細節 ${i + 1}`),
       "- **cut 1 `add-plugin-library`**: 團隊外掛庫",
-      "- **cut 2 `remove-builtin-work`**: 移除內建 legacy-work",
-      "- **cut 3 `add-z`**: 路線圖",
+      "- **cut 2 `remove-builtin-work`**: 移除内置 legacy-work",
+      "- **cut 3 `add-z`**: 路线图",
     ].join("\n");
     render(<Harness tab="conclusion" data={sampleData(decision, [], "promoted", true, [])} />);
-    expect(tiles()).toEqual([["8", "定案細節"]]);
+    expect(tiles()).toEqual([["8", "定案细节"]]);
     expect(callout()).toBeNull();
   });
 
@@ -1132,7 +1164,7 @@ describe("數字磚、出處行與提示框", () => {
     const context = [
       "提到 desktop-app、tray-status-menu、add-copilot-tool 與 tray-panel-card-design。",
       "",
-      "Related specs: desktop-app（79 條）、tray-status-menu",
+      "Related specs: desktop-app（79 条）、tray-status-menu",
       "Prior discussions: card-drawer-header-colors, admin-console-redesign",
       "Source doc: none",
     ].join("\n");
@@ -1152,14 +1184,14 @@ describe("數字磚、出處行與提示框", () => {
     });
     render(<Harness tab="context" data={data} />);
     expect(tiles()).toEqual([
-      ["2", "命中的正式規格"],
-      ["1", "在途變更"],
-      ["1", "相關已封存變更"],
-      ["2", "先前討論"],
+      ["2", "命中的正式规范"],
+      ["1", "在途变更"],
+      ["1", "相关已归档变更"],
+      ["2", "历史讨论"],
     ]);
-    expect(provenance()).toBe("記錄建立時寫入一次·2026-10-08");
-    expect(callout()!.textContent).toContain("沒有 grill 階段");
-    expect(callout()!.textContent).toContain("首輪直接列假設");
+    expect(provenance()).toBe("记录创建时一次性写入·2026-10-08");
+    expect(callout()!.textContent).toContain("无 grill 阶段");
+    expect(callout()!.textContent).toContain("首轮直接列出假设");
   });
 
   // spec Scenario「非標準格式整篇退回」「自由格式結論整篇退回」「結論缺席欄位不渲染空標籤」講數字磚的半句。
@@ -1211,8 +1243,8 @@ describe("數字磚、出處行與提示框", () => {
     });
     render(<Harness tab="conclusion" data={data} />);
     expect(tiles()).toEqual([
-      ["1", "定案細節"],
-      ["1", "否決的替代方案"],
+      ["1", "定案细节"],
+      ["1", "否决的替代方案"],
     ]);
   });
 
@@ -1229,7 +1261,7 @@ describe("數字磚、出處行與提示框", () => {
     render(<Harness tab="context" data={data} />);
     expect(document.querySelector("[data-doc-tiles]")).toBeNull();
     expect(callout()).toBeNull();
-    expect(provenance()).toBe("記錄建立時寫入一次");
+    expect(provenance()).toBe("记录创建时一次性写入");
   });
 
   describe("衍生變更", () => {
@@ -1264,21 +1296,21 @@ describe("數字磚、出處行與提示框", () => {
       );
       render(<Harness tab="promote" data={docData(rows, { cuts: true })} />);
       expect(tiles()).toEqual([
-        ["3", "變更"],
-        ["2", "已封存"],
-        ["1", "作用中"],
-        ["16 / 16", "任務"],
+        ["3", "变更"],
+        ["2", "已归档"],
+        ["1", "进行中"],
+        ["16 / 16", "任务"],
       ]);
-      expect(provenance()).toBe("依結論的分刀分組");
-      expect(callout()!.textContent).toContain("只差最後一刀");
-      expect(callout()!.textContent).toContain("tray-panel-restyle（已就緒）");
+      expect(provenance()).toBe("按结论的分刀分组");
+      expect(callout()!.textContent).toContain("仅剩最后一刀");
+      expect(callout()!.textContent).toContain("tray-panel-restyle（已就绪）");
     });
 
     it("hold 為 true、或作用中子變更有兩個時無此提示框；讀不到分刀時出處行為依轉出順序", () => {
       const one = promotedRows(["a-one", "tray-panel-restyle"], [live("tray-panel-restyle", 1, 2)], [gone("a-one", 3)], t);
       const { unmount } = render(<Harness tab="promote" data={docData(one, { hold: true })} />);
       expect(callout()).toBeNull();
-      expect(provenance()).toBe("依轉出順序");
+      expect(provenance()).toBe("按转出顺序");
       unmount();
       const two = promotedRows(["x-one", "y-two"], [live("x-one", 1, 2), live("y-two", 0, 3)], [], t);
       render(<Harness tab="promote" data={docData(two)} />);
@@ -1287,7 +1319,7 @@ describe("數字磚、出處行與提示框", () => {
 
     it("結論未寫入時無「討論已收斂」提示框；衍生變更為空時無數字磚與出處行", () => {
       const { unmount } = render(<Harness tab="rounds" data={docData([], { status: "open" })} />);
-      expect(callout()!.textContent).toContain("討論已收斂");
+      expect(callout()!.textContent).toContain("讨论已收敛");
       unmount();
       const open = discussionDocData({
         doc: discussionDoc(
@@ -1302,8 +1334,8 @@ describe("數字磚、出處行與提示框", () => {
       });
       const r = render(<Harness tab="rounds" data={open} />);
       expect(callout()).toBeNull();
-      expect(tiles()[0]).toEqual(["3", "輪"]);
-      expect(provenance()).toBe("2026-10-08 – 2026-10-10·interview 3 輪");
+      expect(tiles()[0]).toEqual(["3", "轮次"]);
+      expect(provenance()).toBe("2026-10-08 – 2026-10-10·interview 3 轮");
       r.unmount();
       render(<Harness tab="promote" data={open} />);
       expect(document.querySelector("[data-doc-tiles]")).toBeNull();

@@ -12,7 +12,7 @@ function render(ui: ReactElement) {
   return rtlRender(ui, { wrapper: zhWrapper });
 }
 
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
@@ -27,10 +27,13 @@ import {
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogLook,
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
+import { Kbd } from "../components/ui/kbd";
+import { HighlightText } from "../components/HighlightText";
 import { cn } from "../lib/utils";
 
 describe("shadcn 設計系統原語", () => {
@@ -88,6 +91,13 @@ const staticClasses = (el: Element) => classes(el).filter((c) => !c.includes(":"
 
 // 原語扁平化（desktop-design-foundation design D5）。
 describe("原語扁平化：button／card／badge／tabs", () => {
+  it("Button 的 choice 是並排單選的一項：沒選到時和 outline 相同，選到的是主色框與淡底", () => {
+    const [outline, choice] = (["outline", "choice"] as const).map((variant) => buttonVariants({ variant, size: "sm" }).split(" "));
+    const added = choice.filter((one) => !outline.includes(one));
+    expect(outline.every((one) => choice.includes(one))).toBe(true);
+    expect(added.sort()).toEqual(["data-[state=active]:bg-primary/10", "data-[state=active]:border-primary", "data-[state=active]:text-primary"]);
+  });
+
   it("Button 圓角 rounded-md、焦點為 2px ring", () => {
     render(<Button>go</Button>);
     const btn = screen.getByRole("button", { name: "go" });
@@ -107,6 +117,20 @@ describe("原語扁平化：button／card／badge／tabs", () => {
     const btn = screen.getByRole("button", { name: "more" });
     expect(staticClasses(btn).some((c) => c.startsWith("bg-"))).toBe(false);
     expect(classes(btn)).toContain("hover:bg-foreground/5");
+  });
+
+  it("menu 變體比 subtle 只多一件事：打開選單時和 hover 一樣有底、深字", () => {
+    const own = (variant: "subtle" | "menu") => {
+      render(<Button variant={variant} size="icon-xs" aria-label={variant} />);
+      return classes(screen.getByRole("button", { name: variant }));
+    };
+    const [subtle, menu] = [own("subtle"), own("menu")];
+    expect(subtle.filter((name) => name.startsWith("data-"))).toEqual([]);
+    expect(menu).toEqual(expect.arrayContaining(subtle));
+    expect(menu.filter((name) => !subtle.includes(name))).toEqual([
+      "data-[state=open]:bg-foreground/5",
+      "data-[state=open]:text-foreground",
+    ]);
   });
 
   it("destructive 為實心紅、danger 為淡紅底紅字", () => {
@@ -175,6 +199,29 @@ describe("原語扁平化：button／card／badge／tabs", () => {
     const cls = classes(screen.getByText("m"));
     expect(cls).toEqual(expect.arrayContaining(["rounded-full", "bg-muted", "text-muted-foreground"]));
     expect(cls).not.toContain("text-foreground");
+  });
+
+  it("Badge code 變體為方角、等寬、淡底灰字", () => {
+    render(<Badge variant="code">t17p</Badge>);
+    const cls = classes(screen.getByText("t17p"));
+    expect(cls).toEqual(expect.arrayContaining(["rounded", "bg-foreground/5", "font-mono", "text-muted-foreground"]));
+    expect(cls).not.toContain("rounded-full");
+  });
+
+  // desktop-requirement-block-readability：需求文的「不可」「說明」標籤用的兩個中性變體，呼叫端不蓋顏色。
+  it("Badge inverse 變體為深底反白字、plain 變體為無底灰字；兩者都沒有語意色", () => {
+    render(
+      <>
+        <Badge variant="inverse">i</Badge>
+        <Badge variant="plain">p</Badge>
+      </>,
+    );
+    const inverse = classes(screen.getByText("i"));
+    expect(inverse).toEqual(expect.arrayContaining(["rounded-full", "bg-foreground", "text-background"]));
+    const plain = classes(screen.getByText("p"));
+    expect(plain).toEqual(expect.arrayContaining(["rounded-full", "text-muted-foreground"]));
+    expect(plain.some((c) => c.startsWith("bg-"))).toBe(false);
+    for (const c of [...inverse, ...plain]) expect(c).not.toMatch(/red|amber|destructive|status-|primary/);
   });
 
   const renderTabs = (variant?: "underline" | "card" | "segmented") =>
@@ -291,6 +338,72 @@ describe("原語扁平化：表單與浮層（design D5）", () => {
     expect(cancel).toContain("hover:bg-accent");
     expect(cancel).not.toContain("border");
   });
+
+  it("AlertDialogLook roomy：裡面的對話框標題大一號、留白多一點，按鈕和工具列同高，取消有框；沒有包的不變", () => {
+    const dialog = (name: string) => (
+      <AlertDialog open>
+        <AlertDialogContent aria-describedby={undefined} aria-label={name}>
+          <AlertDialogTitle>{name}標題</AlertDialogTitle>
+          <AlertDialogCancel>{name}取消</AlertDialogCancel>
+          <AlertDialogAction>{name}確認</AlertDialogAction>
+        </AlertDialogContent>
+      </AlertDialog>
+    );
+    render(
+      <>
+        {dialog("原本")}
+        <AlertDialogLook value="roomy">{dialog("寬鬆")}</AlertDialogLook>
+      </>,
+    );
+    const looks = (name: string) => ({
+      content: classes(screen.getByText(`${name}標題`).closest<HTMLElement>("[role=alertdialog]")!),
+      title: classes(screen.getByText(`${name}標題`)),
+      buttons: ["取消", "確認"].map((one) => screen.getByText(`${name}${one}`).className),
+    });
+    const [plain, roomy] = [looks("原本"), looks("寬鬆")];
+    expect(plain.content).toContain("p-5");
+    expect(plain.title).toEqual(["text-[15px]", "font-medium"]);
+    expect(plain.buttons).toEqual([buttonVariants({ variant: "ghost" }), buttonVariants()]);
+    expect(roomy.content).toContain("p-[22px]");
+    expect(roomy.content).not.toContain("p-5");
+    expect(roomy.title).toEqual(["text-lg", "font-semibold"]);
+    expect(roomy.buttons).toEqual([buttonVariants({ variant: "outline", size: "toolbar" }), buttonVariants({ size: "toolbar" })]);
+  });
+});
+
+describe("快捷鍵與標示的字", () => {
+  it("Kbd keycap：有框、淡灰底，像一個按鍵；省略時不變", () => {
+    render(
+      <>
+        <Kbd>原本</Kbd>
+        <Kbd variant="keycap">↑</Kbd>
+      </>,
+    );
+    expect(screen.getByText("原本").className).toBe("font-mono text-[11px] tracking-wide text-muted-foreground");
+    expect(classes(screen.getByText("↑"))).toEqual(expect.arrayContaining(["border", "border-border", "bg-muted", "font-mono"]));
+  });
+
+  const marked = (query: string | string[]) => {
+    const { container } = render(<HighlightText text="Export queue: export 匯出" query={query} />);
+    expect(container.textContent).toBe("Export queue: export 匯出");
+    return [...container.querySelectorAll("mark")].map((one) => one.textContent);
+  };
+
+  it("HighlightText 給一段文字時只標整段的第一處", () => {
+    expect(marked("export")).toEqual(["Export"]);
+    expect(marked("export 匯出")).toEqual(["export 匯出"]);
+    expect(marked("queue 匯出")).toEqual([]);
+    expect(marked(" ")).toEqual([]);
+  });
+
+  it("HighlightText 給好幾個詞時每個詞的每一處都標，不分大小寫", () => {
+    expect(marked(["export", "匯出"])).toEqual(["Export", "export", "匯出"]);
+    // 其中一個詞包含另一個時標長的；符號照字面比對。
+    expect(marked(["ex", "export", "e:"])).toEqual(["Export", "e:", "export"]);
+    expect(marked(["."])).toEqual([]);
+    expect(marked([])).toEqual([]);
+    expect(marked([""])).toEqual([]);
+  });
 });
 
 // desktop-board-reskin 品質關卡 round 1（review CRITICAL）：openspec/config.yaml rules.design 規定
@@ -308,6 +421,13 @@ describe("原語變體：全圓輸入與開關圖示鈕", () => {
     const pill = classes(screen.getByLabelText("pill"));
     expect(pill).toContain("rounded-full");
     expect(pill).not.toContain("rounded-lg");
+  });
+
+  it("Input shape=bare：沒有外框、底色與聚焦的框，由外層自己畫", () => {
+    render(<Input aria-label="bare" shape="bare" />);
+    const bare = classes(screen.getByLabelText("bare"));
+    for (const c of ["border-0", "bg-transparent", "focus-visible:ring-0"]) expect(bare).toContain(c);
+    for (const c of ["border", "bg-background", "rounded-lg", "focus-visible:ring-2"]) expect(bare).not.toContain(c);
   });
 
   it("Button toggle 變體：8px 圓角、靜態無底灰字，展開態（aria-expanded）淺灰底深字", () => {
@@ -344,7 +464,7 @@ describe("原語游標：選單項與下拉選項", () => {
     try {
       render(
         <Select defaultValue="a" defaultOpen>
-          <SelectTrigger aria-label="狀態">
+          <SelectTrigger aria-label="状态">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -371,7 +491,7 @@ describe("資料檔解析失敗的提示（spec「畫面依實際規格資料夾
     const { translatorFor } = await import("../i18n");
     const zh = translatorFor("zh-TW").t("card.invalidMetaTitle");
     const en = translatorFor("en").t("card.invalidMetaTitle");
-    expect(zh).toContain("變更資料檔解析失敗");
+    expect(zh).toContain("变更数据文件解析失败");
     expect(en).toContain("change data file");
     for (const text of [zh, en]) {
       expect(text).toContain("{reason}");

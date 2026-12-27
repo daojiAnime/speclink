@@ -22,8 +22,8 @@ async function openCreate(client = makeAdminClient()) {
   renderAt("/admin/registry", client);
   await screen.findByRole("button", { name: "Demo" });
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  await user.click(screen.getByRole("button", { name: /建立專案/ }));
-  return { user, dialog: await screen.findByRole("alertdialog", { name: "建立專案" }) };
+  await user.click(screen.getByRole("button", { name: /创建项目/ }));
+  return { user, dialog: await screen.findByRole("alertdialog", { name: "创建项目" }) };
 }
 
 describe("專案與儲存庫", () => {
@@ -31,7 +31,7 @@ describe("專案與儲存庫", () => {
     renderAt("/admin/registry", makeAdminClient());
     const row = await screen.findByRole("button", { name: "Demo" });
     expect(row.getAttribute("tabindex")).toBe("0");
-    expect(row.querySelector("[data-desc]")?.textContent).toBe("代號 demo · 1 個儲存庫");
+    expect(row.querySelector("[data-desc]")?.textContent).toBe("代号 demo · 1 个仓库");
     expect(within(row).queryAllByRole("textbox")).toHaveLength(0);
     // 列尾沒有另一顆「檢視詳細資料」鈕：整列本身就是入口。
     expect(screen.queryByRole("button", { name: /檢視/ })).toBeNull();
@@ -45,7 +45,7 @@ describe("專案與儲存庫", () => {
     expect(currentLocation()).toBe("/admin/registry/demo");
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    await user.click(within(screen.getByRole("navigation", { name: "頁面路徑" })).getByRole("button", { name: "專案與儲存庫" }));
+    await user.click(within(screen.getByRole("navigation", { name: "页面路径" })).getByRole("button", { name: "项目与仓库" }));
     (await screen.findByRole("button", { name: "Demo" })).focus();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { level: 1, name: "Demo" })).toBeTruthy();
@@ -54,9 +54,9 @@ describe("專案與儲存庫", () => {
 
   it("沒有專案時空狀態說明用途、空狀態內沒有建立鈕，頁首「建立專案」仍在", async () => {
     renderAt("/admin/registry", makeAdminClient({ getAdminRegistry: vi.fn(async () => ({ projects: [] })) }));
-    expect(await screen.findByText("尚無專案")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /建立專案/ })).toHaveLength(1);
-    expect(screen.queryByText(/^第 .+ 筆，共 .+ 筆$/)).toBeNull();
+    expect(await screen.findByText("暂无项目")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /创建项目/ })).toHaveLength(1);
+    expect(screen.queryByText(/^第 .+ 条，共 .+ 条$/)).toBeNull();
   });
 
   // server-web-console「管理列表提供搜尋、篩選、分頁與具引導的空狀態」：專案與儲存庫頁
@@ -64,13 +64,13 @@ describe("專案與儲存庫", () => {
   it("關鍵字搜尋收斂專案清單，無結果時呈現無符合狀態並保留搜尋框", async () => {
     renderAt("/admin/registry", makeAdminClient());
     expect(await screen.findByRole("button", { name: "Demo" })).toBeTruthy();
-    expect(screen.getByText("第 1–1 筆，共 1 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–1 条，共 1 条")).toBeTruthy();
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "搜尋" }), "找不到的東西");
+    await user.type(screen.getByRole("textbox", { name: "搜索" }), "找不到的東西");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Demo" })).toBeNull());
-    expect(screen.getByText(/沒有符合/)).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "搜尋" })).toBeTruthy();
-    expect(screen.queryByText(/^第 .+ 筆，共 .+ 筆$/)).toBeNull();
+    expect(screen.getByText(/没有符合/)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "搜索" })).toBeTruthy();
+    expect(screen.queryByText(/^第 .+ 条，共 .+ 条$/)).toBeNull();
   });
 
   it("搜尋專案代號或儲存庫名稱可篩出該專案", async () => {
@@ -80,7 +80,7 @@ describe("專案與儲存庫", () => {
     renderAt("/admin/registry", makeAdminClient({ getAdminRegistry: vi.fn(async () => registry) }));
     await screen.findByRole("button", { name: "Demo" });
     const user = userEvent.setup();
-    const search = screen.getByRole("textbox", { name: "搜尋" });
+    const search = screen.getByRole("textbox", { name: "搜索" });
     await user.type(search, "backend");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Operations" })).toBeNull());
     expect(screen.getByRole("button", { name: "Demo" })).toBeTruthy();
@@ -96,9 +96,9 @@ describe("建立專案對話框", () => {
   // 「建立後不可變更」與初始設定同一種寫法：標籤只放名稱，限制放在欄位下方的灰字說明。
   it("「建立專案」開出置中對話框，代號欄以灰字說明標示建立後不可變更", async () => {
     const { dialog } = await openCreate();
-    const projectKey = within(dialog).getByLabelText("專案代號");
+    const projectKey = within(dialog).getByLabelText("项目代号");
     expect(document.getElementById(projectKey.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-      "建立後不可變更。",
+      "创建后不可更改。",
     );
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -108,16 +108,16 @@ describe("建立專案對話框", () => {
     const { dialog } = await openCreate();
     const describedBy = dialog.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy ?? "")?.textContent).toContain("代號建立後不可變更");
+    expect(document.getElementById(describedBy ?? "")?.textContent).toContain("代号创建后不可更改");
   });
 
   it("輸入代號後點遮罩不關閉、代號仍在；按 Esc 關閉", async () => {
     const { user, dialog } = await openCreate();
-    await user.type(within(dialog).getByLabelText("專案代號"), "ops");
+    await user.type(within(dialog).getByLabelText("项目代号"), "ops");
     // 遮罩是對話框內容的前一個兄弟節點（同 packages/ui 的確認框測試）。
     await user.click(dialog.previousElementSibling as HTMLElement);
-    expect(screen.getByRole("alertdialog", { name: "建立專案" })).toBeTruthy();
-    expect((within(dialog).getByLabelText("專案代號") as HTMLInputElement).value).toBe("ops");
+    expect(screen.getByRole("alertdialog", { name: "创建项目" })).toBeTruthy();
+    expect((within(dialog).getByLabelText("项目代号") as HTMLInputElement).value).toBe("ops");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
@@ -128,8 +128,8 @@ describe("建立專案對話框", () => {
       getAdminRegistry: vi.fn().mockResolvedValueOnce(REGISTRY).mockResolvedValue(created),
     });
     const { user, dialog } = await openCreate(client);
-    await user.type(within(dialog).getByLabelText("專案代號"), "ops");
-    await user.click(within(dialog).getByRole("button", { name: "建立專案" }));
+    await user.type(within(dialog).getByLabelText("项目代号"), "ops");
+    await user.click(within(dialog).getByRole("button", { name: "创建项目" }));
     await waitFor(() => expect(client.adminCreateProject).toHaveBeenCalledWith({ key: "ops", name: undefined }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(await screen.findByRole("button", { name: "ops" })).toBeTruthy();
@@ -138,16 +138,16 @@ describe("建立專案對話框", () => {
   it("欄位錯誤時對話框保持開啟、保留輸入，錯誤緊貼欄位", async () => {
     const client = makeAdminClient({
       adminCreateProject: vi.fn(async () => {
-        throw new WebApiError(400, "validation_error", "欄位有誤", { key: "代號已存在" });
+        throw new WebApiError(400, "validation_error", "欄位有誤", { key: "代号已存在" });
       }),
     });
     const { user, dialog } = await openCreate(client);
-    await user.type(within(dialog).getByLabelText("專案代號"), "demo");
-    await user.click(within(dialog).getByRole("button", { name: "建立專案" }));
+    await user.type(within(dialog).getByLabelText("项目代号"), "demo");
+    await user.click(within(dialog).getByRole("button", { name: "创建项目" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert.textContent).toContain("代號已存在");
+    expect(alert.textContent).toContain("代号已存在");
     expect(alert.id).toBe("new-project-key-error");
-    expect((within(dialog).getByLabelText("專案代號") as HTMLInputElement).value).toBe("demo");
+    expect((within(dialog).getByLabelText("项目代号") as HTMLInputElement).value).toBe("demo");
   });
 });
 

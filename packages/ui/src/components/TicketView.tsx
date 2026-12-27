@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type SetStateAction } from "react";
 
 import {
   REVIEW_LISTS,
@@ -9,7 +9,6 @@ import {
   type TicketRound,
   type TicketStation,
 } from "../adapter";
-import { findingAxis } from "../docModel";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { SEMANTIC_SURFACE } from "../tone";
@@ -17,6 +16,7 @@ import { BaselineSmellList } from "./BaselineSmellList";
 import { Badge } from "./ui/badge";
 import { Callout } from "./ui/callout";
 import { ExpandToggle, SECTION_HEADING_CLS } from "./DocParts";
+import { FindingRow } from "./FindingRow";
 import { SeverityTag } from "./SeverityTag";
 import type { DocSummary } from "./DetailShell";
 import { DocSkeleton } from "./skeletons";
@@ -27,34 +27,28 @@ const PHASE_KEY = {
   validation: "ticket.phase.validation",
 } as const;
 
-/** 描述行尾的結構 token `(accepted)`，允許尾端空白；只在行尾辨識，行中出現原樣顯示。 */
-const ACCEPTED_TAIL = /\s*\(accepted\)\s*$/;
-
-/** 描述原文 → 顯示文字＋是否標「已接受」（design D4）。 */
-function splitAcceptedToken(text: string): { shown: string; accepted: boolean } {
-  return ACCEPTED_TAIL.test(text)
-    ? { shown: text.replace(ACCEPTED_TAIL, ""), accepted: true }
-    : { shown: text, accepted: false };
-}
-
 /** 工單分頁的載入三態（design D3）：undefined＝載入在途、null＝載入完成無工單
  * （不存在、遠端 404、讀取或解析失敗）、物件＝有內容。 */
-type TicketDoc = StationTicket | null | undefined;
+export type TicketDoc = StationTicket | null | undefined;
 
 /** 兩站工單的載入狀態（design D3／D5，兩個抽屜共用）：`key` 為 change 名或封存
  * 目錄名，null＝抽屜關閉或無主體（留住內容陪滑出動畫）；`present` 為分頁是否出現
  * ——出現時載入、隨 `gen` 重載、消失時清回未載入；換 `key` 先清回骨架再載。
  * latest-wins：每站一個序號，清空與換主體也推進序號，晚到的舊回應一律丟棄。
- * 失敗與無工單同一終態 null（spec：讀取或解析失敗顯示空態而非錯誤）。 */
+ * 失敗與無工單同一終態 null（spec：讀取或解析失敗顯示空態而非錯誤）；給了 `failureText` 的宿主
+ * 則在 `failures` 拿到原因，已經讀到的工單留著。 */
 export function useStationTickets(
   key: string | null,
   present: Record<TicketStation, boolean>,
   gen: number,
   load: ((key: string, station: TicketStation) => Promise<StationTicket | null>) | undefined,
-): Record<TicketStation, TicketDoc> {
+  failureText?: (reason: unknown) => string,
+): { tickets: Record<TicketStation, TicketDoc>; failures: Record<TicketStation, string | undefined> } {
+  const review = useStationTicket("review", key, present.review, gen, load, failureText);
+  const verify = useStationTicket("verify", key, present.verify, gen, load, failureText);
   return {
-    review: useStationTicket("review", key, present.review, gen, load),
-    verify: useStationTicket("verify", key, present.verify, gen, load),
+    tickets: { review: review.doc, verify: verify.doc },
+    failures: { review: review.failure, verify: verify.failure },
   };
 }
 
@@ -64,8 +58,10 @@ function useStationTicket(
   present: boolean,
   gen: number,
   load: ((key: string, station: TicketStation) => Promise<StationTicket | null>) | undefined,
-): TicketDoc {
+  failureText: ((reason: unknown) => string) | undefined,
+): { doc: TicketDoc; failure: string | undefined } {
   const [doc, setDoc] = useState<TicketDoc>(undefined);
+  const [failure, setFailure] = useState<string>();
   const seq = useRef(0);
   const shownKey = useRef<string | null>(null);
   useEffect(() => {
@@ -74,22 +70,27 @@ function useStationTicket(
     if (!present || key !== shownKey.current) setDoc(undefined);
     shownKey.current = key;
     if (!present) return;
-    const settle = (v: TicketDoc) => {
-      if (seq.current === mine) setDoc(v);
+    const settle = (next: SetStateAction<TicketDoc>, why?: string) => {
+      if (seq.current !== mine) return;
+      setDoc(next);
+      setFailure(why);
     };
-    (load ? load(key, station) : Promise.resolve(null)).then(settle).catch(() => settle(null));
+    (load ? load(key, station) : Promise.resolve(null)).then(
+      (ticket) => settle(ticket),
+      (reason) => (failureText ? settle((shown) => shown ?? null, failureText(reason)) : settle(null)),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, present, gen]);
-  return doc;
+  return { doc, failure };
 }
 
 /** 兩個抽屜共用的分頁內容：三態依「抽屜文件載入以 skeleton 呈現」——載入中骨架、
- * 無工單空態文案、有內容交 [`TicketView`]。 */
-export function TicketTabBody({ station, ticket }: { station: TicketStation; ticket: TicketDoc }) {
+ * 無工單空態文案（讀不到時是 `failure`）、有內容交 [`TicketView`]。 */
+export function TicketTabBody({ station, ticket, failure }: { station: TicketStation; ticket: TicketDoc; failure?: string }) {
   const { t } = useI18n();
   if (ticket === undefined) return <DocSkeleton />;
   if (ticket === null) {
-    return <div className="text-muted-foreground text-sm py-6">{t("ticket.empty")}</div>;
+    return <div className="text-muted-foreground text-sm py-6">{failure ?? t("ticket.empty")}</div>;
   }
   return <TicketView station={station} ticket={ticket} />;
 }
@@ -99,17 +100,17 @@ export interface TicketViewProps {
   ticket: StationTicket;
 }
 
-const SEVERITIES: TicketFinding["severity"][] = ["CRITICAL", "WARNING", "SUGGESTION"];
+export const SEVERITIES: TicketFinding["severity"][] = ["CRITICAL", "WARNING", "SUGGESTION"];
 
-/** 一輪三級嚴重度各自的條數。 */
-function severityCounts(round: TicketRound): Record<TicketFinding["severity"], number> {
+/** 三級嚴重度各自的條數。 */
+export function severityCounts(findings: TicketFinding[]): Record<TicketFinding["severity"], number> {
   const counts = { CRITICAL: 0, WARNING: 0, SUGGESTION: 0 };
-  for (const f of round.findings) counts[f.severity] += 1;
+  for (const f of findings) counts[f.severity] += 1;
   return counts;
 }
 
 /** 依序號升序的輪次（引擎不保證檔內順序）。 */
-const sortedRounds = (ticket: StationTicket) => [...ticket.rounds].sort((a, b) => a.index - b.index);
+export const sortedRounds = (ticket: StationTicket) => [...ticket.rounds].sort((a, b) => a.index - b.index);
 
 /**
  * 工單文件的籤、數字磚與可蓋章提示框（spec「詳情頁的工單分頁」；design D8）：籤槽為「第 N 輪」與
@@ -124,7 +125,7 @@ export function ticketSummary(
   if (!ticket || ticket.rounds.length === 0) return { badges: null, tiles: [], callout: null };
   const rounds = sortedRounds(ticket);
   const last = rounds[rounds.length - 1];
-  const counts = severityCounts(last);
+  const counts = severityCounts(last.findings);
   const [before, after] = t("ticket.stampHow").split("{cmd}");
   return {
     badges: (
@@ -178,7 +179,7 @@ export function TicketView({ station, ticket }: TicketViewProps) {
   );
 }
 
-function roundLabel(t: (key: string) => string, index: number): string {
+export function roundLabel(t: (key: string) => string, index: number): string {
   return t("ticket.round").replace("{n}", String(index));
 }
 
@@ -188,7 +189,7 @@ function RoundBlock({ round, smells, defaultOpen }: { round: TicketRound; smells
   const { t, tn } = useI18n();
   const [open, setOpen] = useState(defaultOpen);
   const phase = round.phase ? t(PHASE_KEY[round.phase]) : null;
-  const counts = severityCounts(round);
+  const counts = severityCounts(round.findings);
   const meta = [
     phase,
     tn("ticket.scopeFiles", round.scope.length),
@@ -316,37 +317,5 @@ function RulesRow({ rules, smells }: { rules: ReviewRules; smells: string[] }) {
         </div>
       )}
     </div>
-  );
-}
-
-function FindingRow({ finding }: { finding: TicketFinding }) {
-  const { t } = useI18n();
-  // 先切行尾 accepted token、再取開頭的軸向前綴（「Standards: (accepted) 語意不清」的 token 在行中，原樣）。
-  const { shown: tail, accepted } = splitAcceptedToken(finding.text);
-  const { axis, text: shown } = findingAxis(tail);
-  return (
-    <li data-ticket-finding className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
-      <SeverityTag data-ticket-severity severity={finding.severity} />
-      {axis && (
-        <Badge data-ticket-axis variant="outline" className="shrink-0">
-          {axis}
-        </Badge>
-      )}
-      <span data-ticket-path className="min-w-0 break-all font-mono text-[11px] text-muted-foreground">
-        {finding.path}
-      </span>
-      {accepted && (
-        <span
-          data-ticket-accepted
-          className="shrink-0 rounded border border-border/60 px-1 py-0.5 text-[10px] font-medium text-muted-foreground"
-        >
-          {t("ticket.accepted")}
-        </span>
-      )}
-      {/* 描述原文：不翻譯、不截斷、可換行。 */}
-      <span data-ticket-text className="min-w-0 basis-full whitespace-pre-wrap break-words">
-        {shown}
-      </span>
-    </li>
   );
 }

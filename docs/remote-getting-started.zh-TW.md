@@ -28,6 +28,23 @@
 
 project-scoped URL 等於 Server base URL 加上 `/api/speclink/v1/projects/<專案代號>`。
 
+<a id="path-prefix"></a>**Server 掛在路徑前綴底下時。** 有些 Server 和別的系統共用一個主機名，掛在一段路徑底下，例如 `https://host.example.com/team`。這時 Server base URL 帶著那段路徑，project-scoped URL 照樣接在它後面：
+
+| 名稱 | 範例 | 用在哪裡 |
+| --- | --- | --- |
+| Server base URL | `https://host.example.com/team` | Desktop 新增連線的伺服器位址 |
+| project-scoped URL | `https://host.example.com/team/api/speclink/v1/projects/acme` | CLI 的 `speclink link` |
+
+```bash
+speclink link https://host.example.com/team/api/speclink/v1/projects/acme --repo erp
+```
+
+- Desktop 的伺服器位址要填 Server 的位址，不是瀏覽器裡某一頁的網址。填成 `https://host.example.com/team/admin` 這類頁面網址時，Desktop 把它當成另一台 Server：找不到登入方式，只顯示存取金鑰的輸入框，說明文字會寫出它實際使用的位址。這時移除這個連線，再用正確的位址重新新增。
+- 登入以 Server base URL 區分。`https://host.example.com/team` 與 `https://host.example.com/other` 是兩台 Server，各自登入，互不影響。
+- 位址不能帶 `?` 或 `#`，路徑不能有 `.` 或 `..` 這種區段。
+- 之前靠轉送規則、用不帶前綴的位址（`https://host.example.com`）登入過的人，改用帶前綴的位址後要重新登入一次：CLI 重新執行 `speclink auth login`；Desktop 移除舊的連線，再用帶前綴的位址重新新增。
+- 這一段適用於內嵌了引擎的宿主。示範用 server 只能掛在網域根，見[已知缺口](product-status.zh-TW.md#known-gaps)。
+
 ## <a id="start-server"></a>1. 啟動 server
 
 找一個空資料夾，執行：
@@ -260,7 +277,7 @@ tools:
 
 ```text
 ✓ Updated skill files for: claude
-  Skills source: server (v1.58.0)
+  Skills source: server (v1.76.0)
 ```
 
 關於遠端專案的技能，要知道這幾件事：
@@ -268,7 +285,7 @@ tools:
 - **技能來自 Server。** 遠端專案的動詞由 Server 上的引擎執行，所以技能也由 Server 提供，內容是 Server 那一版引擎的範本。提供哪些技能由 Server 決定：例如 Server 上的工作流設定開了 worktree，才會有兩個 worktree 技能。
 - **版本跟著 Server。** Server 提供的版本比 checkout 裡的舊時也照裝，輸出多一行 `! Skills replaced with the server's version …`。這裡不需要 `--allow-downgrade`。
 - **連到一台 Server，等於信任它提供的技能。** 技能檔是 AI 工具會照著做的指示。Speclink 不替技能簽章，也不檢查內容。只連你信任的 Server。
-- Server 升級之後，或 Server 上的工作流設定改了之後，再執行一次 `speclink update`。
+- Server 升級之後，或 Server 上的工作流設定改了之後，再執行一次 `speclink update`。在這個 checkout 執行 `speclink workflow-config set worktree <值>` 時例外：指令會順便更新這裡的技能檔。
 - Server 對某個 AI 工具一支技能都不提供時，那個工具既有的技能檔維持原狀，輸出多一行 `! The server gives no skills for: …`。
 - Server 有宣告技能、取得卻失敗時，指令以非零結束，不寫入任何檔案。
 
@@ -285,14 +302,14 @@ tools:
 
 `trace`、`change rank` 與 `plan --strict-overlap` 在遠端專案可用，由 Server 算出結果。
 
-另外有兩處差異：
+另外兩處要知道的差異：
 
 - `speclink archive` 在遠端專案一次只封存一個變更；`--all` 或一次給多個名稱會被拒絕。
 - `speclink status` 與 `speclink instructions` 的 `--schema` 在遠端專案會被拒絕：產出流程由 Server 上的工作流設定決定。
 
 技能方面，baseline 與 manual 兩支技能在遠端專案還不支援：技能會說明原因後結束，不寫任何檔案。manual 的導覽模式不受影響。見[已知缺口](product-status.zh-TW.md#known-gaps)。
 
-完整清單見[動詞與旗標契約](verb-contract.zh-TW.md#mode-assignment)。用 checkout 開法時，`speclink instructions` 會把遠端的內容放進唯讀的 `.speclink/context/`。不要手改它；要更新，就重新執行 `speclink instructions`。
+完整清單見[動詞與旗標契約](verb-contract.zh-TW.md#mode-assignment)。用 checkout 開法時，`speclink instructions apply` 會把遠端的內容放進唯讀的 `.speclink/context/`。不要手改它；要更新，就重新執行 `speclink instructions apply`。
 
 ## <a id="restart"></a>7. 重啟後資料還在
 

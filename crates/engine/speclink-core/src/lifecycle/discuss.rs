@@ -306,8 +306,7 @@ const PRE_SCAFFOLD_ROUND_PREFIX: &str = "## Round ";
 /// 結構——跳脫、計數與區段解析一致跳過。簡化：不比對圍欄長度與縮排細則，
 /// 討論記錄引用版面的用途以此為足。
 fn is_fence_line(line: &str) -> bool {
-    let t = line.trim_start();
-    t.starts_with("```") || t.starts_with("~~~")
+    crate::util::fence_marker(line.trim_start()).is_some()
 }
 
 /// 合法輪標題形狀（scaffold 版面）：`### Round <編號> — <mode> (<日期>)`，
@@ -1173,9 +1172,13 @@ pub fn link(store: &dyn Store, slug: &str, change: &str) -> Result<bool> {
     // Fail-closed gate lives in `edit_meta`: corrupt metadata must not read as
     // "no source discussion" and take the from_discussion write. A chain already
     // forged for this slug is idempotent — `push_list` leaves the text alone and
-    // nothing is written.
-    edit_meta_wrote(store, change, |m| m.push_list("from_discussion", slug))?
-        .ok_or_else(|| WriteRefusal::not_found(format!("Change '{change}' not found.")))
+    // nothing is written. The name is checked in the edit, which runs only when
+    // there is a document under it: a name that leads nowhere is "not found".
+    edit_meta_wrote(store, change, |m| {
+        crate::model::ensure_change_name(change)?;
+        m.push_list("from_discussion", slug)
+    })?
+    .ok_or_else(|| WriteRefusal::not_found(format!("Change '{change}' not found.")))
 }
 
 /// 內容落地後的封印：把討論標記已轉出（status: promoted、promoted_to 累加變更名）。
@@ -1201,6 +1204,7 @@ pub fn seal(store: &dyn Store, slug: &str, change: &str, last: bool) -> Result<b
     let Some(meta) = store.read_change_meta(change) else {
         return Err(WriteRefusal::not_found(format!("Change '{change}' not found.")));
     };
+    crate::model::ensure_change_name(change)?;
     // Fail-closed gate: a corrupt document must report itself, not a missing
     // from_discussion chain.
     let parsed = crate::model::check_meta_text(store, change, Some(&meta))?;
@@ -1294,6 +1298,17 @@ fn is_single_name(name: &str) -> bool {
     !matches!(name, "" | "." | "..") && !name.contains(['/', '\\'])
 }
 
+/// The refusal of a slug that is not one name ([`is_single_name`]).
+fn check_single_name(slug: &str) -> Result<()> {
+    if is_single_name(slug) {
+        return Ok(());
+    }
+    Err(WriteRefusal::invalid(format!(
+        "invalid slug '{}' — a discussion slug is one name, not a path",
+        slug.escape_debug()
+    )))
+}
+
 /// Whether an archived record stored as `<date>-<slug>-<N>` is a same-day
 /// reuse of `slug`. The same name is also what another discussion gets whose
 /// own slug ends in `-<N>`, so a record that states its slug belongs to the
@@ -1316,12 +1331,7 @@ pub fn is_reuse_of(text: &str, slug: &str) -> bool {
 /// record. Refuses before any write when `slug` is not a name or a live record
 /// already holds it.
 pub fn restore(store: &dyn Store, slug: &str) -> Result<Option<String>> {
-    if !is_single_name(slug) {
-        return Err(WriteRefusal::invalid(format!(
-            "invalid slug '{}' — a discussion slug is one name, not a path",
-            slug.escape_debug()
-        )));
-    }
+    check_single_name(slug)?;
     if store.live_discussion_exists(slug) {
         return Err(WriteRefusal::guard(format!(
             "discussion '{slug}' already exists as a live record at {} — nothing was restored",
@@ -1353,6 +1363,73 @@ pub fn discard_discussion(store: &dyn Store, slug: &str, force: bool) -> Result<
     }
     store.delete_live_discussion(slug)?;
     Ok(())
+}
+
+/// Set the change names of one cut of the conclusion: the bold of that cut's
+/// item gets `changes` (first of each repeated name kept) in place of the names
+/// it had ([`cuts::set_cut_names`]). The rest of the record stays byte-identical,
+/// the frontmatter included, and no change's metadata is written, so no change
+/// is flagged for re-ingest. The names need not be in `promoted_to` yet. The
+/// same list as the bold has writes nothing (`changed: false`). Every refusal
+/// is a [`WriteRefusal`] raised before the one write.
+pub fn set_cut(
+    store: &dyn Store,
+    slug: &str,
+    cut: &str,
+    changes: &[String],
+) -> Result<crate::command::DiscussSetCutOutcome> {
+    check_single_name(slug)?;
+    if changes.is_empty() {
+        return Err(WriteRefusal::invalid("no change name given — name every change of the cut".to_string()));
+    }
+    let mut names: Vec<String> = Vec::new();
+    for name in changes {
+        crate::newcmd::check_change_name(name).map_err(WriteRefusal::invalid)?;
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    let Some(text) = store.read_live_discussion(slug) else {
+        if store.archived_discussion_exists(slug) {
+            return Err(WriteRefusal::guard(format!(
+                "discussion '{slug}' is archived — run `speclink discuss restore {slug}` to change its cuts"
+            )));
+        }
+        return Err(WriteRefusal::not_found(format!("discussion '{slug}' not found — run `speclink discuss new` first")));
+    };
+    let rewrite = cuts::set_cut_names(&text, cut, &names).map_err(|e| match e {
+        cuts::SetCutError::NoCuts => {
+            WriteRefusal::not_found(format!("discussion '{slug}' has no cuts in its conclusion"))
+        }
+        cuts::SetCutError::NotFound(ids) => WriteRefusal::not_found(format!(
+            "discussion '{slug}' has no cut '{cut}' in its conclusion — its cuts: {}",
+            ids.join(", ")
+        )),
+        cuts::SetCutError::Duplicate => WriteRefusal::guard(format!(
+            "discussion '{slug}' has more than one cut numbered '{cut}' in its conclusion — cut numbers must be unique"
+        )),
+        cuts::SetCutError::RepeatedLine => WriteRefusal::guard(format!(
+            "the line of cut '{cut}' appears more than once in the conclusion of discussion '{slug}' \
+             (a copy in a fenced block or an HTML comment counts) — it cannot be rewritten in place"
+        )),
+        cuts::SetCutError::Unlocatable => WriteRefusal::guard(format!(
+            "cut '{cut}' of discussion '{slug}' cannot be rewritten in place — its line is not a plain \
+             top-level `- ` list item (an HTML comment inside the line also causes this)"
+        )),
+    })?;
+    let unpromoted = rewrite.cut.unpromoted(&DiscussionHead::parse(&text).promoted_to);
+    let changed = rewrite.text.is_some();
+    if let Some(out) = rewrite.text {
+        store.write_live_discussion(slug, &out)?;
+    }
+    Ok(crate::command::DiscussSetCutOutcome {
+        slug: slug.to_string(),
+        cut: rewrite.cut.id,
+        changes: names,
+        previous_changes: rewrite.previous_names,
+        unpromoted,
+        changed,
+    })
 }
 
 /// Outcome of [`conclude`]: the restale-flagged change names, whether the closing

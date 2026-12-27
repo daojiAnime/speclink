@@ -8,28 +8,33 @@
 
 ### Requirement: init 範本的政策寫入位置
 
-speclink init SHALL 將政策欄位的示例寫入 speclink/config.yaml 範本（locale、spec_locale、tdd、audit、worktree 的註解示例區），該範本 SHALL 於覆寫提示行列出五個對應的環境變數名（SPECLINK_LOCALE、SPECLINK_SPEC_LOCALE、SPECLINK_TDD、SPECLINK_AUDIT、SPECLINK_WORKTREE），且 .speclink.yaml 範本 SHALL NOT 含任何政策鍵（僅 tools 與 spec_dir 相關內容）。範本內容 SHALL 維持既有位元級輸出，SHALL NOT 因本次修訂而改變；本次修訂的刻意變更僅在 scenario 層：update 遇含舊政策鍵的 .speclink.yaml 不再輸出 deprecation 警告。
+speclink init SHALL 將政策欄位的示例寫入 speclink/config.yaml 範本（locale、spec_locale、tdd、audit、worktree、conversation 的註解示例區），該範本 SHALL 於覆寫提示行列出六個對應的環境變數名（SPECLINK_LOCALE、SPECLINK_SPEC_LOCALE、SPECLINK_TDD、SPECLINK_AUDIT、SPECLINK_WORKTREE、SPECLINK_CONVERSATION），且 .speclink.yaml 範本 SHALL NOT 含任何政策鍵（僅 tools 與 spec_dir 相關內容）。conversation 的註解示例 SHALL 寫出兩個合法值 plain 與 technical，並標明沒寫時是 plain。本次修訂的刻意變更：註解示例區多 conversation 的示例、覆寫提示行多一個 SPECLINK_CONVERSATION；範本的其餘內容 SHALL 維持既有位元級輸出。speclink update 遇到含舊政策鍵的 .speclink.yaml SHALL NOT 輸出 deprecation 警告。
 
 #### Scenario: 新專案初始化的範本內容
 
 - **WHEN** 於空目錄執行 speclink init
-- **THEN** 生成的 speclink/config.yaml 含 locale、spec_locale、tdd、audit、worktree 的註解示例，且覆寫提示行同時列出 SPECLINK_LOCALE、SPECLINK_SPEC_LOCALE、SPECLINK_TDD、SPECLINK_AUDIT、SPECLINK_WORKTREE；生成的 .speclink.yaml 不含此五鍵；exit code 為 0
+- **THEN** 生成的 speclink/config.yaml 含 locale、spec_locale、tdd、audit、worktree、conversation 的註解示例，且覆寫提示行同時列出 SPECLINK_LOCALE、SPECLINK_SPEC_LOCALE、SPECLINK_TDD、SPECLINK_AUDIT、SPECLINK_WORKTREE、SPECLINK_CONVERSATION；生成的 .speclink.yaml 不含此六鍵；exit code 為 0
 
 #### Scenario: 既有專案不受範本變更影響
 
 - **WHEN** 於已初始化且 .speclink.yaml 含舊政策鍵的專案執行 speclink update
 - **THEN** 兩個設定檔內容不被改寫（update 不觸碰設定檔），stderr 無任何 deprecation 警告
 
+#### Scenario: 新範本的對話用語預設是白話
+
+- **WHEN** 於空目錄執行 speclink init 之後，不改設定檔就執行 speclink workflow-config conversation
+- **THEN** exit code 為 0，stdout 是 plain（範本的 conversation 示例是註解，不是生效的鍵）
+
 
 <!-- @trace
-source: spec-dir-path-rewrite
-updated: 2026-10-25T21:44:20+08:00
+source: conversation-wording-setting
+updated: 2026-12-03T17:48:26+08:00
 -->
 
 ---
 ### Requirement: workflow-config show 動詞
 
-CLI SHALL 提供 speclink workflow-config show（旗標 `--json` 與 `--no-color`，無 stdin），顯示 speclink/config.yaml 的正典內容：schema（專案預設 schema 名稱——未設定時標示為未設定與其預設 spec-driven）、政策五欄（locale、spec_locale、tdd、audit、worktree——未設定的欄位標示為未設定與其預設語意）、context（有無與行數）、rules（各 artifact 節的條數）與 review（預設清單模式與三個嚴重度清單的條數）。show SHALL 顯示正典值，SHALL NOT 應用環境變數的覆寫（有效值的三層解析屬 instructions payload 職責）。帶 `--json` 時 SHALL 輸出 camelCase payload：schema（字串，未設定為 null）、locale、specLocale（未設定為 null）、tdd、audit、worktree（布林）、context（字串或 null）、rules（artifact id 對規則字串陣列的物件）、review（物件：baseline 為字串 "extend" 或 "replace"，critical、warning、suggestion 為規則字串陣列；檔案未寫 review 區塊時為 baseline "extend" 與三個空陣列）、subagentModel（物件：review、verify 為 AI 工具名稱對模型名稱字串的物件，choices 為 AI 工具名稱對模型名稱字串陣列的物件；檔案未寫 subagent_model 區塊時為三個空物件）與 builtinSubagentModels（引擎內建的子代理模型清單：AI 工具名稱對模型名稱字串陣列的物件，包含 `"claude": ["sonnet", "opus", "haiku", "fable"]`、`"agy": ["inherit", "pro", "flash", "flash_lite"]` 與 `"omp": ["@default", "@slow", "@smol", "@task", "@plan"]`，不隨 config 內容改變）。人眼輸出 SHALL 於標題空行之後、locale 行之前，以與其他行相同的標籤欄寬印出 schema 行：值為 config 的 schema 名稱，未設定時為 unset (spec-driven)。人眼輸出 SHALL 於 rules 行之後、以與其他行相同的標籤欄寬印出 review 行：baseline 為 extend（含未設定）且三個清單皆空時值為 none，否則值為 `<baseline>, critical <n>, warning <n>, suggestion <n>`。fs 模式讀取 speclink/config.yaml；remote 模式 SHALL 經既有連線讀取 server 端 config 文件，人眼與 `--json` 輸出形狀與 fs 模式一致；離線或認證失效時 SHALL 沿用既有 remote 錯誤路徑以非零 exit code 結束且不輸出 payload。config 文件無法解析時 SHALL 沿用既有 fail-closed 行為：非零 exit code、stderr 指出檔案與解析原因。本機模式與 SDK 的 dispatch SHALL 經引擎的命令執行層執行本動詞，SHALL NOT 自行讀取檔案或儲存；remote 模式的 CLI 經連線取得 server 的文件後，SHALL 以同一個引擎解析與同一份輸出呈現。成功 exit code 0、輸出至 stdout；`--no-color` 下無 ANSI 色彩。本次修訂為刻意變更：`--json` 的 `builtinSubagentModels` 新增 `"omp"` 鍵（值為 `["@default", "@slow", "@smol", "@task", "@plan"]`）；人眼輸出與其餘 `--json` 欄位 SHALL 維持既有位元級輸出。
+CLI SHALL 提供 speclink workflow-config show（旗標 `--json` 與 `--no-color`，無 stdin），顯示 speclink/config.yaml 的正典內容：schema（專案預設 schema 名稱——未設定時標示為未設定與其預設 spec-driven）、政策六欄（locale、spec_locale、tdd、audit、worktree、conversation——未設定的欄位標示為未設定與其預設語意）、context（有無與行數）、rules（各 artifact 節的條數）與 review（預設清單模式與三個嚴重度清單的條數）。show SHALL 顯示正典值，SHALL NOT 應用環境變數的覆寫（有效值的三層解析屬 instructions payload 職責；對話用語的有效值屬 workflow-config conversation 動詞職責）。帶 `--json` 時 SHALL 輸出 camelCase payload：schema（字串，未設定為 null）、locale、specLocale（未設定為 null）、tdd、audit、worktree（布林）、conversation（字串，未設定為 null）、context（字串或 null）、rules（artifact id 對規則字串陣列的物件）、review（物件：baseline 為字串 "extend" 或 "replace"，critical、warning、suggestion 為規則字串陣列；檔案未寫 review 區塊時為 baseline "extend" 與三個空陣列）、subagentModel（物件：review、verify 為 AI 工具名稱對模型名稱字串的物件，choices 為 AI 工具名稱對模型名稱字串陣列的物件；檔案未寫 subagent_model 區塊時為三個空物件）與 builtinSubagentModels（引擎內建的子代理模型清單：AI 工具名稱對模型名稱字串陣列的物件，包含 `"claude": ["sonnet", "opus", "haiku", "fable"]`、`"agy": ["inherit", "pro", "flash", "flash_lite"]` 與 `"omp": ["@default", "@slow", "@smol", "@task", "@plan"]`，不隨 config 內容改變）。人眼輸出 SHALL 於標題空行之後、locale 行之前，以與其他行相同的標籤欄寬印出 schema 行：值為 config 的 schema 名稱，未設定時為 unset (spec-driven)。人眼輸出 SHALL 於 worktree 行之後、context 行之前，以與其他行相同的標籤欄寬印出 conversation 行：值為 config 的 conversation 值，未設定時為 unset (plain)。conversation 的值不在 plain、technical 之內時，人眼輸出與 `--json` SHALL 原樣顯示檔案裡的字串。人眼輸出 SHALL 於 rules 行之後、以與其他行相同的標籤欄寬印出 review 行：baseline 為 extend（含未設定）且三個清單皆空時值為 none，否則值為 `<baseline>, critical <n>, warning <n>, suggestion <n>`。fs 模式讀取 speclink/config.yaml；remote 模式 SHALL 經既有連線讀取 server 端 config 文件，人眼與 `--json` 輸出形狀與 fs 模式一致；離線或認證失效時 SHALL 沿用既有 remote 錯誤路徑以非零 exit code 結束且不輸出 payload。config 文件無法解析時 SHALL 沿用既有 fail-closed 行為：非零 exit code、stderr 指出檔案與解析原因。本機模式與 SDK 的 dispatch SHALL 經引擎的命令執行層執行本動詞，SHALL NOT 自行讀取檔案或儲存；remote 模式的 CLI 經連線取得 server 的文件後，SHALL 以同一個引擎解析與同一份輸出呈現。成功 exit code 0、輸出至 stdout；`--no-color` 下無 ANSI 色彩。人眼輸出 SHALL NOT 顯示 subagent_model。本次修訂為刻意變更：`--json` 的 `builtinSubagentModels` 新增 `"agy"` 與 `"omp"` 鍵，並於人眼輸出多一行 `conversation`、`--json` 於 `worktree` 之後多一個 `conversation` 欄位；其餘各行與既有 `--json` 欄位 SHALL 維持既有位元級輸出。
 
 #### Scenario: fs 模式顯示正典值
 
@@ -39,7 +44,7 @@ CLI SHALL 提供 speclink workflow-config show（旗標 `--json` 與 `--no-color
 #### Scenario: --json payload 形狀
 
 - **WHEN** 執行 speclink workflow-config show --json
-- **THEN** stdout 為 JSON，欄位 schema、locale、specLocale、tdd、audit、worktree、context、rules、review、subagentModel、builtinSubagentModels 一律 camelCase；未設定的 schema 為 null、未設定的 specLocale 為 null、未設定的 tdd 為 false、未設定的 worktree 為 false、未寫 review 區塊時 review 為 baseline "extend" 與 critical、warning、suggestion 三個空陣列、未寫 subagent_model 區塊時 subagentModel 為 `{"review":{},"verify":{},"choices":{}}`、builtinSubagentModels 含 `"claude": ["sonnet", "opus", "haiku", "fable"]`、`"agy": ["inherit", "pro", "flash", "flash_lite"]` 與 `"omp": ["@default", "@slow", "@smol", "@task", "@plan"]`
+- **THEN** stdout 為 JSON，欄位 schema、locale、specLocale、tdd、audit、worktree、conversation、context、rules、review、subagentModel、builtinSubagentModels 一律 camelCase；未設定的 schema 為 null、未設定的 specLocale 為 null、未設定的 tdd 為 false、未設定的 worktree 為 false、未設定的 conversation 為 null、未寫 review 區塊時 review 為 baseline "extend" 與 critical、warning、suggestion 三個空陣列、未寫 subagent_model 區塊時 subagentModel 為 `{"review":{},"verify":{},"choices":{}}`、builtinSubagentModels 含 `"claude": ["sonnet", "opus", "haiku", "fable"]`、`"agy": ["inherit", "pro", "flash", "flash_lite"]` 與 `"omp": ["@default", "@slow", "@smol", "@task", "@plan"]`
 
 #### Scenario: show 不應用環境變數覆寫
 
@@ -107,20 +112,39 @@ CLI SHALL 提供 speclink workflow-config show（旗標 `--json` 與 `--no-color
 - **WHEN** 分別執行 speclink workflow-config show --json 與 engine.dispatch(['workflow-config', 'show'])
 - **THEN** dispatch 解析出的物件與 CLI 的 stdout 經 JSON 解析後的值相等
 
+#### Scenario: 顯示對話用語的正典值
+
+- **WHEN** 執行 speclink workflow-config show --no-color 與 speclink workflow-config show --json
+- **THEN** exit code 0；人眼輸出於 worktree 行之後、context 行之前恰有一行 conversation，標籤欄寬與 worktree 行相同；--json 的 conversation 欄位值依 config 的 conversation 鍵而定
+
+##### Example: conversation 的值
+
+| config.yaml 的 conversation 鍵 | 人眼 conversation 行的值 | --json 的 conversation |
+| ------------------------------ | ------------------------ | ---------------------- |
+| 未寫 conversation | unset (plain) | null |
+| conversation: plain | plain | "plain" |
+| conversation: technical | technical | "technical" |
+| conversation: casual | casual | "casual" |
+
+#### Scenario: show 不套用 SPECLINK_CONVERSATION
+
+- **WHEN** 設定 SPECLINK_CONVERSATION=technical 且 speclink/config.yaml 未寫 conversation，執行 speclink workflow-config show --json
+- **THEN** payload 的 conversation 為 null（正典值，非解析後的有效值）
+
 
 <!-- @trace
-source: add-omp-tool
-updated: 2026-11-27T19:03:43+08:00
+source: add-omp-tool, conversation-wording-setting
+updated: 2026-12-03T17:48:26+08:00
 -->
 
 ---
 ### Requirement: workflow-config set 政策欄位寫入
 
-CLI SHALL 提供 speclink workflow-config set <key> <value>（旗標 --dry-run 與 --no-color，無 stdin），寫入政策欄位：key SHALL 限 locale、spec_locale、tdd、audit、worktree 五者，其他 key SHALL 以非零 exit code 拒絕且無檔案效果；tdd、audit 與 worktree 的 value SHALL 僅接受 true 或 false，其他值 SHALL 以非零 exit code 拒絕。locale 的 value SHALL 僅接受語系代碼 cn、tw、ja、en，spec_locale 的 value SHALL 僅接受 cn、tw、ja、en、auto；比對 SHALL 大小寫敏感（TW、CN、Auto 均非法）；空字串（移除鍵、回到未設定＝預設）SHALL 仍合法；其他值——含顯示名稱字串（如「繁體中文」「简体中文」）或 BCP 47 寫法（如 `zh-CN`）——SHALL 以非零 exit code 拒絕，stderr SHALL 指出欄位名、收到的值與合法代碼集合（含 `cn`），且無任何檔案效果；帶 --dry-run 時非法值 SHALL 同樣拒絕且 SHALL NOT 印出 diff。
+CLI SHALL 提供 speclink workflow-config set <key> <value>（旗標 --dry-run 與 --no-color，無 stdin），寫入政策欄位：key SHALL 限 locale、spec_locale、tdd、audit、worktree、conversation 六者，其他 key SHALL 以非零 exit code 拒絕且無檔案效果；tdd、audit 與 worktree 的 value SHALL 僅接受 true 或 false，其他值 SHALL 以非零 exit code 拒絕。locale 的 value SHALL 僅接受語系代碼 cn、tw、ja、en，spec_locale 的 value SHALL 僅接受 cn、tw、ja、en、auto；conversation 的 value SHALL 僅接受 plain、technical；比對 SHALL 大小寫敏感（TW、CN、Auto、Plain 均非法）；空字串（移除鍵、回到未設定＝預設）SHALL 仍合法；其他值——含顯示名稱字串（如「繁體中文」「简体中文」）或 BCP 47 寫法（如 `zh-CN`）——SHALL 以非零 exit code 拒絕，stderr SHALL 指出欄位名、收到的值與合法代碼集合（含 `cn`），且無任何檔案效果；帶 --dry-run 時非法值 SHALL 同樣拒絕且 SHALL NOT 印出 diff。值域檢查 SHALL 只及於本次指定的 key 與其 value：speclink/config.yaml 中其他政策鍵的現值即使不在合法值內（例如手改的 locale: 繁體中文 或 conversation: casual），SHALL NOT 使本次寫入被拒，該鍵的值 SHALL 維持不變；不在合法值內的 value SHALL NOT 能經 set 寫入，即使它與檔案的現值相同。
 
-set 的 CLI help 文字 SHALL 與實際接受的鍵集合一致：speclink workflow-config set --help 的子指令說明所列的政策鍵 SHALL 為前述五鍵，且逐字等同未知 key 錯誤訊息所列的鍵集合；<value> 參數說明 SHALL 指出僅接受 true 或 false 的三個鍵（tdd、audit、worktree）。speclink workflow-config --help 子指令一覽中 set 一列的說明 SHALL 與 set --help 的子指令說明同源同字面。help 輸出無 --json 面，--no-color 亦 SHALL NOT 改變其內容。此為刻意變更：`locale` 與 `spec_locale` 合法代碼集合與非法值錯誤訊息納入 `cn`，其餘成功訊息、diff 輸出、輸出去向與 exit code SHALL 維持既有位元級輸出。
+set 的 CLI help 文字 SHALL 與實際接受的鍵集合一致：speclink workflow-config set --help 的子指令說明所列的政策鍵 SHALL 為前述六鍵，且逐字等同未知 key 錯誤訊息所列的鍵集合；<value> 參數說明 SHALL 指出僅接受 true 或 false 的三個鍵（tdd、audit、worktree）。speclink workflow-config --help 子指令一覽中 set 一列的說明 SHALL 與 set --help 的子指令說明同源同字面。help 輸出無 --json 面，--no-color 亦 SHALL NOT 改變其內容。此為刻意變更：`locale` 與 `spec_locale` 合法代碼集合與非法值錯誤訊息納入 `cn`，鍵集合亦由五鍵增為六鍵（新增 `conversation`）；既有五鍵的其餘成功訊息、diff 輸出、輸出去向與 exit code SHALL 維持既有位元級輸出。
 
-寫入 SHALL 為文字層 read-modify-write：僅變動目標鍵所在的行或區塊，其餘行——含註解行、空行、未知頂層鍵與 schema 鍵下方的使用者自加內容——SHALL 逐位元保留（模板註解不再喪失）。tdd、audit 或 worktree 設為 false、locale 或 spec_locale 設為空字串時 SHALL 移除該鍵行（維持未設定＝預設語意），SHALL NOT 一併刪除其上方的註解行。新增原先不存在的政策鍵時 SHALL 依正典序（locale、spec_locale、tdd、audit、worktree）以連續區塊插於 schema 鍵行之後，區塊與前後內容行之間 SHALL 各恰一空行（相鄰處原已有空行時不重複補）；schema 鍵不存在時 SHALL 插於檔案最頂端。既有政策鍵 SHALL 原位改值、SHALL NOT 移動位置。寫入結果 SHALL 於落檔前重新解析並與目標狀態逐鍵等值比對，不等值 SHALL fail-closed 拒絕寫入且原檔逐位元不變。
+寫入 SHALL 為文字層 read-modify-write：僅變動目標鍵所在的行或區塊，其餘行——含註解行、空行、未知頂層鍵與 schema 鍵下方的使用者自加內容——SHALL 逐位元保留（模板註解不再喪失）；唯一的例外是移除鍵時多出來的一行空行，依需求「移除鍵或區塊時收掉多出來的空行」移除。tdd、audit 或 worktree 設為 false、locale、spec_locale 或 conversation 設為空字串時 SHALL 移除該鍵行（維持未設定＝預設語意），SHALL NOT 一併刪除其上方的註解行。新增原先不存在的政策鍵時 SHALL 依正典序（locale、spec_locale、tdd、audit、worktree、conversation）以連續區塊插於 schema 鍵行之後，區塊與前後內容行之間 SHALL 各恰一空行（相鄰處原已有空行時不重複補）；schema 鍵不存在時 SHALL 插於檔案最頂端。既有政策鍵 SHALL 原位改值、SHALL NOT 移動位置。寫入結果 SHALL 於落檔前重新解析並與目標狀態逐鍵等值比對，不等值 SHALL fail-closed 拒絕寫入且原檔逐位元不變。
 
 帶 --dry-run 時 SHALL 於 stdout 印出變更前後的 unified diff、SHALL NOT 寫入任何檔案、exit code 0；無變更時 diff 為空。fs 模式寫入 speclink/config.yaml；remote 模式 SHALL 先經連線讀取 server 端 config 現行內容與版本，套用同一改寫、寫回時附帶讀得的版本——server 端版本已前進（他人並行改寫）時 SHALL 以非零 exit code 失敗、stderr 提示重新執行，SHALL NOT 覆蓋他人寫入；版本識別 SHALL NOT 出現在指令介面。連線離線或認證失效時 SHALL 以非零 exit code 失敗並輸出語義化訊息，SHALL NOT 暫存或排隊寫入。config 文件無法解析時 SHALL fail-closed 拒絕寫入（重寫壞檔會毀掉使用者內容）。成功 exit code 0、stdout 單行成功訊息。
 
@@ -137,7 +161,7 @@ set 的 CLI help 文字 SHALL 與實際接受的鍵集合一致：speclink workf
 #### Scenario: 註解與空行逐位元保留
 
 - **WHEN** config.yaml 含模板註解與使用者自加的註解行，執行任一合法的 set 寫入
-- **THEN** exit code 0；除目標鍵所在行與插入區塊外，檔案所有行（含全部註解與空行）逐位元不變
+- **THEN** exit code 0；除目標鍵所在行、插入區塊與依需求「移除鍵或區塊時收掉多出來的空行」收掉的空行外，檔案所有行（含全部註解與空行）逐位元不變
 
 #### Scenario: 檔尾既有鍵原位改值不搬家
 
@@ -157,12 +181,12 @@ set 的 CLI help 文字 SHALL 與實際接受的鍵集合一致：speclink workf
 #### Scenario: 未知 key 拒絕
 
 - **WHEN** 執行 speclink workflow-config set theme dark
-- **THEN** exit code 非 0，stderr 指出 key 限 locale、spec_locale、tdd、audit、worktree；speclink/config.yaml 逐位元不變
+- **THEN** exit code 非 0，stderr 指出 key 限 locale、spec_locale、tdd、audit、worktree、conversation；speclink/config.yaml 逐位元不變
 
 #### Scenario: set --help 列出全部政策鍵
 
 - **WHEN** 執行 speclink workflow-config set --help
-- **THEN** exit code 0；stdout 的子指令說明所列政策鍵為 locale、spec_locale、tdd、audit、worktree，與未知 key 錯誤訊息所列的鍵集合逐字相同
+- **THEN** exit code 0；stdout 的子指令說明所列政策鍵為 locale、spec_locale、tdd、audit、worktree、conversation，與未知 key 錯誤訊息所列的鍵集合逐字相同
 
 #### Scenario: set --help 標明布林鍵的合法值
 
@@ -172,7 +196,7 @@ set 的 CLI help 文字 SHALL 與實際接受的鍵集合一致：speclink workf
 #### Scenario: 父層 help 的 set 說明同源
 
 - **WHEN** 執行 speclink workflow-config --help
-- **THEN** exit code 0；子指令一覽中 set 一列的說明與 speclink workflow-config set --help 的子指令說明字面相同（同樣列出五個政策鍵）
+- **THEN** exit code 0；子指令一覽中 set 一列的說明與 speclink workflow-config set --help 的子指令說明字面相同（同樣列出六個政策鍵）
 
 #### Scenario: 非法布林值拒絕
 
@@ -222,12 +246,55 @@ set 的 CLI help 文字 SHALL 與實際接受的鍵集合一致：speclink workf
 - **WHEN** speclink/config.yaml 含 YAML 語法錯誤，執行 speclink workflow-config set locale tw
 - **THEN** exit code 非 0，stderr 指出該檔無法解析、寫入已拒絕；檔案逐位元不變
 
----
+#### Scenario: 設定對話用語
 
+- **WHEN** speclink/config.yaml 含 schema 與 locale: tw 而無 conversation，執行 speclink workflow-config set conversation technical
+- **THEN** exit code 0，stdout 單行成功訊息；config.yaml 含 conversation: technical，以獨立區塊插在 schema 之下（同批缺多個鍵時排在區塊的最後），其餘行逐位元不變
+
+#### Scenario: 明寫 plain 時保留鍵行
+
+- **WHEN** speclink/config.yaml 含 conversation: technical，執行 speclink workflow-config set conversation plain
+- **THEN** exit code 0；config.yaml 的 conversation 行原位改為 conversation: plain（不移除鍵行），其餘行逐位元不變
+
+#### Scenario: 空字串移除對話用語的鍵
+
+- **WHEN** speclink/config.yaml 含 conversation: technical，執行 speclink workflow-config set conversation ''
+- **THEN** exit code 0；config.yaml 不含 conversation 鍵，該鍵上方的註解行仍在
+
+#### Scenario: 非法的對話用語值拒絕
+
+- **WHEN** 執行 speclink workflow-config set conversation 白話，以及帶 --dry-run 再執行一次
+- **THEN** 兩次的 exit code 都非 0，stdout 無 diff 輸出，stderr 指出 conversation 欄位、收到的值「白話」與合法值 plain、technical；speclink/config.yaml 逐位元不變
+
+##### Example: conversation 值域判定
+
+| key | value | 結果 |
+| --- | ----- | ---- |
+| conversation | plain | 成功 |
+| conversation | technical | 成功 |
+| conversation | 空字串 | 成功（移除鍵） |
+| conversation | Plain | 拒絕（大小寫敏感） |
+| conversation | 白話 | 拒絕 |
+| conversation | true | 拒絕 |
+
+#### Scenario: 其他政策鍵的值域外現值不擋寫入
+
+- **WHEN** speclink/config.yaml 含 schema、locale: 繁體中文 與 conversation: casual，執行 speclink workflow-config set tdd true
+- **THEN** exit code 0；config.yaml 含 tdd: true，locale 的值仍為「繁體中文」，conversation 的值仍為 casual
+
+#### Scenario: 值域外的現值不能經 set 再寫入
+
+- **WHEN** speclink/config.yaml 含 conversation: casual，執行 speclink workflow-config set conversation casual
+- **THEN** exit code 非 0，stderr 指出 conversation 欄位、收到的值 casual 與合法值 plain、technical；speclink/config.yaml 逐位元不變
+
+#### Scenario: remote 模式寫入對話用語
+
+- **WHEN** 於 remote 模式執行 speclink workflow-config set conversation technical，分別在連線正常、server 端 config 在讀取後已被他人改寫、連線離線、認證失效四種情況下
+- **THEN** 連線正常時 exit code 0 且 server 端 config 含 conversation: technical；被他人改寫時 exit code 非 0、stderr 提示重新執行、server 端內容維持他人寫入的版本；離線或認證失效時 exit code 非 0、stderr 輸出語義化訊息，不暫存也不排隊寫入
 
 <!-- @trace
-source: add-cn-locale
-updated: 2026-11-27T21:49:33+08:00
+source: add-cn-locale, desktop-conversation-wording-setting
+updated: 2026-12-03T23:27:55+08:00
 -->
 
 ---
@@ -305,7 +372,11 @@ updated: 2026-10-25T21:44:20+08:00
 ---
 ### Requirement: 工作流政策的正典歸屬與三層解析順序
 
-工作流政策欄位（locale、spec_locale、tdd、audit、worktree）的正典值 SHALL 儲存於 speclink/config.yaml（經儲存介面讀取）。有效值 SHALL 依下列順序解析，先命中者勝：SPECLINK_LOCALE／SPECLINK_SPEC_LOCALE／SPECLINK_TDD／SPECLINK_AUDIT／SPECLINK_WORKTREE 環境變數 ＞ speclink/config.yaml ＞ 內建預設（locale 未設定＝English、tdd 與 audit 與 worktree＝false）。.speclink.yaml 的同名鍵 SHALL 一律不生效且不產生任何警告（五鍵一致）。布林環境變數僅接受 true 或 false，其他值 SHALL 視為未設定並落到下一層。
+工作流政策欄位（locale、spec_locale、tdd、audit、worktree、conversation）的正典值 SHALL 儲存於 speclink/config.yaml（經儲存介面讀取）。有效值 SHALL 依下列順序解析，先命中者勝：SPECLINK_LOCALE／SPECLINK_SPEC_LOCALE／SPECLINK_TDD／SPECLINK_AUDIT／SPECLINK_WORKTREE／SPECLINK_CONVERSATION 環境變數 ＞ speclink/config.yaml ＞ 內建預設（locale 未設定＝English、tdd 與 audit 與 worktree＝false、conversation＝plain）。.speclink.yaml 的同名鍵 SHALL 一律不生效且不產生任何警告（六鍵一致）。布林環境變數僅接受 true 或 false，其他值 SHALL 視為未設定並落到下一層。
+
+conversation（對話用語）的合法值 SHALL 為 plain 與 technical 兩個。SPECLINK_CONVERSATION 去除頭尾空白後僅接受 plain 或 technical（不分大小寫），其他值 SHALL 視為未設定並落到下一層，SHALL NOT 輸出錯誤。speclink/config.yaml 的 conversation 是字串但不是 plain 也不是 technical 時（比對大小寫敏感），解析 SHALL 視為未設定並落到內建預設 plain，SHALL NOT 讓讀取政策的指令失敗；值不是字串時 SHALL 照型別不符處理（fail-closed）。conversation 的有效值 SHALL 由 speclink workflow-config conversation 回報（見需求「workflow-config conversation 動詞」）。
+
+政策欄位由五個增為六個屬刻意變更：既有五個欄位的解析結果與所有輸出 SHALL 維持既有位元級輸出。
 
 workflow-config set SHALL 接受 worktree 鍵（值 true 或 false，非法值的錯誤行為與既有政策鍵一致：非零 exit code、stderr 說明）；workflow-config show 的人眼輸出與 --json payload SHALL 呈現 worktree 欄位（camelCase 欄位名 worktree，布林）。
 
@@ -363,10 +434,43 @@ speclink/config.yaml 檔案存在但無法解析（YAML 語法錯誤或型別不
 - **WHEN** speclink/config.yaml 設定 worktree: false，設定環境變數 SPECLINK_WORKTREE=true，執行讀取政策的指令
 - **THEN** 有效 worktree 值為 true
 
+#### Scenario: 對話用語依三層解析
+
+- **WHEN** 依下表設定 SPECLINK_CONVERSATION 與 speclink/config.yaml 的 conversation，執行 speclink workflow-config conversation
+- **THEN** exit code 為 0，stdout 是下表「有效值」欄的那一行，stderr 無任何輸出
+
+##### Example: 對話用語的有效值
+
+| SPECLINK_CONVERSATION | speclink/config.yaml | 有效值 |
+| --------------------- | -------------------- | ------ |
+| 未設定 | 未寫 conversation | plain |
+| 未設定 | conversation: technical | technical |
+| 未設定 | conversation: plain | plain |
+| technical | conversation: plain | technical |
+| plain | conversation: technical | plain |
+| Technical | 未寫 conversation | technical |
+| casual | conversation: technical | technical |
+| 空字串 | conversation: technical | technical |
+
+#### Scenario: 設定檔的對話用語不在合法值內時視為未設定
+
+- **WHEN** speclink/config.yaml 寫 conversation: casual，未設定 SPECLINK_CONVERSATION，執行 speclink workflow-config conversation 與 speclink instructions proposal --change 某 change --json
+- **THEN** 兩個指令的 exit code 都是 0；第一個指令的 stdout 是 plain；第二個指令照常輸出 payload，stderr 無任何警告
+
+#### Scenario: 對話用語的值不是字串時 fail-closed
+
+- **WHEN** speclink/config.yaml 寫 conversation: [plain, technical]，執行 speclink workflow-config conversation
+- **THEN** exit code 非 0，stderr 指出 speclink/config.yaml 與解析原因，stdout 無輸出
+
+#### Scenario: .speclink.yaml 的 conversation 不生效
+
+- **WHEN** .speclink.yaml 寫 conversation: technical 而 speclink/config.yaml 未寫 conversation，執行 speclink workflow-config conversation
+- **THEN** exit code 為 0，stdout 是 plain，stderr 無任何警告
+
 
 <!-- @trace
-source: spec-dir-path-rewrite
-updated: 2026-10-25T21:44:20+08:00
+source: conversation-wording-setting
+updated: 2026-12-03T17:48:26+08:00
 -->
 
 ---
@@ -461,7 +565,7 @@ CLI SHALL 提供兩個寫入子指令，皆支援 --dry-run 與 --no-color：
 - speclink workflow-config review <critical|warning|suggestion> --stdin：以 stdin 整段代換該清單——一行一條、頭尾空白去除、空行忽略；stdin 為空或只有空白時 SHALL 移除該清單鍵。未帶 --stdin 時 SHALL 以非零 exit code 於 stderr 說明用法，且無檔案效果。
 - speclink workflow-config review baseline <extend|replace>：寫 replace 時 SHALL 寫入 baseline: replace；寫 extend 時 SHALL 移除 baseline 鍵（省略即預設）。
 
-寫入後 baseline 鍵缺席且三個清單皆空時，SHALL 移除整個 review 鍵。第一個參數不是 critical、warning、suggestion、baseline 之一，或 baseline 的值不是 extend、replace 時，SHALL 以非零 exit code 拒絕且無檔案效果。寫入 SHALL 僅代換 review 區塊——config.yaml 的其他鍵、註解與空行逐位元保留，review 區塊內的註解不保留；以 YAML 保留字元（反引號、at 符號等）開頭的條目 SHALL 自動加引號，讀回時條目值逐字元一致。--dry-run 行為、remote 模式的讀-改-寫與版本衝突處理、離線與認證失效、壞檔 fail-closed SHALL 與 workflow-config set 政策欄位寫入一致。成功 exit code 0、stdout 單行成功訊息；--no-color 下無 ANSI 色彩。
+寫入後 baseline 鍵缺席且三個清單皆空時，SHALL 移除整個 review 鍵。第一個參數不是 critical、warning、suggestion、baseline 之一，或 baseline 的值不是 extend、replace 時，SHALL 以非零 exit code 拒絕且無檔案效果。寫入 SHALL 僅代換 review 區塊——config.yaml 的其他鍵、註解與空行逐位元保留（移除整個 review 鍵時多出來的一行空行例外，依需求「移除鍵或區塊時收掉多出來的空行」移除），review 區塊內的註解不保留；以 YAML 保留字元（反引號、at 符號等）開頭的條目 SHALL 自動加引號，讀回時條目值逐字元一致。--dry-run 行為、remote 模式的讀-改-寫與版本衝突處理、離線與認證失效、壞檔 fail-closed SHALL 與 workflow-config set 政策欄位寫入一致。成功 exit code 0、stdout 單行成功訊息；--no-color 下無 ANSI 色彩。
 
 #### Scenario: 清單整段代換
 
@@ -515,8 +619,8 @@ CLI SHALL 提供兩個寫入子指令，皆支援 --dry-run 與 --no-color：
 
 
 <!-- @trace
-source: spec-dir-path-rewrite
-updated: 2026-10-25T21:44:20+08:00
+source: desktop-conversation-wording-setting
+updated: 2026-12-03T23:27:55+08:00
 -->
 
 ---
@@ -672,7 +776,7 @@ CLI SHALL 提供 speclink workflow-config subagent-model 的三個寫入形式�
 - speclink workflow-config subagent-model review <tool> <model> 與 speclink workflow-config subagent-model verify <tool> <model>：把該站該 AI 工具的模型設為 <model>（去除頭尾空白）；<model> 為空字串或只有空白時 SHALL 移除該格（回到沿用主對話）。這兩個形式沒有 stdin。
 - speclink workflow-config subagent-model choices <tool> --stdin：以 stdin 整段代換該 AI 工具的自訂清單——一行一條、頭尾空白去除、空行略過；stdin 為空或只有空白時 SHALL 移除該 AI 工具的清單。未帶 --stdin 時 SHALL 以非零 exit code 於 stderr 說明用法，且無檔案效果。
 
-寫入後 review、verify、choices 皆空時，SHALL 移除整個 subagent_model 鍵。第一個參數不是 review、verify、choices 之一，或 <tool> 不是 kebab-case（規則同 subagent_model 區塊的 AI 工具名稱）時，SHALL 以非零 exit code 拒絕，stderr 列出合法值或名稱規則，且無檔案效果。寫入 SHALL 僅代換 subagent_model 區塊——config.yaml 的其他鍵、註解與空行逐位元保留；區塊內的註解不保留，AI 工具名稱依字母序寫出；以 YAML 保留字元開頭的模型名稱 SHALL 自動加引號，讀回時逐字元一致。--dry-run 行為、remote 模式的讀-改-寫與版本衝突處理、離線與認證失效、壞檔 fail-closed SHALL 與 workflow-config set 政策欄位寫入一致。成功 exit code 0、stdout 單行成功訊息；--no-color 下無 ANSI 色彩。
+寫入後 review、verify、choices 皆空時，SHALL 移除整個 subagent_model 鍵。第一個參數不是 review、verify、choices 之一，或 <tool> 不是 kebab-case（規則同 subagent_model 區塊的 AI 工具名稱）時，SHALL 以非零 exit code 拒絕，stderr 列出合法值或名稱規則，且無檔案效果。寫入 SHALL 僅代換 subagent_model 區塊——config.yaml 的其他鍵、註解與空行逐位元保留（移除整個 subagent_model 鍵時多出來的一行空行例外，依需求「移除鍵或區塊時收掉多出來的空行」移除）；區塊內的註解不保留，AI 工具名稱依字母序寫出；以 YAML 保留字元開頭的模型名稱 SHALL 自動加引號，讀回時逐字元一致。--dry-run 行為、remote 模式的讀-改-寫與版本衝突處理、離線與認證失效、壞檔 fail-closed SHALL 與 workflow-config set 政策欄位寫入一致。成功 exit code 0、stdout 單行成功訊息；--no-color 下無 ANSI 色彩。
 
 寫入結果與寫入前的 subagent_model 區塊相同時（例如移除一個沒設定的格子、設成現有的值，或以空 stdin 移除一份不存在的清單），SHALL NOT 改寫區塊：speclink/config.yaml 逐位元不變，stdout 的成功訊息為 `✓ <鍵路徑> unchanged`。
 
@@ -747,9 +851,10 @@ CLI SHALL 提供 speclink workflow-config subagent-model 的三個寫入形式�
 - **WHEN** 於 remote 模式執行 speclink workflow-config subagent-model choices codex --stdin，而讀取後到寫入前另一個 client 已改寫 config
 - **THEN** exit code 非 0，stderr 說明版本衝突並提示重跑指令；server 端 config 維持另一個 client 寫入的內容
 
+
 <!-- @trace
-source: station-subagent-model
-updated: 2026-11-10T15:30:10+08:00
+source: desktop-conversation-wording-setting
+updated: 2026-12-03T23:27:55+08:00
 -->
 
 ---
@@ -831,14 +936,14 @@ updated: 2026-11-11T15:31:28+08:00
 ---
 ### Requirement: workflow-config set 的說明寫出空值的作用
 
-`speclink workflow-config set --help` 的輸出 SHALL 在 `<VALUE>` 的說明裡寫出：空字串會把 `locale` 或 `spec_locale` 設回未設定。這句說明 SHALL 是英文，含 `an empty value unsets locale or spec_locale` 這段文字；說明文字不隨 `locale` 是 `tw`、`ja`、`en` 或未設定而改變。`--help` SHALL 照舊印到 stdout、exit code 0、不讀 stdin；`--no-color` 下的文字相同。
+`speclink workflow-config set --help` 的輸出 SHALL 在 `<VALUE>` 的說明裡寫出：空字串會把 `locale`、`spec_locale` 或 `conversation` 設回未設定；`conversation` 只收 `plain` 或 `technical`。這句說明 SHALL 是英文，含 `an empty value unsets locale, spec_locale or conversation` 與 `conversation takes plain or technical` 這兩段文字；說明文字不隨 `locale` 是 `tw`、`ja`、`en` 或未設定而改變。`--help` SHALL 照舊印到 stdout、exit code 0、不讀 stdin；`--no-color` 下的文字相同。
 
-本需求只改說明文字。`workflow-config set` 的行為 SHALL 維持「workflow-config set 政策欄位寫入」的規定：`locale` 或 `spec_locale` 的值是空字串時移除那個鍵；`tdd`、`audit`、`worktree` 不接受空字串。
+本需求只改說明文字。`workflow-config set` 的行為 SHALL 維持「workflow-config set 政策欄位寫入」的規定：`locale`、`spec_locale` 或 `conversation` 的值是空字串時移除那個鍵；`tdd`、`audit`、`worktree` 不接受空字串。
 
 #### Scenario: 說明寫出空值的作用
 
 - **WHEN** 執行 `speclink workflow-config set --help`
-- **THEN** exit code 是 0；stdout 的 `<VALUE>` 說明含 `an empty value unsets locale or spec_locale`，並照舊含 `tdd/audit/worktree take true or false`
+- **THEN** exit code 是 0；stdout 的 `<VALUE>` 說明含 `an empty value unsets locale, spec_locale or conversation` 與 `conversation takes plain or technical`，並照舊含 `tdd/audit/worktree take true or false`
 
 #### Scenario: 空值照舊移除語言的鍵
 
@@ -850,9 +955,15 @@ updated: 2026-11-11T15:31:28+08:00
 - **WHEN** 執行 `speclink workflow-config set tdd ''`
 - **THEN** exit code 不是 0，錯誤碼是 `invalid_argv`，設定檔沒有被改動
 
+#### Scenario: 空值移除對話用語的鍵
+
+- **WHEN** 專案的 `conversation` 是 `technical`，執行 `speclink workflow-config set conversation ''`，之後執行 `speclink workflow-config show --json`
+- **THEN** 兩次的 exit code 都是 0；show 的 `conversation` 是 `null`
+
+
 <!-- @trace
-source: sdk-command-names-and-transfer-reasons
-updated: 2026-11-20T15:39:51+08:00
+source: conversation-wording-setting
+updated: 2026-12-03T17:48:26+08:00
 -->
 
 ---
@@ -1043,4 +1154,248 @@ speclink instructions <代號> --change <名> 的 `<代號>` 不是 `apply`、�
 <!-- @trace
 source: spec-names-and-instructions-ids
 updated: 2026-11-24T22:27:56+08:00
+-->
+
+---
+### Requirement: workflow-config conversation 動詞
+
+CLI SHALL 提供 speclink workflow-config conversation（旗標 --json 與 --no-color，無 stdin），印出對話用語的有效值：依「工作流政策的正典歸屬與三層解析順序」解析後的 plain 或 technical。這個動詞 SHALL 是唯讀的，SHALL NOT 改動任何檔案或文件。
+
+輸出：
+
+- 人眼輸出 SHALL 是 stdout 的一行，內容恰為 plain 或 technical，沒有標籤、沒有 ANSI 色彩；--no-color 下的輸出相同。
+- 帶 --json 時 stdout SHALL 是一個 JSON 物件，恰有一個欄位 conversation（字串，值為 "plain" 或 "technical"）。
+- 輸出 SHALL NOT 隨 locale 是 tw、ja、en 或未設定而改變。
+- 成功時 exit code 0，stderr 無輸出。
+
+失敗：
+
+- config 文件無法解析時 SHALL 沿用既有 fail-closed 行為：非零 exit code、stderr 指出檔案與解析原因、stdout 無輸出；環境變數 SHALL NOT 讓壞檔被忽略。
+- 指令後面多帶位置參數時 SHALL 以非零 exit code 拒絕，stderr 說明用法錯誤，SHALL NOT 把該參數當成要寫入的值。
+
+三種形態：
+
+- 本機模式讀 speclink/config.yaml，環境變數取自執行 CLI 的程序。
+- remote 模式 SHALL 經既有連線讀取 server 端 config 文件，再套用執行 CLI 那台電腦的 SPECLINK_CONVERSATION；連線離線或認證失效時 SHALL 以非零 exit code 失敗並輸出語義化訊息，SHALL NOT 以內建預設代替。這個動詞不寫入，所以沒有 revision 衝突的情況。
+- SDK 的 dispatch SHALL 接受 ['workflow-config', 'conversation']，解析出的物件與 CLI 帶 --json 的輸出相等；createEngine 的 dispatch SHALL 套用 Node 程序的 SPECLINK_CONVERSATION，宿主套件（createHost）的 dispatch SHALL NOT 讀取環境變數。
+
+這個動詞 SHALL 沿用讀流程設定的引擎命令：宿主的 beforeCommand 掛鉤收到的 `command` SHALL 是 workflow-config-show，`commandNames` SHALL NOT 因本動詞新增名稱，HTTP 入口 SHALL NOT 新增路由。beforeCommand 掛鉤的 `read` SHALL 接受這個動詞（它不寫入任何文件）。
+
+#### Scenario: 人眼輸出一行有效值
+
+- **WHEN** speclink/config.yaml 寫 conversation: technical，執行 speclink workflow-config conversation 與 speclink workflow-config conversation --no-color
+- **THEN** 兩次的 exit code 都是 0，stdout 都恰為一行 technical，不含 ANSI 色彩；stderr 無輸出
+
+#### Scenario: --json 的 payload 形狀
+
+- **WHEN** speclink/config.yaml 未寫 conversation，執行 speclink workflow-config conversation --json
+- **THEN** exit code 0；stdout 經 JSON 解析後是 {"conversation":"plain"}，沒有其他欄位
+
+#### Scenario: 環境變數覆寫有效值但不改檔案
+
+- **WHEN** speclink/config.yaml 寫 conversation: plain，設定 SPECLINK_CONVERSATION=technical，執行 speclink workflow-config conversation
+- **THEN** exit code 0，stdout 是 technical；speclink/config.yaml 逐位元不變
+
+#### Scenario: 輸出不隨 locale 改變
+
+- **WHEN** locale 分別是 tw、ja、en 與未設定，conversation 未設定，執行 speclink workflow-config conversation
+- **THEN** 四次的 stdout 都是同一行 plain
+
+#### Scenario: 壞 config fail-closed
+
+- **WHEN** speclink/config.yaml 含 YAML 語法錯誤，且設定 SPECLINK_CONVERSATION=technical，執行 speclink workflow-config conversation
+- **THEN** exit code 非 0，stderr 指出該檔與解析原因，stdout 無輸出
+
+#### Scenario: 多帶參數時拒絕
+
+- **WHEN** 執行 speclink workflow-config conversation technical
+- **THEN** exit code 非 0，stderr 說明用法錯誤，stdout 無輸出；speclink/config.yaml 逐位元不變
+
+#### Scenario: remote 模式套用本機的環境變數
+
+- **WHEN** 於 remote 綁定的 workspace，server 端 config 寫 conversation: plain，本機設定 SPECLINK_CONVERSATION=technical，執行 speclink workflow-config conversation --json
+- **THEN** exit code 0；stdout 經 JSON 解析後是 {"conversation":"technical"}；server 端文件不變
+
+#### Scenario: remote 模式離線或認證失效
+
+- **WHEN** 於 remote 綁定的 workspace，連線離線或認證失效，執行 speclink workflow-config conversation
+- **THEN** exit code 非 0，stderr 輸出語義化訊息，stdout 無輸出（不印 plain）
+
+#### Scenario: dispatch 與 CLI 的結果相等
+
+- **WHEN** 同一 workspace 內分別執行 speclink workflow-config conversation --json 與 engine.dispatch(['workflow-config', 'conversation'])
+- **THEN** dispatch 解析出的物件與 CLI 的 stdout 經 JSON 解析後的值相等
+
+#### Scenario: 不新增命令名稱
+
+- **WHEN** 宿主的 beforeCommand 記下每次收到的 `command`，之後經 host.dispatch 執行 workflow-config conversation，並讀取 `commandNames`
+- **THEN** 記下的名稱是 workflow-config-show；`commandNames` 沒有任何為這個動詞新增的名稱
+
+#### Scenario: 掛鉤的 read 可以讀有效值
+
+- **WHEN** 宿主的 beforeCommand 在執行期間呼叫 read(['workflow-config', 'conversation'])
+- **THEN** read 回傳含 conversation 欄位的物件，不以 invalid_argv 拒絕，儲存沒有收到寫入
+
+
+<!-- @trace
+source: remote-stale-stamp-guard
+updated: 2026-12-26T15:33:29+08:00
+-->
+
+---
+### Requirement: 移除鍵或區塊時收掉多出來的空行
+
+speclink/config.yaml 的寫入移除鍵或區塊時，SHALL 依下表一併移除多出來的一行空行。
+
+- 新增時恰補一行空行的情況下（speclink init 產生的範本屬於這種情況），「新增再移除」同一個鍵或區塊之後，檔案 SHALL 與新增前逐位元相同。
+- 新增時補的空行不是恰一行時，移除仍照下表收一行，所以檔案與新增前 SHALL 恰差一行空行，之後再來回 SHALL NOT 繼續增減。這有兩種情況：插入位置的前後都是內容行，新增時補了兩行（來回一次後多一行）；附加到檔尾而檔尾原本就有一行空行，新增時沒有補（來回一次後少一行）。
+
+這條規則適用於 speclink/config.yaml 的每一種文字層寫入：
+
+- speclink workflow-config set、context、rules、review、subagent-model 五個寫入子指令（含 --dry-run 印出的 diff）。
+- Desktop 專案設定各頁的儲存（產出政策、專案說明、產出規則、審查規則、子代理模型）。
+- remote 模式寫入 server 端 config 文件；版本衝突、離線與認證失效的處理 SHALL 與 workflow-config set 政策欄位寫入一致。
+
+「被移除段」是一次寫入裡連續被移除的行，可以含多個相鄰的鍵或區塊。判斷只看被移除段前後最近的留下來的行：
+
+| 被移除段的前一行 | 被移除段的後一行 | 處理 |
+| ---------------- | ---------------- | ---- |
+| 空行 | 空行 | 移除後一行空行 |
+| 沒有（被移除段在檔案開頭） | 空行 | 移除後一行空行 |
+| 空行 | 沒有（被移除段在檔案結尾） | 移除前一行空行 |
+| 其他組合（任一側是註解或內容行，或兩側都沒有） | — | 不移除空行 |
+
+- 「空行」指只含空白字元的行。
+- 每一段被移除段 SHALL 最多多移除一行空行；使用者原本寫的連續多行空行 SHALL 只少一行。
+- 註解行與內容行 SHALL NOT 因這條規則被移除。
+- 收掉空行會讓設定檔任何鍵的值與這次寫入的目標狀態不同時（那一行空行屬於前一個多行文字值的結尾，例如結尾留了一行空行的 context），這次寫入 SHALL NOT 收任何空行；寫入 SHALL 照常成功，SHALL NOT 因這條規則被拒絕。
+- 沒有移除任何鍵或區塊的寫入（新增鍵、原位改值、代換區塊）SHALL NOT 改動任何空行。
+- 同一次寫入同時移除與新增鍵時，新增的區塊 SHALL 仍依「workflow-config set 政策欄位寫入」的插入規則，與前後內容行之間各恰一空行。
+
+#### Scenario: 新增再移除政策鍵回到原文
+
+- **WHEN** speclink/config.yaml 是 speclink init 產生的範本（schema 行之後是一行空行與註解），依序執行 speclink workflow-config set conversation technical 與 speclink workflow-config set conversation ""
+- **THEN** 兩次 exit code 都是 0；第二次之後 speclink/config.yaml 與第一次之前逐位元相同
+
+##### Example: 各寫入子指令的來回
+
+| 新增 | 移除 | 第二次之後的 speclink/config.yaml |
+| ---- | ---- | --------------------------------- |
+| set tdd true | set tdd false | 與新增前逐位元相同 |
+| set locale tw | set locale "" | 與新增前逐位元相同 |
+| context --stdin（一行） | context --stdin（空） | 與新增前逐位元相同 |
+| rules proposal --stdin（一行） | rules proposal --stdin（空） | 與新增前逐位元相同 |
+| review critical --stdin（一行） | review critical --stdin（空） | 與新增前逐位元相同 |
+| subagent-model review claude opus | subagent-model review claude "" | 與新增前逐位元相同 |
+
+#### Scenario: 依被移除段的前後一行決定收不收空行
+
+- **WHEN** 依下表的寫入前內容執行 speclink workflow-config set tdd false
+- **THEN** exit code 0；speclink/config.yaml 恰為下表「寫入後」欄的內容
+
+##### Example: 前後一行的組合
+
+| 寫入前（依序的各行） | 寫入後（依序的各行） | 說明 |
+| -------------------- | -------------------- | ---- |
+| schema: spec-driven、空行、tdd: true、空行、# 註解 | schema: spec-driven、空行、# 註解 | 兩側都是空行，收掉一行 |
+| tdd: true、空行、# 註解 | # 註解 | 在檔案開頭，收掉後一行空行 |
+| schema: spec-driven、空行、tdd: true | schema: spec-driven | 在檔案結尾，收掉前一行空行 |
+| schema: spec-driven、# 說明 tdd、tdd: true、空行、# 註解 | schema: spec-driven、# 說明 tdd、空行、# 註解 | 前一行是註解，不收 |
+| schema: spec-driven、空行、空行、tdd: true、空行、# 註解 | schema: spec-driven、空行、空行、# 註解 | 使用者原本的兩行空行只少一行 |
+
+#### Scenario: 新增時補的空行不是恰一行時差一行後不再增減
+
+- **WHEN** 依下表的新增前內容，把「新增」與「移除」兩個指令依序執行兩輪
+- **THEN** 每次 exit code 都是 0；第一輪之後 speclink/config.yaml 恰為下表「第一輪之後」欄的內容，第二輪之後與第一輪之後逐位元相同
+
+##### Example: 差一行的兩種情況
+
+| 新增前（依序的各行） | 新增 | 移除 | 第一輪之後（依序的各行） |
+| -------------------- | ---- | ---- | ------------------------ |
+| schema: spec-driven、context: foo | set tdd true | set tdd false | schema: spec-driven、空行、context: foo |
+| schema: spec-driven、空行 | rules proposal --stdin（一行） | rules proposal --stdin（空） | schema: spec-driven |
+
+#### Scenario: 空行屬於前一個值時不收
+
+- **WHEN** speclink/config.yaml 依序為 schema: spec-driven、空行、`context: |+`、縮排兩格的 foo、空行（context 的值是 foo 加兩個換行），依序執行 speclink workflow-config rules proposal --stdin（一行規則）與 speclink workflow-config rules proposal --stdin（空）
+- **THEN** 兩次 exit code 都是 0；第二次之後 speclink/config.yaml 與第一次之前逐位元相同，context 的值仍是 foo 加兩個換行
+
+#### Scenario: 沒有移除時空行不變
+
+- **WHEN** speclink/config.yaml 含 locale: tw 與連續兩行空行，執行 speclink workflow-config set locale ja
+- **THEN** exit code 0；只有 locale 行改為 locale: ja，兩行空行與其他各行逐位元不變
+
+#### Scenario: dry-run 的 diff 顯示多移除的空行
+
+- **WHEN** speclink/config.yaml 依序為 schema: spec-driven、空行、tdd: true、空行、# 註解，執行 speclink workflow-config set tdd false --dry-run
+- **THEN** exit code 0；stdout 的 unified diff 恰有兩行以 `-` 開頭的變更行（tdd: true 與一行空行），沒有以 `+` 開頭的變更行；speclink/config.yaml 逐位元不變
+
+<!-- @trace
+source: desktop-conversation-wording-setting
+updated: 2026-12-03T23:27:55+08:00
+-->
+
+---
+### Requirement: 連到遠端時切換 worktree 政策
+
+在連到遠端的 checkout 執行 `speclink workflow-config set worktree <值>` 時，SHALL 依下列順序執行，和本機專案相同：先檢查、再寫入 Server 的設定、最後同步這個 checkout 的技能。
+
+檢查：
+
+- 要把政策從 true 改成 false，而這個 checkout 的 git 名冊裡有分支 `speclink/<變更>` 的 worktree，且該變更在 Server 上還在進行中時，SHALL 拒絕：exit code 1，stdout 是空的，stderr 逐列每個 worktree 的變更名稱、分支與路徑並提示先合併。
+- 拒絕時 Server 的設定與這個 checkout 的技能檔 SHALL 不變。
+- 其他人的 checkout 上的 worktree 看不到，SHALL NOT 列入。資料夾已經不在、只剩 git 名冊還記著的 worktree 也 SHALL NOT 列入。git 不可用時 SHALL 當成沒有 worktree。
+
+同步：
+
+- 設定寫入成功而且政策的值有改變時，SHALL 同步技能，結果 SHALL 等於在這個 checkout 執行 `speclink update` 對技能檔的結果；stdout SHALL 在寫入的那一行之後多一行同步的結果。
+- Server 沒有宣告技能時 SHALL 使用 CLI 內建的範本，並在 stderr 以一行說明：這份範本不跟著 Server 的 worktree 政策，原因是 Server 不提供技能。exit code 是 0。
+- 同步失敗時設定已經生效：SHALL 以 exit code 1 結束，stderr 說明設定已寫入，並提示重跑 `speclink update`。
+- 修訂版衝突、沒有寫入權限、登入失效或無法連線而沒有寫入時，SHALL NOT 同步，技能檔不變，訊息和加入這條規定之前相同。
+
+帶 `--dry-run` 時 SHALL NOT 檢查、寫入或同步。其他鍵的寫入 SHALL NOT 檢查 worktree，也 SHALL NOT 同步技能。
+
+#### Scenario: 打開政策後出現技能
+
+- **WHEN** Server 宣告技能、設定的 worktree 是 false，checkout 的 `.speclink.yaml` 的 tools 是 claude，執行 `speclink workflow-config set worktree true`
+- **THEN** exit code 是 0；Server 的設定的 worktree 是 true；`.claude/skills` 多出 speclink-apply-with-worktree 與 speclink-worktree-merge；stdout 有寫入與同步兩行
+
+#### Scenario: 還有 worktree 開著時不能關
+
+- **WHEN** 政策是 true，checkout 有分支 `speclink/add-auth` 的 worktree，add-auth 在 Server 上還在進行中，執行 `speclink workflow-config set worktree false`
+- **THEN** exit code 是 1；stderr 含 add-auth、`speclink/add-auth` 與 worktree 的路徑；Server 沒有收到寫入設定的請求；技能檔逐位元不變
+
+#### Scenario: 變更已經封存的 worktree 不擋
+
+- **WHEN** 政策是 true，checkout 有分支 `speclink/old` 的 worktree，old 已經封存，執行 `speclink workflow-config set worktree false`
+- **THEN** exit code 是 0；Server 的設定的 worktree 是 false；兩支 worktree 技能的資料夾被移除
+
+#### Scenario: 資料夾已經刪掉的 worktree 不擋
+
+- **WHEN** 政策是 true，checkout 的 git 名冊有分支 `speclink/add-auth` 的 worktree 而它的資料夾已經刪掉，add-auth 在 Server 上還在進行中，執行 `speclink workflow-config set worktree false`
+- **THEN** exit code 是 0；Server 的設定的 worktree 是 false
+
+#### Scenario: 別人先改了設定
+
+- **WHEN** 讀取設定之後、寫入之前，另一個人改了 Server 的設定，執行 `speclink workflow-config set worktree true`
+- **THEN** exit code 是 1；stderr 請使用者重跑這個指令；這個 checkout 的技能檔逐位元不變
+
+#### Scenario: 同步失敗
+
+- **WHEN** 設定寫入成功，取得技能的請求回 500
+- **THEN** exit code 是 1；Server 的設定已經是新的值；stderr 說明設定已寫入，並提示重跑 `speclink update`；技能檔逐位元不變
+
+#### Scenario: Server 沒有宣告技能
+
+- **WHEN** Server 沒有宣告技能、設定的 worktree 是 false，執行 `speclink workflow-config set worktree true`
+- **THEN** exit code 是 0；Server 的設定的 worktree 是 true；stderr 有一行說明技能取自 CLI 內建的範本；技能資料夾沒有兩支 worktree 技能
+
+#### Scenario: 改其他的鍵
+
+- **WHEN** checkout 有分支 `speclink/add-auth` 的 worktree，執行 `speclink workflow-config set tdd true`
+- **THEN** exit code 是 0，輸出和加入這條規定之前逐位元相同，技能檔不變
+
+<!-- @trace
+source: remote-checkout-parity
+updated: 2026-12-26T14:04:38+08:00
 -->

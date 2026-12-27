@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Node 綁定對外的 SDK 契約：createEngine 的本機資料夾形式與 dispatch 的輸入輸出契約、createHost 與三個儲存函式、合格測試、Agent 工具定義，以及把引擎人眼輸出取回 JS 端的渲染 API（含 worktree 軸）。本 capability 保證 JS 端不必自行拼裝引擎內部結構，且渲染結果與 CLI 同源、不另立一套。
+Node 綁定對外的 SDK 契約：createEngine 的兩種規格位置（本機資料夾與 Server）與 dispatch 的輸入輸出契約、createHost 與三個儲存函式、合格測試、Agent 工具定義與符合環境的技能，以及把引擎人眼輸出取回 JS 端的渲染 API（含 worktree 軸）。本 capability 保證 JS 端不必自行拼裝引擎內部結構，且渲染結果與 CLI 同源、不另立一套。
 
 ## Requirements
 
@@ -10,11 +10,11 @@ Node 綁定對外的 SDK 契約：createEngine 的本機資料夾形式與 dispa
 
 engine.dispatch SHALL 接受 argv 字串陣列（與 CLI 動詞詞彙一對一）與選填第二參數（stdin 內容），回傳 Promise；成功時解析為與 CLI --json 對齊的結構化物件（無 --json 形式的動詞回傳含 output 字串的物件）；失敗時以 Error 拒絕——message 為與 CLI 相同的語義化訊息並附 code 欄位。dispatch SHALL 於背景工作執行，SHALL NOT 阻塞 JS 事件迴圈。
 
-dispatch SHALL 由與 CLI 共用的引擎命令層執行：argv 詞彙、回傳形狀與既有錯誤碼值域維持不變；對相同 workspace 狀態，dispatch 的成功結果與錯誤 SHALL 與 CLI 對應動詞語意一致，錯誤碼 SHALL 出自命令層的封閉註冊表（含 invalid_config 與 refused）。規格資料夾的流程設定檔存在但無法解析時，讀取政策的 dispatch 呼叫 SHALL 以 Error 拒絕且 code 為 invalid_config，SHALL NOT 以預設政策繼續執行。
+engine.dispatch SHALL 由與 CLI 共用的執行程式執行（見 command-runtime「有 checkout 時執行動詞的程式只有一份」）：argv 詞彙、回傳形狀與既有錯誤碼值域維持不變；對相同 workspace 狀態，dispatch 的成功結果與錯誤 SHALL 與 CLI 對應動詞語意一致——規格在本機資料夾時與 CLI 的本機專案比，規格在 Server 時與連到同一個 Server 的 CLI 比；錯誤碼 SHALL 出自命令層的封閉註冊表（含 invalid_config 與 refused），規格在 Server 時另有「規格在 Server 時的錯誤碼」列出的三個值。規格資料夾的流程設定檔存在但無法解析時，讀取政策的 dispatch 呼叫 SHALL 以 Error 拒絕且 code 為 invalid_config，SHALL NOT 以預設政策繼續執行。
 
-dispatch 的 argv SHALL 由與 CLI 共用的同一份動詞解析處理：CLI 接受的寫法（含 `--name=value` 與 CLI 有的短旗標）dispatch SHALL 同樣接受；CLI 不接受的旗標與多出來的位置參數，dispatch SHALL 以 Error 拒絕、code 為 invalid_argv、message 為與 CLI 相同的解析錯誤文字（不含 ANSI 色碼），SHALL NOT 靜默忽略。argv 帶 `--json` 時，回傳的結構化物件與不帶時相同。argv 是 `--help` 時 SHALL 以 Error 拒絕、code 為 invalid_argv、message 為該動詞的說明文字。
+dispatch 的 argv SHALL 由與 CLI 共用的同一份動詞解析處理：CLI 接受的寫法（含 `--name=value` 與 CLI 有的短旗標）dispatch SHALL 同樣接受；CLI 不接受的旗標與多出來的位置參數，dispatch SHALL 以 Error 拒絕、code 為 invalid_argv、message 為與 CLI 相同的解析錯誤文字（不含 ANSI 色碼），SHALL NOT 靜默忽略。argv 帶 `--json` 時，回傳的結構化物件與不帶時相同。argv 要求說明文字（例如 `--help`）時 SHALL NOT 以 Error 拒絕；它的結果見「dispatch 的說明文字請求」。
 
-dispatch SHALL 接受全部有引擎命令的動詞。只能在有 checkout 的一端執行的動詞（drift、review prepare、review scope、verify scope、帶 --skill 的 instructions）SHALL 以 Error 拒絕、code 為 invalid_argv、message 說明原因。dispatch 的回傳內容 SHALL 由與 CLI 共用的同一份輸出定義產生：有 --json 形式的動詞回傳與 CLI --json 內容相同的結構化物件；沒有 --json 形式的動詞回傳 { output }，output 與 CLI 在 --no-color 下的 stdout 相同。有一種情況不經引擎命令：status 沒有給變更名稱、而且專案沒有任何變更時，與 CLI 一樣只有一行提示，回傳 { output }，output 與 CLI 的 stdout 相同。claim SHALL 與 CLI 在本機專案的行為相同：以 Error 拒絕，message 含 CLI 對本機專案的拒絕文字 `claim requires a remote store`。
+engine.dispatch SHALL 接受 CLI 在本機專案能執行的全部讀寫規格的動詞，包含需要 checkout 的動詞（見「createEngine 執行需要 checkout 的動詞」）。帶 --skill 的 instructions 依「createEngine 印出技能原稿」執行。dispatch 的回傳內容 SHALL 由與 CLI 共用的同一份輸出定義產生：有 --json 形式的動詞回傳與 CLI --json 內容相同的結構化物件；沒有 --json 形式的動詞回傳 { output }，output 與 CLI 在 --no-color 下的 stdout 相同。status、analyze、instructions、drift 沒有給變更名稱、而且專案沒有任何變更時，engine.dispatch 與 CLI 一樣只有一行提示，回傳 { output }，output 與 CLI 的 stdout 相同；host.dispatch 只有 status 這樣回傳，analyze 與 instructions 以 code not_found 拒絕。CLI 由 git 補上的值（change landed 沒帶 --commit 時的 HEAD、in-progress add 記下的分支），engine.dispatch SHALL 同樣由專案資料夾的 git 補上。規格在本機資料夾時，claim SHALL 與 CLI 在本機專案的行為相同：以 Error 拒絕，message 含 CLI 對本機專案的拒絕文字 `claim requires a remote store`。
 
 沒有 --json 形式的動詞，CLI 另有提示文字印到 stderr 時（例如 archive 在變更沒有任務證據時的提示），dispatch 回傳的物件 SHALL 另帶 stderr 欄位，內容與 CLI 為該動詞印到 stderr 的提示文字相同；沒有這種文字時 SHALL NOT 帶 stderr 欄位。discuss conclude 的結論已寫入、而收尾的封存步驟失敗時，dispatch SHALL 解析為 conclude 的結構化物件並另帶 closingError 欄位（失敗原因的文字），SHALL NOT 以 Error 拒絕：結論已經寫入，拒絕會讓呼叫端以為沒有寫入而重試。
 
@@ -74,11 +74,6 @@ dispatch SHALL 接受全部有引擎命令的動詞。只能在有 checkout 的�
 - **WHEN** 執行 dispatch(['artifact', 'cat', 'proposal', '--change', 'demo'])
 - **THEN** Promise 解析為 { output }，output 與 speclink artifact cat proposal --change demo --no-color 的 stdout 相同
 
-#### Scenario: 需要 checkout 的動詞仍被拒絕
-
-- **WHEN** 執行 dispatch(['drift', 'demo'])
-- **THEN** Promise 以 Error 拒絕，code 為 invalid_argv，message 說明這個動詞只能在有 checkout 的一端執行
-
 #### Scenario: stderr 的提示經 stderr 欄位回傳
 
 - **WHEN** 對任務全完成、沒有任務證據的變更 beta 執行 dispatch(['archive', 'beta', '-y'])
@@ -99,10 +94,25 @@ dispatch SHALL 接受全部有引擎命令的動詞。只能在有 checkout 的�
 - **WHEN** 以 fs 形式的引擎對含 a（有順序鍵）與 c（無順序鍵）兩個提案中變更的專案執行 dispatch(['change', 'rank', 'c', '--before', 'a', '--json'])
 - **THEN** 回傳 `{ change: 'c', anchor: 'a', position: 'before' }`；隨後 dispatch(['plan', '--json']) 的 changes 順序 c 在 a 前
 
+#### Scenario: 需要 checkout 的動詞可以執行
+
+- **WHEN** 對含變更 demo 的本機專案執行 engine.dispatch(['drift', 'demo'])
+- **THEN** Promise 解析為與 speclink drift demo --json 內容相同的結構化物件
+
+#### Scenario: 沒有任何變更時的提示
+
+- **WHEN** 對沒有任何變更的本機專案，分別執行 engine.dispatch(['status'])、engine.dispatch(['analyze'])、engine.dispatch(['instructions', 'proposal'])、engine.dispatch(['drift'])
+- **THEN** 每一個都解析為 { output }，output 與 CLI 執行同一個動詞的 stdout 相同；Promise 不以 Error 拒絕
+
+#### Scenario: 落地的 commit 取自 HEAD
+
+- **WHEN** 專案資料夾是 git checkout，執行 engine.dispatch(['change', 'landed', 'demo'])
+- **THEN** demo 的 metadata 記下 HEAD 的完整 commit，和 CLI 不帶 --commit 執行時相同
+
 
 <!-- @trace
-source: node-retire-legacy-store
-updated: 2026-11-15T22:20:32+08:00
+source: engine-skills-and-tool-text
+updated: 2026-12-26T19:03:29+08:00
 -->
 
 ---
@@ -184,7 +194,7 @@ updated: 2026-08-05
 ---
 ### Requirement: createEngine 的建構期 actor 注入
 
-createEngine SHALL 接受選填 actor 欄位（"Name <email>" 格式字串），於建構期收下並綁定於該 engine 實例；dispatch 的操作者身分解析 SHALL 為：建構期 actor 有給值（trim 後非空）一律優先，未給時回退 workspace 的 git identity。trim 後為空字串的 actor SHALL 視同未給。actor SHALL NOT 能經 dispatch 的 argv 或其他呼叫期參數傳入或覆寫——一個實例一個身分。每次呼叫帶不同身分的需求由 createHost 承擔：身分由每次呼叫給。
+createEngine 的本機資料夾形式 SHALL 接受選填 actor 欄位（"Name <email>" 格式字串），於建構期收下並綁定於該 engine 實例；dispatch 的操作者身分解析 SHALL 為：建構期 actor 有給值（trim 後非空）一律優先，未給時回退 workspace 的 git identity。trim 後為空字串的 actor SHALL 視同未給。actor SHALL NOT 能經 dispatch 的 argv 或其他呼叫期參數傳入或覆寫——一個實例一個身分。每次呼叫帶不同身分的需求由 createHost 承擔：身分由每次呼叫給。
 
 #### Scenario: fs 形式明給 actor 優先於 git identity
 
@@ -201,16 +211,32 @@ createEngine SHALL 接受選填 actor 欄位（"Name <email>" 格式字串），
 - **WHEN** 檢視 dispatch 的輸入契約並嘗試以任意 argv 影響蓋章身分
 - **THEN** dispatch 不存在 actor 參數，蓋章內容只隨建構期 actor（或其回退）改變
 
+規格在 Server 時，操作者 SHALL 由 Server 認出的身分決定。`store.type` 是 `'remote'` 而且 actor 有給值（包含空字串）時，createEngine SHALL 在建構當下同步拋出錯誤，message 說明身分由 Server 決定，SHALL NOT 產生引擎實例。
+
+#### Scenario: 規格在 Server 時給 actor
+
+- **WHEN** 以 createEngine({ store: { type: 'remote', root, project: 'acme', send }, actor: 'Alice <alice@example.com>' }) 建構
+- **THEN** 同步拋出錯誤，message 含 `actor` 並說明身分由 Server 決定；`send` 沒有被呼叫
+
 
 <!-- @trace
-source: node-retire-legacy-store
-updated: 2026-11-15T22:20:32+08:00
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
 -->
 
 ---
 ### Requirement: dispatch 的蓋章動詞
 
-dispatch SHALL 認得 `review` 與 `verify` 的 `add-round`、`show`、`stamp`、`discard` 八個動詞，argv 沿用 CLI 詞彙（`--accept`、`--agent <tool>`、`--stdin`）。add-round 的輪次內容 SHALL 由 dispatch 的 stdin 參數帶入；stamp 的 scope 指紋與 missing 清單 argv 承載不了，SHALL 由 stdin 參數以 JSON 帶入（`{ "scope": [{ "path", "hash" }], "missing": [] }`，兩欄缺席讀作空清單）。蓋章落下的 `reviewed_by`／`verified_by` SHALL 為該 engine 建構期綁定的 actor（未給時回退 git identity，與 created_by 同一條解析）。引擎既有的守門（任務未全完成、末輪未解必修 findings、scope ∪ missing 與工單聯集的分割）SHALL 原封傳遞，拒絕時以語義化例外呈現。
+dispatch SHALL 認得 `review` 與 `verify` 的 `add-round`、`show`、`stamp`、`discard` 八個動詞，argv 沿用 CLI 詞彙（`--accept`、`--agent <tool>`、`--stdin`）。add-round 的輪次內容 SHALL 由 dispatch 的 stdin 參數帶入。
+
+stamp 的範圍指紋與 missing 清單有兩種來源：
+
+| argv | 來源 |
+| --- | --- |
+| 沒有 `--stdin` | createEngine 由專案資料夾裡的檔案算出，和 CLI 相同；範圍裡的檔案在 HEAD 的內容和工作目錄相同時，另外記下 HEAD 的 commit。host.dispatch 沒有資料夾可以算，範圍當成空的：工單的範圍有檔案時以 code refused 拒絕，message 點名那些檔案 |
+| 帶 `--stdin` | stdin 參數的 JSON（`{ "scope": [{ "path", "hash" }], "missing": [], "headCommit"? }`，scope 與 missing 缺席讀作空清單） |
+
+createEngine 的 add-round SHALL 在寫入之前檢查 finding 的檔案路徑，規則與 CLI 相同；有違規時 SHALL 以 code invalid_argv 拒絕、逐條點名，SHALL NOT 寫入工單。createEngine 的 stamp 與 discard 成功後 SHALL 清除這一站的快照，和 CLI 相同；清除失敗時寫入不復原，警告放在回傳值的 `stderr`。蓋章落下的 `reviewed_by`／`verified_by` SHALL 為該 engine 建構期綁定的 actor（未給時回退 git identity，與 created_by 同一條解析）。引擎既有的守門（任務未全完成、末輪未解必修 findings、scope ∪ missing 與工單聯集的分割）SHALL 原封傳遞，拒絕時以語義化例外呈現。
 
 #### Scenario: review 蓋章鏈落 actor
 
@@ -227,26 +253,44 @@ dispatch SHALL 認得 `review` 與 `verify` 的 `add-round`、`show`、`stamp`�
 - **WHEN** 對末輪帶 CRITICAL finding 的工單 dispatch(['review', 'stamp', ...]) 而不帶 --accept
 - **THEN** dispatch 以 Error 拒絕，message 為引擎的語義化守門訊息，未落任何 reviewed_* 欄位
 
-#### Scenario: 未支援的子動詞明確拒絕
-
-- **WHEN** dispatch(['review', 'prepare', 'beta'])
-- **THEN** 以 code 為 invalid_argv 的 Error 拒絕，訊息說明 review prepare 只能在有 checkout 的一端執行
-
 #### Scenario: 讀取與丟棄工單
 
 - **WHEN** 對一個已有一輪審查記錄的 change 依序 dispatch(['review', 'show', 'beta']) 與 dispatch(['review', 'discard', 'beta'])
 - **THEN** show 解析為與 speclink review show beta --json 內容相同的結構化物件；discard 成功後再 show，結果是沒有工單
 
+#### Scenario: 蓋章不帶 --stdin
+
+- **WHEN** 對一個任務全完成、已有一輪只含 SUGGESTION 的審查記錄的 change 執行 engine.dispatch(['review', 'stamp', 'beta'])，範圍裡的檔案都已經 commit
+- **THEN** Promise 解析為 { change: 'beta' }；change 的 metadata 記下每個範圍檔案的指紋與 HEAD 的 commit，和 CLI 在同一個專案蓋章的結果相同
+
+#### Scenario: 宿主的蓋章不帶 --stdin
+
+- **WHEN** 對宿主執行 host.dispatch，argv 是 `['review', 'stamp', 'demo']`，demo 的任務全完成、工單的範圍是 src/lib.rs
+- **THEN** Promise 以 Error 拒絕，code 是 refused，message 點名 src/lib.rs；metadata 與工單都沒有改動
+
+#### Scenario: finding 的檔案路徑不在範圍內
+
+- **WHEN** 以範圍只有 src/lib.rs、而 finding 指向 src/other.rs 的輪次內容執行 engine.dispatch(['review', 'add-round', 'beta', '--stdin'], { stdin: 該內容 })
+- **THEN** Promise 以 Error 拒絕，code 為 invalid_argv，message 點名 src/other.rs；工單沒有被建立
+
 
 <!-- @trace
-source: node-retire-legacy-store
-updated: 2026-11-15T22:20:32+08:00
+source: shared-checkout-runner
+updated: 2026-12-26T12:46:22+08:00
 -->
 
 ---
 ### Requirement: dispatch 的流程設定動詞
 
 dispatch SHALL 認得 workflow-config 的全部動詞（show、set、context、rules、review 的四個、subagent-model 的三個），argv 與 stdin 沿用 CLI 的詞彙，回傳內容與 CLI 同一動詞的輸出同源。會寫入的動詞 SHALL 直接寫入規格資料夾的 config.yaml，寫入後的檔案內容 SHALL 與 CLI 在同一個專案執行同一個動詞的結果相同；帶 --dry-run 的動詞 SHALL NOT 寫入。argv 帶 --stdin 而 dispatch 沒有收到 stdin 內容時，workflow-config 的動詞 SHALL 以 code invalid_argv 拒絕，config.yaml SHALL NOT 被改動；空字串是有效的內容（清掉該值）。
+
+engine.dispatch 真的改變 `worktree` 的寫入 SHALL 和 CLI 有相同的前後處理：
+
+- 由開改成關、而專案還有 worktree 開著時，SHALL 以 code refused 拒絕並列出那些 worktree，config.yaml 逐位元不變。
+- 寫入之後 SHALL 同步專案裡已設定工具的技能檔；回傳的 `output` 包含 CLI 印的同步結果那一行。
+- 技能檔同步失敗時 SHALL 以 Error 拒絕，message 說明設定已經寫入、要重跑 `speclink update`。
+
+審查規則或子代理模型有改變，而專案裡的技能檔比引擎舊時，回傳值 SHALL 帶 `stderr`，內容與 CLI 的警告相同。
 
 #### Scenario: 經 dispatch 設定政策欄位
 
@@ -268,10 +312,20 @@ dispatch SHALL 認得 workflow-config 的全部動詞（show、set、context、r
 - **WHEN** 專案的 speclink/config.yaml 是無法解析的 YAML，執行 dispatch(['workflow-config', 'show'])
 - **THEN** Promise 以 Error 拒絕，code 為 invalid_config
 
+#### Scenario: 開啟 worktree 政策時同步技能
+
+- **WHEN** 專案設定了 claude 這個工具、worktree 政策是關的，執行 engine.dispatch(['workflow-config', 'set', 'worktree', 'true'])
+- **THEN** Promise 解析為成功結果；專案裡 claude 的技能多出 speclink-apply-with-worktree 與 speclink-worktree-merge，和 CLI 執行同一個動詞的結果相同
+
+#### Scenario: 還有 worktree 開著時拒絕關閉
+
+- **WHEN** 專案有一個進行中的 worktree，執行 engine.dispatch(['workflow-config', 'set', 'worktree', 'false'])
+- **THEN** Promise 以 Error 拒絕，code 為 refused，message 列出那個 worktree 的變更名稱、分支與路徑；config.yaml 與技能檔逐位元不變
+
 
 <!-- @trace
-source: node-retire-legacy-store
-updated: 2026-11-15T22:20:32+08:00
+source: shared-checkout-runner
+updated: 2026-12-26T12:46:22+08:00
 -->
 
 ---
@@ -447,7 +501,14 @@ updated: 2026-11-12T09:48:03+08:00
 ---
 ### Requirement: Agent 工具定義的匯出
 
-Node SDK SHALL 匯出常數 agentTool，含三個欄位：`name`（固定是 `speclink`）、`description`（英文，給模型看的說明）、`inputSchema`（JSON Schema）。inputSchema SHALL 描述一個物件：必填的 `argv`（字串陣列）與選填的 `stdin`（字串），不接受其他屬性；身分與範圍 SHALL NOT 出現在 inputSchema。description SHALL 說明 argv 是不含程式名稱的動詞文字、帶 `--stdin` 的動詞把內容放在 stdin、加 `--json` 取得結構化的結果，並 SHALL 列出每一個有引擎命令的末端動詞與它的一行說明。動詞清單 SHALL 由和 host.dispatch 相同的動詞定義產生：清單裡的每個動詞 SHALL 能被 host.dispatch 解析；需要 checkout 的動詞 SHALL NOT 出現在清單。
+Node SDK SHALL 匯出常數 agentTool，含三個欄位：`name`（固定是 `speclink`）、`description`（英文，給模型看的說明）、`inputSchema`（JSON Schema）。inputSchema SHALL 描述一個物件：必填的 `argv`（字串陣列）與選填的 `stdin`（字串），不接受其他屬性；身分與範圍 SHALL NOT 出現在 inputSchema。description SHALL 說明下列四件事，並 SHALL 列出每一個有引擎命令的末端動詞與它的一行說明：
+
+- argv 是不含程式名稱的動詞文字。
+- 帶 `--stdin` 的動詞把內容放在 stdin。
+- 加 `--json` 取得結構化的結果。
+- 加 `--help` 取得這個動詞的參數說明，說明文字在結果的 `output`。
+
+每個動詞那一行的寫法見「Agent 工具說明列出每個動詞的旗標」。動詞清單 SHALL 由和 host.dispatch 相同的動詞定義產生：清單裡的每個動詞 SHALL 能被 host.dispatch 解析；需要 checkout 的動詞 SHALL NOT 出現在清單。
 
 #### Scenario: 輸入格式只有 argv 與 stdin
 
@@ -464,9 +525,15 @@ Node SDK SHALL 匯出常數 agentTool，含三個欄位：`name`（固定是 `sp
 - **WHEN** 宿主收到模型依 inputSchema 產生的輸入 `{ argv: ['discuss', 'list', '--json'] }`，加上自己的身分與範圍呼叫 host.dispatch
 - **THEN** 回傳討論清單的結構化物件
 
+#### Scenario: 說明指出 --help 的結果在 output
+
+- **WHEN** 檢視 agentTool.description 在動詞清單之前的用法說明
+- **THEN** 它有一句說明加 `--help` 可以取得動詞的參數，而且說明文字在結果的 `output`；它沒有「說明文字以錯誤訊息回傳」的說法
+
+
 <!-- @trace
-source: host-kit-agent-door
-updated: 2026-11-12T09:48:03+08:00
+source: agent-tool-flags-and-help
+updated: 2026-12-04T13:35:28+08:00
 -->
 
 ---
@@ -671,31 +738,6 @@ updated: 2026-11-22T10:01:56+08:00
 -->
 
 ---
-### Requirement: createEngine 只接受本機資料夾
-
-Node SDK 的 createEngine SHALL 只接受內建的本機資料夾形式：`store` 是 `{ type: 'fs', root, specDir? }`，root 是專案根目錄，specDir 是選填的規格資料夾名稱。`store` 是其他形狀（包含帶方法的物件）時，createEngine SHALL 在建構當下同步拋出錯誤：訊息 SHALL 說明只接受本機資料夾形式並含 `createHost` 字樣，SHALL NOT 產生引擎實例，SHALL NOT 呼叫傳入物件的任何方法。自訂的儲存 SHALL 只能經 createHost 與三個儲存函式提供。
-
-#### Scenario: fs 形式與 CLI 行為對等
-
-- **WHEN** 以 createEngine 的 fs 形式指向某 fixture 專案，執行 await engine.dispatch(['list', '--json'])
-- **THEN** 回傳物件與在同一專案執行 speclink list --json 的輸出 JSON 完全一致
-
-#### Scenario: 傳入帶方法的物件時建構失敗
-
-- **WHEN** 以一個帶 listChanges、readArtifact 等方法的 JS 物件當 store 呼叫 createEngine
-- **THEN** 同步拋出錯誤，訊息含 `createHost`；不產生引擎實例；該物件的任何方法都沒有被呼叫
-
-#### Scenario: fs 形式缺 root 時建構失敗
-
-- **WHEN** 執行 createEngine({ store: { type: 'fs' } })
-- **THEN** 同步拋出錯誤，訊息指出 root 必須是字串；不產生引擎實例
-
-<!-- @trace
-source: node-retire-legacy-store
-updated: 2026-11-15T22:20:32+08:00
--->
-
----
 ### Requirement: beforeCommand 的讀取函式
 
 beforeCommand SHALL 收到第二個參數：一個物件，含函式 `read`。`read(argv)` 接受 argv 字串陣列（詞彙與 host.dispatch 相同），回傳 Promise；成功時的值 SHALL 與以同一個身分、同一個範圍呼叫 host.dispatch 執行同一個 argv 的值深度相等，失敗時 SHALL 以 Error 拒絕，Error 的形狀（message 加 code 欄位）與 host.dispatch 相同。第一個參數（identity、scope、command、params，以及流程設定寫入時的 changedKeys）SHALL 不變；只宣告一個參數的 beforeCommand SHALL 照常運作。
@@ -876,7 +918,7 @@ updated: 2026-11-19T16:02:55+08:00
 #### Scenario: 匯入得到全部名稱
 
 - **WHEN** 以 `const { commandNames } = require('@speclink/engine')` 取得清單
-- **THEN** 它是 61 個字串的陣列，沒有重複；含 `new-change`、`claim-release`、`workflow-config-edit`、`scope-export`、`scope-import`、`put-board-order`、`get-board-order`、`workspace-search`、`context-snapshot` 與 `spec-drift`
+- **THEN** 它是 63 個字串的陣列，沒有重複；含 `new-change`、`claim-release`、`stamp-carry`、`workflow-config-edit`、`scope-export`、`scope-import`、`put-board-order`、`get-board-order`、`workspace-search`、`context-snapshot` 與 `spec-drift`
 
 #### Scenario: 清單不能被改動
 
@@ -910,8 +952,8 @@ updated: 2026-11-19T16:02:55+08:00
 
 
 <!-- @trace
-source: door-reads-ask-before-command
-updated: 2026-11-23T15:04:25+08:00
+source: remote-stale-stamp-guard
+updated: 2026-12-26T15:33:29+08:00
 -->
 
 ---
@@ -1242,12 +1284,12 @@ updated: 2026-11-23T16:56:02+08:00
 
 `@speclink/engine` SHALL 匯出 `eventNames`：一個凍結的字串陣列，含引擎每一種領域事件的名稱，以及宿主套件自己的兩個事件名稱 `scope-imported`（host.importScope 與入口的匯入）與 `board-order-updated`（host.handleRequest 寫看板排序），每個名稱正好一次。宿主的 afterCommit 掛鉤與儲存的 commit 函式收到的每一筆事件的 `name` SHALL 一定是這個陣列裡的一個名稱。陣列裡名稱的順序 SHALL NOT 是契約的一部分。型別定義檔 SHALL 把它宣告成唯讀的字串陣列。
 
-`@speclink/engine` SHALL 另外匯出函式 `eventResource(name, payload)`，回傳 `{ scope, resourceId }`：這筆事件指的資源。`scope` SHALL 是 `change`、`discussion`、`spec` 或 `unknown` 其中之一；`resourceId` SHALL 是字串。結果 SHALL 與宿主套件唯一的那張對照相同，也就是示範用 Server 推送 invalidation 時用的 scope 與 resourceId：變更的事件、兩個品質關卡的事件與落地回報歸到 `change`，resourceId 是 payload 的 `change`；`change-archived` 歸到 `spec`，resourceId 是 payload 的 `change`；討論的事件歸到 `discussion`，resourceId 是 payload 的 `slug`；其餘的名稱（包含 `scope-imported`、`board-order-updated`、`language-replaced`、`workflow-config-changed` 與不在 `eventNames` 裡的名稱）SHALL 回 `{ scope: 'unknown', resourceId: '' }`。payload 沒有對應的字串鍵時，`resourceId` SHALL 是空字串，`scope` SHALL 維持該事件的類別。`name` 不是字串時 SHALL 同步拋出錯誤；`payload` SHALL 接受任何 JSON 值。這個函式 SHALL NOT 讀取或寫入儲存。型別定義檔 SHALL 宣告它的參數與回傳型別。
+`@speclink/engine` SHALL 另外匯出函式 `eventResource(name, payload)`，回傳 `{ scope, resourceId }`：這筆事件指的資源。`scope` SHALL 是 `change`、`discussion`、`spec` 或 `unknown` 其中之一；`resourceId` SHALL 是字串。結果 SHALL 與宿主套件唯一的那張對照相同，也就是示範用 Server 推送 invalidation 時用的 scope 與 resourceId：變更的事件、兩個品質關卡的事件、沿用章的事件與落地回報歸到 `change`，resourceId 是 payload 的 `change`；`change-archived` 歸到 `spec`，resourceId 是 payload 的 `change`；討論的事件歸到 `discussion`，resourceId 是 payload 的 `slug`；其餘的名稱（包含 `scope-imported`、`board-order-updated`、`language-replaced`、`workflow-config-changed` 與不在 `eventNames` 裡的名稱）SHALL 回 `{ scope: 'unknown', resourceId: '' }`。payload 沒有對應的字串鍵時，`resourceId` SHALL 是空字串，`scope` SHALL 維持該事件的類別。`name` 不是字串時 SHALL 同步拋出錯誤；`payload` SHALL 接受任何 JSON 值。這個函式 SHALL NOT 讀取或寫入儲存。型別定義檔 SHALL 宣告它的參數與回傳型別。
 
 #### Scenario: 匯入得到全部事件名稱
 
 - **WHEN** 以 `const { eventNames } = require('@speclink/engine')` 取得清單
-- **THEN** 它是 39 個字串的陣列，沒有重複；含 `change-created`、`discussion-promoted`、`discussion-unlinked`、`change-provenance-changed`、`workflow-config-changed`、`scope-imported` 與 `board-order-updated`；`Object.isFrozen(eventNames)` 是 `true`
+- **THEN** 它是 41 個字串的陣列，沒有重複；含 `change-created`、`stamps-carried`、`discussion-promoted`、`discussion-unlinked`、`change-provenance-changed`、`workflow-config-changed`、`scope-imported` 與 `board-order-updated`；`Object.isFrozen(eventNames)` 是 `true`
 
 #### Scenario: 掛鉤收到的事件名稱都在清單裡
 
@@ -1265,6 +1307,7 @@ updated: 2026-11-23T16:56:02+08:00
 | --- | --- | --- |
 | `change-created` | `{ change: 'add-two' }` | `{ scope: 'change', resourceId: 'add-two' }` |
 | `review-round-added` | `{ change: 'add-two', round: 2 }` | `{ scope: 'change', resourceId: 'add-two' }` |
+| `stamps-carried` | `{ change: 'add-two', commit: '0123abc', stations: ['review'] }` | `{ scope: 'change', resourceId: 'add-two' }` |
 | `change-archived` | `{ change: 'add-two', datedName: '2026-11-22-add-two' }` | `{ scope: 'spec', resourceId: 'add-two' }` |
 | `discussion-promoted` | `{ slug: 'two', change: 'add-two' }` | `{ scope: 'discussion', resourceId: 'two' }` |
 | `discussion-unlinked` | `{ slug: 'two', change: 'add-two' }` | `{ scope: 'discussion', resourceId: 'two' }` |
@@ -1289,7 +1332,853 @@ updated: 2026-11-23T16:56:02+08:00
 - **WHEN** 一支 TypeScript 檔匯入 `eventNames` 與 `eventResource`，把 `eventNames` 指派給型別為 `readonly string[]` 的變數，並把 `eventResource('change-created', { change: 'x' }).scope` 指派給型別為 `'change' | 'discussion' | 'spec' | 'unknown'` 的變數，以 `strict`、不開 `skipLibCheck` 編譯
 - **THEN** 編譯沒有錯誤
 
+
 <!-- @trace
-source: cross-resource-events-and-event-names
-updated: 2026-11-23T21:04:06+08:00
+source: remote-stale-stamp-guard
+updated: 2026-12-26T15:33:29+08:00
+-->
+
+---
+### Requirement: beforeCommand 放行時回傳 fields
+
+createHost 的 beforeCommand 掛鉤回傳 `{ allow: true }` 時 SHALL 接受選填的 `fields`（物件，字串對字串）。它的行為 SHALL 等同宿主套件「放行封存時附上宿主的欄位」：命令是 `archive` 時寫進被封存的變更、蓋過同名的鍵；其他命令忽略。`fields` 不是物件、或任一值不是字串時，host.dispatch 與 host.handleRequest 的 Promise SHALL 以 code 為 `internal` 的 Error 拒絕（和 beforeCommand 拋出例外時相同），訊息 SHALL 指出是 beforeCommand 的 `fields`，儲存 SHALL 沒有變動。欄位不合自由欄位的規則時 SHALL 同樣不封存：host.dispatch 的 Promise SHALL 以 code 為 `internal` 的 Error 拒絕，host.handleRequest SHALL 回狀態碼 500、reason 為 `internal` 的回應。欄位合規則、但被封存的變更容不下它們時（併入之後超過 32 個鍵、變更既有的自由欄位區塊含有讀取略過的內容）SHALL 以 `refused` 結束且不封存：host.dispatch 的 Promise SHALL 以 code 為 `refused` 的 Error 拒絕，host.handleRequest SHALL 回狀態碼 409、reason 為 `refused` 的回應，訊息 SHALL 點名這個變更。沒有 `fields`、或 `fields` 是空物件時，行為 SHALL 與既有的 `{ allow: true }` 相同。既有的三種回答（沒有回傳、`{ allow: true }`、`{ allow: false, reason }`）SHALL 維持既有的行為。套件的型別宣告 SHALL 把放行回答寫成 `{ allow: true; fields?: Record<string, string> }`。
+
+#### Scenario: 掛鉤放行封存並回傳欄位
+
+- **WHEN** 以 `reservedFieldPrefixes: ['host.']` 建立宿主，beforeCommand 對 `archive` 回傳 `{ allow: true, fields: { 'host.archive-basis': 'fingerprint' } }`，對一個符合封存條件的變更 dispatch(['archive', 'add-demo'])
+- **THEN** dispatch 成功；之後 dispatch(['list', '--archived', '--json']) 的這一筆 `fields` 含 `'host.archive-basis': 'fingerprint'`
+
+#### Scenario: 值不是字串
+
+- **WHEN** beforeCommand 對 `archive` 回傳 `{ allow: true, fields: { n: 1 } }`
+- **THEN** dispatch 以 code 為 `internal` 的 Error 拒絕，訊息指出 beforeCommand 的 `fields`；變更沒有被封存
+
+#### Scenario: 變更容不下欄位
+
+- **WHEN** 變更 demo 的自由欄位已經有 32 個鍵，beforeCommand 對 `archive` 回傳 `{ allow: true, fields: { 'host.archive-basis': 'commit' } }`，dispatch(['archive', 'demo'])
+- **THEN** dispatch 以 code 為 `refused` 的 Error 拒絕，訊息點名 demo；變更沒有被封存
+
+#### Scenario: 既有的回答不變
+
+- **WHEN** beforeCommand 分別沒有回傳、回傳 `{ allow: true }`、回傳 `{ allow: false, reason: '還沒合併' }`，各對同樣的變更 dispatch(['archive', …])
+- **THEN** 前兩者封存成功且寫入的 metadata 與新增這條需求前相同；第三者以 `refused` 與原因「還沒合併」拒絕
+
+#### Scenario: 其他命令忽略
+
+- **WHEN** beforeCommand 對每個命令都回傳 `{ allow: true, fields: { 'host.seen': '1' } }`，dispatch(['new', 'change', 'add-x'])
+- **THEN** 變更建立成功，它的自由欄位沒有 `host.seen`
+
+<!-- @trace
+source: before-command-archive-fields
+updated: 2026-11-30T15:56:39+08:00
+-->
+
+---
+### Requirement: dispatch 的說明文字請求
+
+engine.dispatch、host.dispatch 與 beforeCommand 的 `read` SHALL 在 argv 要求說明文字時解析為 `{ output }`，SHALL NOT 以 Error 拒絕。
+
+「argv 要求說明文字」指 CLI 對同一串 argv 會把說明印到 stdout 並以 exit code 0 結束的寫法：
+
+- argv 含 `--help` 或 `-h`（例如 `['show', '--help']`、`['discuss', '--help']`、`['--help']`）。
+- argv 用 `help` 子指令（例如 `['help', 'show']`、`['discuss', 'help', 'show']`、`['help']`）。
+
+結果的規則：
+
+- argv 指名一個動詞或一個動詞家族時，`output` SHALL 與 CLI 對同一串 argv 印到 stdout 的文字相同，去掉結尾的換行，不含 ANSI 色碼。
+- argv 沒有指名動詞（`['--help']`、`['-h']`、`['help']`）時，`output` SHALL 是共用的動詞解析的頂層說明：它列出 dispatch 認得的頂層動詞，SHALL NOT 列出 CLI 自己的指令家族（例如 `init`、`update`、`auth`），所以它與 CLI 頂層的 `--help` 不相同。
+- 結果的物件 SHALL 只有 `output` 一個欄位；argv 另帶 `--json` 時結果相同。
+- 這次呼叫 SHALL NOT 呼叫 beforeCommand 與 afterCommit，SHALL NOT 呼叫儲存的任何函式，SHALL NOT 寫入任何文件；argv 的其餘內容、`stdin` 與 `fields` SHALL 被忽略。
+- host.dispatch 對身分、範圍與 `fields` 形狀的檢查 SHALL 照常在前：格式不合時仍以 `invalid_argv` 拒絕。
+- 三個入口對同一串 argv 的 `output` SHALL 相同。
+
+用法錯誤 SHALL 維持以 Error 拒絕、code 為 `invalid_argv`、message 為與 CLI 相同的解析錯誤文字：不認得的旗標、缺少必填參數、只給動詞家族而沒有子動詞（例如 `['discuss']`，CLI 以 exit code 2 結束）。CLI 的 `--help` 文字、輸出去向與 exit code SHALL 維持位元級一致。
+
+#### Scenario: engine.dispatch 的 --help 回傳說明文字
+
+- **WHEN** 對一個本機專案執行 engine.dispatch(['list', '--help'])
+- **THEN** Promise 解析為只有 `output` 一個欄位的物件，`output` 與執行 speclink list --help 時 stdout 的文字（去掉結尾換行）相同，不含 ANSI 色碼
+
+#### Scenario: host.dispatch 的 --help 不經掛鉤與儲存
+
+- **WHEN** 以會記錄每次呼叫的儲存與 beforeCommand、afterCommit 建立 host，以身分 `{ id: 'u_1', displayName: 'Alice' }` 在範圍 `s1` dispatch `['show', '--help']`
+- **THEN** Promise 解析為 `{ output }`，`output` 以 `Show change or spec content` 開頭並含 `Usage: speclink show [OPTIONS] [ITEM]`；beforeCommand 與 afterCommit 的呼叫次數是 0，儲存的 list、read、commit 的呼叫次數都是 0
+
+#### Scenario: 寫入動詞帶 --help 不寫入
+
+- **WHEN** 對沒有任何變更的本機專案執行 engine.dispatch(['new', 'change', 'demo', '--help'], { stdin: '內容' })
+- **THEN** Promise 解析為 `{ output }`，`output` 是 new change 的說明文字；隨後 dispatch(['list', '--json']) 的 changes 是空陣列
+
+#### Scenario: read 的結果與 host.dispatch 相同
+
+- **WHEN** 在 beforeCommand 裡呼叫 read(['show', '--help'])，並另外以同一個身分與範圍呼叫 host.dispatch 執行 `['show', '--help']`
+- **THEN** 兩個值深度相等；read 的這次呼叫沒有讓 beforeCommand 再被呼叫，儲存的三個函式沒有因為它被呼叫
+
+#### Scenario: 要求說明文字的幾種寫法
+
+- **WHEN** 對一個本機專案分別以下表的 argv 執行 engine.dispatch
+- **THEN** 每一列的結果如表
+
+##### Example: 寫法與結果
+
+| argv | 結果 | 說明 |
+| --- | --- | --- |
+| `['show', '--help']` | 解析為 `{ output }`，output 以 `Show change or spec content` 開頭 | 長旗標 |
+| `['show', '-h']` | 與 `['show', '--help']` 的 output 相同 | 短旗標 |
+| `['help', 'show']` | 解析為 `{ output }`，output 以 `Show change or spec content` 開頭 | help 子指令 |
+| `['discuss', '--help']` | 解析為 `{ output }`，output 含 `Usage: speclink discuss [OPTIONS] <COMMAND>` | 動詞家族的說明 |
+| `['--help']` | 解析為 `{ output }`，output 以 `Usage: speclink [OPTIONS] <COMMAND>` 開頭，列出 `list` 與 `discuss`，沒有 `init` | 頂層說明 |
+| `['show', '--help', '--json']` | 與 `['show', '--help']` 的結果相同 | 另帶 --json |
+| `['discuss']` | 以 Error 拒絕，code 為 `invalid_argv` | 缺子動詞是用法錯誤，CLI 以 exit code 2 結束 |
+| `['list', '--no-such-flag']` | 以 Error 拒絕，code 為 `invalid_argv` | 不認得的旗標 |
+| `['--version']` | 以 Error 拒絕，code 為 `invalid_argv` | 頂層 --version 不在共用解析的範圍 |
+
+#### Scenario: host.dispatch 的身分檢查在前
+
+- **WHEN** 以空字串的身分識別呼叫 host.dispatch 執行 `['show', '--help']`
+- **THEN** Promise 以 Error 拒絕，code 為 `invalid_argv`，儲存沒有被呼叫
+
+#### Scenario: CLI 的 --help 不變
+
+- **WHEN** 於這個變更前後執行 speclink show --help
+- **THEN** stdout 逐位元相同，exit code 都是 0，stderr 都是空的
+
+<!-- @trace
+source: agent-tool-flags-and-help
+updated: 2026-12-04T13:35:28+08:00
+-->
+
+---
+### Requirement: Agent 工具說明列出每個動詞的旗標
+
+agentTool.description 與 agentToolDescription() 的動詞清單 SHALL 在每個動詞那一行列出這個動詞的選填旗標，讓模型不必先查 `--help` 就能組出合法的 argv。
+
+每一行的格式是 `- <用法>: <一行說明>`。`<用法>` SHALL 是 CLI 對這個動詞的 usage 行（去掉 `Usage: speclink `）把 `[OPTIONS]` 換成選填旗標清單的結果：
+
+- 每個選填旗標一組方括號，寫長名：不接值的寫成 `[--json]`，接值的寫成 `[--sort <SORT>]`，值的名稱與這個動詞 `--help` 的 Options 段相同。
+- 旗標的順序 SHALL 與這個動詞 `--help` 的 Options 段相同。
+- 沒有任何旗標可列時 SHALL 直接去掉 `[OPTIONS]`（例如 `in-progress add <NAME>`）。
+- usage 行的其餘部分（必填的旗標、位置參數、必填的群組）SHALL 維持 CLI 的寫法。
+- 任何一行 SHALL NOT 含 `[OPTIONS]`。
+
+下列旗標 SHALL NOT 列出：
+
+- `--no-color` 與 `--help`。
+- 已經寫在 usage 行其餘部分的旗標：必填的旗標（例如 `change depends` 的 `--on`）與必填群組裡的旗標（例如 `change rank` 的 `--before` 與 `--after`，usage 行寫成 `<--before <OTHER>|--after <OTHER>>`）。
+- CLI 的 `--help` 沒有列出的隱藏旗標。例外維持現狀：`review stamp` 與 `verify stamp` 的 `--stdin` 照舊寫在行尾。
+- 加上它之後這個動詞只能在 CLI 執行的旗標（dispatch 會以「只能在 CLI 那一端執行」拒絕），例如 `instructions` 的 `--skill`。這個判斷 SHALL 由和 host.dispatch 相同的動詞定義得出，SHALL NOT 是手寫的旗標清單。
+
+必須配另一個旗標才合法的旗標（例如 `list` 的 `--detail` 必須配 `--json`）SHALL 照常列出：單獨使用是用法錯誤，不是只能在 CLI 執行。
+
+agentToolDescription 帶 `exclude` 時，留下的每一行 SHALL 與 agentTool.description 的同一行相同。動詞的集合、順序、每行的一行說明、`Verbs:` 之前的用法說明（「Agent 工具定義的匯出」規定的句子除外）SHALL 不因這條需求改變。CLI 的 `--help` 與 usage 行 SHALL 維持位元級一致（仍然寫 `[OPTIONS]`）。
+
+#### Scenario: 動詞那一行列出旗標與值的位置
+
+- **WHEN** 檢視 agentTool.description 的動詞清單
+- **THEN** 各動詞那一行如下表
+
+##### Example: 四個動詞的那一行
+
+| 動詞 | 那一行 | 說明 |
+| --- | --- | --- |
+| list | `- list [--specs] [--changes] [--sort <SORT>] [--json] [--detail] [--archived]: List changes or specs` | 接值的 `--sort` 標出 `<SORT>`；`--detail` 必須配 `--json`，照常列出 |
+| show | `- show [--json] [--item-type <type>] [--deltas-only] [--requirements] [--detail] [ITEM]: Show change or spec content` | 沒有 `--no-color` 與 `--help`；位置參數維持 `[ITEM]` |
+| instructions | `- instructions [--change <CHANGE>] [--schema <SCHEMA>] [--json] [ARTIFACT]: Get instructions for an artifact` | 沒有 `--skill` |
+| in-progress add | `- in-progress add <NAME>: Mark a change as in-progress` | 沒有旗標可列，`[OPTIONS]` 直接去掉 |
+
+#### Scenario: 沒有任何一行還寫 OPTIONS
+
+- **WHEN** 檢視 agentTool.description 與 agentToolDescription({ exclude: ['review', 'verify'] }) 的每一行
+- **THEN** 沒有任何一行含 `[OPTIONS]`、`--no-color` 或 `--help`；`Verbs:` 之前的用法說明提到 `--help` 的那一句不算
+
+#### Scenario: 列出的旗標都被解析接受
+
+- **WHEN** 取出 agentTool.description 每一行方括號裡的旗標，逐一加到這個動詞的最少參數之後（接值的旗標另給一個值），交給 host.dispatch
+- **THEN** 沒有任何一次的錯誤是「不認得的旗標」，也沒有任何一次的錯誤指出這個動詞只能在 CLI 那一端執行
+
+#### Scenario: 蓋章的 --stdin 照舊顯示
+
+- **WHEN** 檢視 agentTool.description 的 `review stamp` 與 `verify stamp` 兩行
+- **THEN** 兩行都含 `--stdin`，並列出 `[--accept]` 與 `[--agent <AGENT>]`
+
+#### Scenario: 排除動詞後留下的行相同
+
+- **WHEN** 執行 agentToolDescription({ exclude: ['archive'] })
+- **THEN** 回傳的動詞清單裡 `list` 那一行與 agentTool.description 的 `list` 那一行相同，都列出 `[--specs]`
+
+#### Scenario: CLI 的 usage 行不變
+
+- **WHEN** 執行 speclink list --help
+- **THEN** stdout 的 usage 行仍然是 `Usage: speclink list [OPTIONS]`，整份輸出與這個變更之前逐位元相同
+
+<!-- @trace
+source: agent-tool-flags-and-help
+updated: 2026-12-04T13:35:28+08:00
+-->
+
+---
+### Requirement: createEngine 執行需要 checkout 的動詞
+
+createEngine 的 dispatch SHALL 在建構時給的專案資料夾裡執行 `drift`、`review prepare`、`review carry`、`review scope`、`verify scope`，argv 的詞彙、讀寫的檔案與 CLI 在同一個資料夾執行時相同。
+
+回傳值依下表：
+
+| 動詞 | 成功 | CLI 以非零結束而有 `--json` 輸出時 |
+| --- | --- | --- |
+| `drift` | 與 CLI `--json` 相同的物件 | 沒有這種情況 |
+| `review scope`、`verify scope` | 與 CLI `--json` 相同的物件，`state` 是 `resolved` | 解析為 CLI `--json` 的物件，`state` 是 `needsInput`，另帶 `failure` |
+| `review carry` | 與 CLI `--json` 相同的物件，`state` 是 `unchanged` 或 `carried` | 解析為 CLI `--json` 的物件，`state` 是 `needsRecheck`，另帶 `failure` |
+| `review prepare` | `{ output }`，`output` 是空字串；CLI 有警告時另帶 `stderr` | 沒有這種情況 |
+
+- `failure` 是字串，內容等於 CLI 印到 stderr 的錯誤文字，去掉開頭的 `Error: `。`state` 是其他值時 SHALL NOT 帶 `failure`。
+- 其餘的失敗 SHALL 以 Error 拒絕，message 與 CLI 相同。找不到變更時 code 是 `not_found`；git 的前置條件不成立時（不是 git checkout、commit 找不到、檔案還沒 commit、工單還開著、候選指紋對不上）code 是 `refused`。
+- 同一個引擎實例同時執行 review carry 與蓋章時 SHALL 依序執行，兩者寫入的內容 SHALL 都保留。其他的寫入不排隊，不論來自同一個實例、別的實例或別的程序：它在 review carry 核對期間改了變更的 metadata 或工單時，review carry 的 code 是 `refused`（見 change-diff-scope「review carry 遇到同時的寫入」）。
+- 輪次的凍結快照、起點與沿用章的寫入位置 SHALL 與 CLI 相同，所以同一個資料夾可以交替使用 CLI 與 createEngine。
+
+#### Scenario: 凍結第一輪審查範圍
+
+- **WHEN** 對一個已執行 review prepare、之後改了 src/lib.rs 並以 task done 記下的變更 demo 執行 engine.dispatch(['review', 'scope', 'demo'])
+- **THEN** Promise 解析為物件，`state` 是 `resolved`、`paths` 是 `['src/lib.rs']`、`patch` 含那次修改；`.speclink/review-scopes/` 多出的快照與 CLI 執行時相同
+
+#### Scenario: 範圍需要使用者決定
+
+- **WHEN** 變更 demo 開工時 src/lib.rs 已經有還沒 commit 的修改，執行 engine.dispatch(['review', 'scope', 'demo'])
+- **THEN** Promise 解析為物件，`state` 是 `needsInput`，`candidateHash` 是候選修改的指紋，`files` 列出 src/lib.rs 與它的 hunk；`failure` 等於 speclink review scope demo --json 印到 stderr 的文字去掉 `Error: `
+
+#### Scenario: 沒有起點時沒有候選
+
+- **WHEN** 對沒有起點的變更 demo 執行 engine.dispatch(['review', 'scope', 'demo'])
+- **THEN** Promise 解析為物件，`state` 是 `needsInput`，`candidateHash` 是 null、`files` 是空陣列；`failure` 說明沒有起點與接下來的三種做法
+
+#### Scenario: 變更名稱是路徑
+
+- **WHEN** 專案旁邊有一個資料夾 outside，執行 engine.dispatch(['review', 'prepare', '../../../outside'])
+- **THEN** Promise 以 Error 拒絕，message 是 `invalid change name: ../../../outside`；專案內外都沒有任何檔案被寫入
+
+#### Scenario: 合併後沿用章
+
+- **WHEN** 變更 demo 的兩站都有章，分支 rebase 到主分支之後範圍內的檔案內容不變，執行 engine.dispatch(['review', 'carry', 'demo', '--base', 主分支的 commit, '--stamped', rebase 前的 commit])
+- **THEN** Promise 解析為物件，`state` 是 `unchanged`，沒有 `failure`；變更的 metadata 逐位元不變
+
+#### Scenario: 沿用章需要重新檢查
+
+- **WHEN** 同樣的準備，但是 rebase 時解衝突改了範圍內的 src/lib.rs，執行同一個 review carry
+- **THEN** Promise 解析為物件，`state` 是 `needsRecheck`，那個檔案的狀態是 `changed`；`failure` 點名 src/lib.rs；變更的 metadata 逐位元不變
+
+#### Scenario: 沿用章與蓋章同時執行
+
+- **WHEN** 變更 demo 只有審查章，驗證站有未結的工單而沒有章，對同一個引擎實例同時執行 review carry 與 verify stamp
+- **THEN** 兩個 Promise 都解析；變更的 metadata 同時有沿用審查章的時間與驗證章
+
+#### Scenario: 沒有起點而變更已開工
+
+- **WHEN** 對已開工而沒有起點的變更 demo 執行 engine.dispatch(['review', 'prepare', 'demo'])
+- **THEN** Promise 解析為 `{ output: '', stderr }`，`stderr` 等於 CLI 的警告文字
+
+#### Scenario: 資料夾不是 git checkout
+
+- **WHEN** 專案資料夾沒有 git，執行 engine.dispatch(['review', 'carry', 'demo', '--base', 'M', '--stamped', 'S'])
+- **THEN** Promise 以 Error 拒絕，code 是 `refused`，message 說明那個資料夾不是 git checkout 的根目錄；沒有任何檔案被寫入
+
+#### Scenario: host.dispatch 仍然拒絕
+
+- **WHEN** 對宿主執行 host.dispatch，argv 是 `['review', 'scope', 'demo']`
+- **THEN** Promise 以 Error 拒絕，code 是 `invalid_argv`，message 說明這個動詞需要 checkout
+
+<!-- @trace
+source: shared-checkout-runner
+updated: 2026-12-26T12:46:22+08:00
+-->
+
+---
+### Requirement: createEngine 的 worktree 觀察面
+
+專案的 worktree 政策開啟、而變更有對應的 worktree 時，createEngine 的 dispatch SHALL 和 CLI 讀寫同一份副本：
+
+- `list` 的項目帶 `worktree`（`path` 與 `branch`），任務數、狀態與開工記錄取自 worktree 的副本。
+- `show` 與 `plan` 讀 worktree 的副本。
+- `change depends`、`change schema`、`change field` 寫到 worktree 的副本。
+- `change landed` 寫到主資料夾的副本。
+
+判斷 worktree 政策時 SHALL 套用 Node 程序的 `SPECLINK_WORKTREE`，和 CLI 套用自己程序的環境變數相同。沒有對應的 worktree、政策關閉、或專案資料夾本身就是 worktree 時，結果 SHALL 與沒有這項規定之前逐位元相同。
+
+#### Scenario: list 帶 worktree 欄位
+
+- **WHEN** 變更 demo 有一個 worktree，那份副本勾了 3 個任務而主資料夾的副本勾了 0 個，執行 engine.dispatch(['list'])
+- **THEN** demo 的項目等於 speclink list --json 的項目：`completedTasks` 是 3，`worktree` 帶那個 worktree 的絕對路徑與分支
+
+#### Scenario: 寫入落在 worktree 的副本
+
+- **WHEN** 變更 demo 有一個 worktree，執行 engine.dispatch(['change', 'depends', 'demo', '--on', 'base'])
+- **THEN** worktree 副本裡 demo 的 metadata 記下 base；主資料夾的副本逐位元不變
+
+#### Scenario: 政策關閉時不變
+
+- **WHEN** worktree 政策是關的而 demo 仍有一個 worktree，執行 engine.dispatch(['list'])
+- **THEN** demo 的項目沒有 `worktree` 欄位，任務數取自主資料夾的副本
+
+#### Scenario: 環境變數蓋過設定
+
+- **WHEN** worktree 政策是關的，Node 程序的 `SPECLINK_WORKTREE` 是 `true`，demo 有一個 worktree，執行 engine.dispatch(['list'])
+- **THEN** demo 的項目帶 `worktree` 欄位
+
+<!-- @trace
+source: shared-checkout-runner
+updated: 2026-12-26T12:46:22+08:00
+-->
+
+---
+### Requirement: createEngine 的批次封存
+
+createEngine 的 dispatch SHALL 接受 `archive` 的多個名稱與 `--all`，封存的順序、略過的條件與寫入的檔案與 CLI 相同。
+
+- 全部處理完時 SHALL 解析為 `{ output }`，`output` 等於 CLI `--no-color` 的 stdout；CLI 有 stderr 的提示時另帶 `stderr`。
+- 某一個變更封存失敗時 SHALL 停止並以 Error 拒絕；Error SHALL 另帶字串屬性 `output`，內容是失敗之前與失敗報告的 stdout 文字，包含已封存與沒有輪到的變更名稱。CLI 在那之前印過 stderr 的提示時，Error SHALL 另帶字串屬性 `stderr`，內容是那些提示；沒有提示時 SHALL NOT 帶。已經封存的變更 SHALL NOT 復原。
+- 封存前的檢查沒過的變更 SHALL 被略過，連同原因列在 `output`，不算失敗：任務沒有完成、delta 套不進現在的正式規格，或結構驗證沒過。
+- 其他動詞的 Error SHALL NOT 帶 `output` 與 `stderr` 屬性。
+
+#### Scenario: 封存全部變更
+
+- **WHEN** 專案有任務全部完成的變更 a、b 與任務沒有完成的變更 c，執行 engine.dispatch(['archive', '--all', '-y'])
+- **THEN** Promise 解析為 `{ output }`，output 說明封存 2 個、略過 c 與原因；a 與 b 移到封存資料夾，c 不動
+
+#### Scenario: 中途失敗
+
+- **WHEN** 依序封存 a、b、c 而 b 在寫入時失敗
+- **THEN** Promise 以 Error 拒絕，Error 的 `output` 點名已封存的 a 與沒有輪到的 c；a 已在封存資料夾，b 與 c 不動
+
+#### Scenario: 中途失敗時保留提示
+
+- **WHEN** 依序封存 a、b，a 沒有任務證據而封存成功，b 在寫入時失敗
+- **THEN** Error 的 `stderr` 等於 CLI 印出的 a 沒有任務證據的提示，不含失敗本身的那一行
+
+<!-- @trace
+source: shared-checkout-runner
+updated: 2026-12-26T12:46:22+08:00
+-->
+
+---
+### Requirement: createEngine 接受本機資料夾與 Server 兩種規格位置
+
+Node SDK 的 createEngine SHALL 接受三種 `store` 形式。`root` 一律是程式碼所在的專案根目錄：
+
+| 形式 | 規格的位置 |
+| --- | --- |
+| `{ type: 'fs', root, specDir? }` | `root` 底下的規格資料夾，specDir 是選填的資料夾名稱 |
+| `{ type: 'remote', root, project, repo?, send }` | Server，請求交給 `send` 函式 |
+| `{ type: 'remote', root, url, repo?, token }` | Server，由引擎自己連線 |
+
+`store` 不符合這三種形式時，createEngine SHALL 在建構當下同步拋出錯誤，SHALL NOT 產生引擎實例，SHALL NOT 呼叫傳入物件的任何函式：
+
+- `type` 不是 `'fs'` 或 `'remote'`（包含帶方法的物件）時，message SHALL 列出接受的形式，並含 `createHost` 字樣：自訂的儲存 SHALL 只能經 createHost 與三個儲存函式提供。
+- `type` 是 `'remote'` 而缺少必填欄位、同時給了 `send` 與 `url`（或 `token`）、同時給了 `project` 與 `url`、欄位的型別不對、或有不認得的欄位時，message SHALL 點名那個欄位。
+- `root`、`project` 或 `repo` 是空的或含控制字元，或 `project` 是 `.`、`..` 時，SHALL 視為型別不對。
+- `token` 是文字時，SHALL 是非空、只含可見 ASCII 字元的文字；`store` 有 `url` 時，`repo` SHALL 只含 ASCII 字元。
+- `url` SHALL 是 `http://` 或 `https://` 開頭、指到一個專案的網址，規則和 `.speclink.yaml` 的 `remote.url` 相同：帶查詢字串、`#`、使用者名稱或密碼，路徑含 `.` 或 `..` 區段、反斜線或控制字元，或專案的 key 解碼後不是單一的路徑區段時，SHALL 拋錯。引擎 SHALL 照原樣使用它，SHALL NOT 改寫：投影記下的來源要和 CLI 相同。
+
+建構 `remote` 形式時 SHALL NOT 連線，也 SHALL NOT 呼叫 `send` 或 `token`。message SHALL NOT 含 token 的內容。
+
+#### Scenario: fs 形式與 CLI 行為對等
+
+- **WHEN** 以 createEngine 的 fs 形式指向某 fixture 專案，執行 await engine.dispatch(['list', '--json'])
+- **THEN** 回傳物件與在同一專案執行 speclink list --json 的輸出 JSON 完全一致
+
+#### Scenario: 傳入帶方法的物件時建構失敗
+
+- **WHEN** 以一個帶 listChanges、readArtifact 等方法的 JS 物件當 store 呼叫 createEngine
+- **THEN** 同步拋出錯誤，訊息含 `createHost`；不產生引擎實例；該物件的任何方法都沒有被呼叫
+
+#### Scenario: fs 形式缺 root 時建構失敗
+
+- **WHEN** 執行 createEngine({ store: { type: 'fs' } })
+- **THEN** 同步拋出錯誤，訊息指出 root 必須是字串；不產生引擎實例
+
+#### Scenario: 兩種連線方式混用
+
+- **WHEN** 執行 createEngine({ store: { type: 'remote', root, url: 'https://acme.example.com/api/speclink/v1/projects/acme', send } })
+- **THEN** 同步拋出錯誤，message 點名 `send` 與 `url`；`send` 沒有被呼叫
+
+#### Scenario: 拼錯的欄位
+
+- **WHEN** 執行 createEngine({ store: { type: 'remote', root, project: 'acme', repos: 'backend', send } })
+- **THEN** 同步拋出錯誤，message 含 `repos`
+
+##### Example: remote 形式的檢查
+
+| `store`（省略 `type: 'remote'` 與 `root`） | 結果 |
+| --- | --- |
+| `{ project: 'acme', send }` | 成功 |
+| `{ project: 'acme', repo: 'backend', send }` | 成功 |
+| `{ url: 'https://acme.example.com/api/speclink/v1/projects/acme', token: 't-1' }` | 成功 |
+| `{ project: 'acme' }` | 拋錯，點名 `send` |
+| `{ url: 'https://acme.example.com/api/speclink/v1/projects/acme' }` | 拋錯，點名 `token` |
+| `{ url: 'ftp://acme.example.com', token: 't-1' }` | 拋錯，點名 `url` |
+| `{ url: 'https://acme.example.com/api/speclink/v1/projects/a%2Fb', token: 't-1' }` | 拋錯，點名 `url` |
+| `{ url: 'https://acme.example.com/x/../api/speclink/v1/projects/acme', token: 't-1' }` | 拋錯，點名 `url` |
+| `{ project: '..', send }` | 拋錯，點名 `project` |
+| `{ project: 'acme', send, specDir: 'docs' }` | 拋錯，點名 `specDir` |
+
+<!-- @trace
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
+-->
+
+---
+### Requirement: createEngine 經 send 連到 Server
+
+`store` 有 `send` 時，引擎的每一個請求 SHALL 以 `send(request)` 送出，並等它的回傳值或 Promise。`request` SHALL 是 host.handleRequest 第一個參數的形狀，`send` 可以把它原樣交給 `host.handleRequest(request, identity)`：
+
+- `method` 與 `path` 是字串；`path` SHALL 以 `/api/speclink/v1/projects/` 加上百分號編碼的 `project` 開頭；有查詢字串時另帶 `query`（不含開頭的 `?`）；
+- `headers` 是名稱小寫的物件，SHALL 含 API 版本；給了 `repo` 時 SHALL 含 repo；SHALL NOT 含 `authorization`；
+- 有內容時 `body` 是 `Uint8Array`，沒有內容時 SHALL NOT 帶這個鍵。
+
+回傳值 SHALL 是 `{ status, headers, body }`，`body` 是 `Uint8Array`。
+
+- 回傳 `null`、`undefined` 或其他形狀時（`status` 不是 100 到 599 的整數、`headers` 不是物件、`body` 不是 `Uint8Array` 或不是 UTF-8 文字），dispatch SHALL 以 Error 拒絕，code 是 `error`，message 說明 `send` 的回傳值哪裡不對。
+- `send` 拋錯或 Promise 被拒絕時，dispatch SHALL 以 Error 拒絕，code 是 `unavailable`，message 含原本的訊息。
+- 引擎 SHALL NOT 替 `send` 計時，SHALL NOT 重試，也 SHALL NOT 跟隨轉址。
+- `send` 執行期間 SHALL NOT 佔住 JS 事件迴圈，所以 `send` 可以呼叫同一個程序裡的宿主。
+
+argv 裡的名稱 SHALL 只代表它自己，`?`、`#`、`%` 等字元也是名稱的一部分（見 client-protocol「名稱留在自己的路徑區段」）。名稱不合格或找不到時，dispatch SHALL NOT 讀到、改到或刪掉別的對象。請求 SHALL NOT 離開 `project`；Server 前面的代理伺服器先依百分號編碼解碼路徑、再依網址或檔案路徑的規則正規化時也一樣。這種代理可能把名稱變成同一個專案裡的另一個名稱，所以這時只保證請求不離開 `project`，不保證名稱指到哪個對象。
+
+放進請求路徑的名稱解碼後是空的、是 `.`、以 `..` 開頭，或含 `/`、`\` 或控制字元，或編碼超過五層時，dispatch SHALL 以 Error 拒絕，Server 上有這個名稱時也一樣。刪除的請求（丟棄變更、討論與工單，釋放認領，移除進行中的標記）名稱解碼後含 `#` 或 `?` 時 SHALL 同樣拒絕：代理在這兩個字元切斷路徑時，丟棄工單會變成刪除整個變更。經網址與 token 連線時，這兩段都相同。
+
+#### Scenario: 直接呼叫同一個程序的宿主
+
+- **WHEN** 以 `send: (request) => host.handleRequest(request, { id: 'u1', displayName: 'Alice' })` 建立引擎，執行 await engine.dispatch(['new', 'change', 'demo'])
+- **THEN** Promise 解析為 `{ output }`；宿主的範圍裡有變更 demo，建立者是 Alice；宿主的執行前掛鉤收到這個身分
+
+#### Scenario: 同時送出多個呼叫
+
+- **WHEN** 對同一個引擎同時送出 20 個 dispatch（讀取與寫入都有），`send` 呼叫同一個程序的宿主
+- **THEN** 全部在有限時間內完成；期間事件迴圈照常處理計時器
+
+#### Scenario: send 拋錯
+
+- **WHEN** `send` 以 `new Error('socket closed')` 拒絕，執行 engine.dispatch(['list'])
+- **THEN** Promise 以 Error 拒絕，code 是 `unavailable`，message 含 `socket closed`
+
+#### Scenario: send 回傳 null
+
+- **WHEN** `send` 回傳 null，執行 engine.dispatch(['list'])
+- **THEN** Promise 以 Error 拒絕，code 是 `error`，message 說明 `send` 的回傳值不對
+
+#### Scenario: 名稱指到別的專案
+
+- **WHEN** 宿主有專案 acme 與 beta，使用者兩個都能讀，引擎的 `project` 是 `acme`，beta 有變更 secret，執行 engine.dispatch(['show', '../../beta/changes/secret'])
+- **THEN** Promise 以 Error 拒絕，code 是 `not_found`；`send` 收到的每一個路徑都以專案 acme 的路徑開頭，而且沒有一個含這個名稱，編碼過的也沒有
+
+#### Scenario: 代理伺服器先解碼路徑
+
+- **WHEN** 宿主有專案 acme 與 beta，使用者兩個都能寫，請求先經過會解碼並正規化路徑的代理，引擎的 `project` 是 `acme`，beta 有變更 secret，以 `stdin` 給 delta 執行 engine.dispatch(['new', 'artifact', 'spec', '%2e%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e/beta/changes/secret/artifacts/specs/quota', '--change', 'demo', '--stdin', '--new'])
+- **THEN** Promise 以 Error 拒絕，code 是 `not_found`；代理轉送的每一個路徑都以專案 acme 的路徑開頭，beta 的文件沒有改變。`%2e%2e` 換成兩個點中間夾一個 Tab 字元時相同
+
+#### Scenario: 代理伺服器切斷刪除的路徑
+
+- **WHEN** 專案有變更 demo，請求先經過會解碼並正規化路徑的代理，執行 engine.dispatch(['review', 'discard', 'demo#x'])、engine.dispatch(['verify', 'discard', 'demo?x'])、engine.dispatch(['in-progress', 'remove', 'demo#x']) 與 engine.dispatch(['discard', 'demo#x', '--force'])
+- **THEN** 四個 Promise 都以 Error 拒絕，code 是 `not_found`；變更 demo 還在，專案的文件沒有改變
+
+#### Scenario: 編碼超過五層的名稱
+
+- **WHEN** 名稱是 `A` 編碼六層的文字，執行 engine.dispatch(['status', '--change', 名稱])
+- **THEN** Promise 以 Error 拒絕，code 是 `not_found`；`send` 只收到握手的請求。編碼五層時，`send` 另外收到帶著這個名稱的請求
+
+#### Scenario: 名稱含有網址的特殊字元
+
+- **WHEN** 專案有變更 demo，執行 engine.dispatch(['discard', 'demo#x', '--force']) 與 engine.dispatch(['status', '--change', 'demo?x'])
+- **THEN** 兩個 Promise 都以 Error 拒絕，code 是 `not_found`，message 分別含 `demo#x` 與 `demo?x`；變更 demo 還在
+
+#### Scenario: capability 的名稱含有網址的特殊字元
+
+- **WHEN** 專案有變更 demo，以 `stdin` 給 delta，執行 engine.dispatch(['new', 'artifact', 'spec', 'c#-api', '--change', 'demo', '--stdin', '--new'])
+- **THEN** 變更 demo 有 capability `c#-api` 的 delta；執行 engine.dispatch(['artifact', 'cat', 'specs/c#-api', '--change', 'demo']) 回傳同樣的內容
+
+#### Scenario: 不合格的名稱不改變任何文件
+
+- **WHEN** 專案有變更 demo，執行 engine.dispatch(['new', 'change', '../x'])，再以 `stdin` 給 delta 執行 engine.dispatch(['new', 'artifact', 'spec', 'a/b', '--change', 'demo', '--stdin', '--new'])
+- **THEN** 兩個 Promise 都以 Error 拒絕，message 分別含 `../x` 與 `specs/a/b`；專案的文件沒有改變
+
+<!-- @trace
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
+-->
+
+---
+### Requirement: createEngine 經網址與 token 連到 Server
+
+`store` 有 `url` 時，引擎 SHALL 自己以 HTTP 連到那個專案，並以 `Authorization: Bearer <token>` 帶上 token。憑證的檢查與單一請求的逾時 SHALL 和 CLI 相同。SDK SHALL NOT 提供登入，SHALL NOT 保存 token，也 SHALL NOT 讀取 CLI 的登入檔、作業系統的鑰匙圈、`SPECLINK_TOKEN` 或 `SPECLINK_STORE_URL`。
+
+`token` 是文字時 SHALL 每次都用它。`token` 是函式時：
+
+- 每次 dispatch 開始連線時 SHALL 呼叫一次 `token({ refresh: false })`，並等它的 Promise；
+- 任何一個請求得到 401 時，SHALL 呼叫 `token({ refresh: true })`，以新的 token 重送那一個請求；同一個請求 SHALL 最多重試一次，之後的請求用新的 token；
+- 403 SHALL NOT 重試；
+- 同時執行的 dispatch 各自呼叫這個函式，SHALL NOT 互相等待：換新會讓前一個 token 失效時，由函式自己把同時的換新合成一次；
+- 函式拋錯，或回傳的不是非空、只含可見 ASCII 字元的文字時，dispatch SHALL 以 Error 拒絕，code 是 `error`，message 說明是 `token` 的問題。
+
+`token` 是文字而得到 401 時，SHALL NOT 重試。任何 Error 的 message SHALL NOT 含 token 的內容。Server 轉址時，token SHALL NOT 送到轉址的目的地。
+
+#### Scenario: token 過期後換新
+
+- **WHEN** `token` 第一次回傳 `t-old`、`refresh` 是 true 時回傳 `t-new`，Server 對 `t-old` 回 401，執行 engine.dispatch(['list'])
+- **THEN** Promise 解析為變更清單；`token` 被呼叫兩次；Server 收到的重試請求和原本的請求只差 `Authorization`
+
+#### Scenario: 換新之後仍被拒絕
+
+- **WHEN** Server 對每一個 token 都回 401，執行 engine.dispatch(['list'])
+- **THEN** Promise 以 Error 拒絕，code 是 `permission_denied`；`token` 被呼叫兩次；Server 收到兩個請求；message 不含任何 token
+
+#### Scenario: 沒有權限時不重試
+
+- **WHEN** 使用者只有讀取權限，執行 engine.dispatch(['new', 'change', 'demo'])
+- **THEN** Promise 以 Error 拒絕，code 是 `permission_denied`，message 含 Server 給的原因；建立變更的請求只送出一次
+
+#### Scenario: 不使用這台機器上的 CLI 登入
+
+- **WHEN** 環境變數 `SPECLINK_TOKEN` 與 `SPECLINK_STORE_URL` 指到另一台 Server，執行 engine.dispatch(['list'])
+- **THEN** 請求送到 `store.url`，帶的是 `store.token`；另一台 Server 沒有收到請求
+
+#### Scenario: Server 連不上
+
+- **WHEN** `url` 的主機沒有在聽，執行 engine.dispatch(['list'])
+- **THEN** Promise 以 Error 拒絕，code 是 `unavailable`
+
+<!-- @trace
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
+-->
+
+---
+### Requirement: 規格在 Server 時的動詞結果
+
+`store.type` 是 `'remote'` 時，engine.dispatch SHALL 接受連到遠端的 CLI 能執行的全部讀寫規格的動詞，包含 `drift`、`review prepare`、`review scope`、`verify scope`、`review carry` 與 `claim`。以同一個使用者的身分、對同一個 Server 與同樣內容的 checkout，結果 SHALL 和 CLI 相同：
+
+- 有 `--json` 形式的動詞，回傳的物件等於 CLI 的 `--json` 輸出；沒有的動詞，`output` 等於 CLI 在 `--no-color` 下的 stdout，`stderr` 等於 CLI 的提示文字；
+- 寫進 Server 的文件相同，寫進 checkout 的檔案相同；時間不列入比較，經 `send` 連線時投影清單少了記錄來源 Server 的那一行；
+- `drift`、範圍解析與沿用章的回傳形狀（包含 `failure`）依「createEngine 執行需要 checkout 的動詞」；
+- 在遠端不能用的動詞與旗標（`archive` 的 `--all` 與多個名稱、`status` 與 `instructions` 的 `--schema`），SHALL 以 Error 拒絕，code 是 `refused`，message 和 CLI 相同，SHALL NOT 送出任何請求；
+- `review stamp` 與 `verify stamp` 帶 `--stdin` 時，送出的範圍指紋是 stdin 參數給的那一份，SHALL NOT 改用 checkout 算出來的。
+
+CLI 在連線時自己印的提示（技能範本比 Server 舊、連線設定與規格資料夾同時存在）不是動詞的輸出，SHALL NOT 出現在回傳值。「createEngine 的 worktree 觀察面」「createEngine 的批次封存」「本機引擎的 exportScope 方法」只適用規格在本機資料夾時。
+
+每次 dispatch SHALL 先完成握手再送出動詞的請求；握手失敗時 SHALL NOT 送出動詞的請求。用法錯誤與說明文字 SHALL NOT 連線。沒有給 `repo` 而專案登記了多個 repo 時，握手 SHALL 失敗，message 列出候選的 repo，並請呼叫端給 `store` 的 `repo`。專案只有一個 repo 時，之後的請求 SHALL 帶上握手確認的那一個；它的 key 不是可以放進標頭的文字時 SHALL 不帶，由 Server 自己認出唯一的那一個。
+
+`instructions apply` 給的文件路徑 SHALL 指到 checkout 裡 `.speclink/` 工作目錄的唯讀投影，內容是這次從 Server 取得的規格。經 `send` 連線時引擎認不出對面是哪一台 Server，所以每次都 SHALL 重新下載，SHALL NOT 沿用資料夾裡既有的投影。同一個引擎同時送出的 `instructions apply` SHALL 依序同步，SHALL NOT 互相蓋掉寫到一半的投影。投影裡 SHALL NOT 有 token。
+
+引擎 SHALL NOT 要求 `root` 有 `.speclink.yaml`，SHALL NOT 讀取它的連線設定，也 SHALL NOT 建立或修改它。它只有兩項設定會用到，都和 CLI 相同：`spec_dir`，和 `workflow-config` 的寫入要檢查或同步這個資料夾的技能檔時的工具清單。`.speclink.yaml` 存在但無法解析時，createEngine SHALL 在建構當下拋錯，message 和 `fs` 形式相同。
+
+`root` 底下的規格資料夾，名稱 SHALL 照 CLI 的規則決定：`spec_dir`、`speclink/`、舊的 `openspec/`，都沒有時是 `speclink`。引擎 SHALL NOT 讀寫它的內容；任務證據與審查範圍 SHALL 排除它底下的檔案。
+
+`exportScope()` SHALL 以 Error 拒絕，code 是 `refused`，message 指出改用 `host.exportScope`，SHALL NOT 送出任何請求。
+
+#### Scenario: 和 CLI 連到同一個宿主
+
+- **WHEN** 同一個宿主有兩個內容相同的範圍，兩個 checkout 的內容相同；一邊以 CLI 經 HTTP、一邊以 createEngine 經 `send`，以同一個使用者執行同一串動詞：建立變更、寫入提案與任務、`instructions apply --json`、`task done`、`review prepare`、`review scope --json`、`review add-round`、`review stamp`、`archive`
+- **THEN** 每一個動詞的結果相同；兩個範圍的文件除了時間以外相同；兩個 checkout 的檔案相同
+
+#### Scenario: 沒有連線檔的資料夾
+
+- **WHEN** `root` 沒有 `.speclink.yaml`，執行 engine.dispatch(['instructions', 'apply', '--change', 'demo'])
+- **THEN** 回傳的 `contextFiles` 每個路徑都讀得到檔案；`root` 仍然沒有 `.speclink.yaml`；`.gitignore` 涵蓋 `.speclink/`
+
+#### Scenario: 連線檔指向別的地方
+
+- **WHEN** `root` 的 `.speclink.yaml` 指向另一台 Server，資料夾裡另有 `speclink/`，執行 engine.dispatch(['new', 'change', 'demo'])
+- **THEN** 變更建立在 `store` 指定的 Server；`.speclink.yaml` 與 `speclink/` 逐位元不變
+
+#### Scenario: 本機留著別的名稱的規格資料夾
+
+- **WHEN** `root` 的 `.speclink.yaml` 寫 `spec_dir: docs/specs`，`src/lib.rs` 與 `docs/specs/config.yaml` 都改過，執行 `task done` 與 `review scope`
+- **THEN** 任務證據與審查範圍都只有 `src/lib.rs`
+
+#### Scenario: 批次封存在遠端被拒絕
+
+- **WHEN** 執行 engine.dispatch(['archive', '--all', '-y'])
+- **THEN** Promise 以 Error 拒絕，code 是 `refused`，message 和 CLI 連遠端時相同；沒有送出任何請求
+
+#### Scenario: 兩個宿主輪流使用同一個資料夾
+
+- **WHEN** 兩個宿主有同樣的專案 key、同樣名稱的變更 demo 而提案內容不同，對同一個 `root` 先以第一個宿主的 `send`、再以第二個宿主的 `send` 執行 `instructions apply --change demo`
+- **THEN** 第二次之後，投影裡的提案是第二個宿主的內容
+
+#### Scenario: 同時同步同一個資料夾
+
+- **WHEN** 對同一個引擎同時送出 8 個 `instructions apply`，各給不同的變更
+- **THEN** 8 個 Promise 都解析，回傳值都沒有 `stderr`
+
+#### Scenario: 蓋章的範圍由 stdin 給
+
+- **WHEN** 變更 demo 任務全部完成、審查工單的範圍是 src/lib.rs，執行 engine.dispatch(['review', 'stamp', 'demo', '--stdin'], { stdin })，stdin 給的 src/lib.rs 指紋和 checkout 裡的檔案不同
+- **THEN** Server 記下的指紋是 stdin 給的那一個
+
+#### Scenario: 沒有指定 repo 而專案有多個
+
+- **WHEN** 專案登記了 backend 與 frontend，`store` 沒有 `repo`，執行 engine.dispatch(['list'])
+- **THEN** Promise 以 Error 拒絕，message 含 `backend`、`frontend` 與 `'repo'`；沒有送出讀取變更的請求
+
+#### Scenario: 唯一的 repo 名稱不是 ASCII
+
+- **WHEN** 專案只有一個 repo，key 是 `後端`，`store` 有 `url` 而沒有 `repo`，執行 engine.dispatch(['list'])
+- **THEN** Promise 解析為變更清單
+
+#### Scenario: 匯出
+
+- **WHEN** 執行 engine.exportScope()
+- **THEN** Promise 以 Error 拒絕，code 是 `refused`，message 含 `host.exportScope`
+
+<!-- @trace
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
+-->
+
+---
+### Requirement: 規格在 Server 時的錯誤碼
+
+`store.type` 是 `'remote'` 而 dispatch 失敗時，Error 的 `code` SHALL 依下表：
+
+| 情況 | `code` |
+| --- | --- |
+| Server 的 reason 是 `not_found`、`invalid_config`、`refused`、`revision_conflict` | 同名的 code |
+| Server 的 reason 是 `invalid_argument` | `invalid_argv` |
+| Server 回 404 而沒有說明原因 | `not_found` |
+| Server 回 401 或 403 | `permission_denied` |
+| Server 回 500 以上，reason 是 `internal` 而且說明了原因 | `error` |
+| 其他 500 以上的回應、連不上、`send` 失敗 | `unavailable` |
+| Server 的 API 版本不相容 | `refused` |
+| 在遠端不能用的動詞與旗標；Server 太舊、不支援這個動詞或旗標 | `refused` |
+| 認不得的回應 | `error` |
+
+`unavailable` 表示同一個呼叫晚一點可能成功，所以下面兩種 SHALL NOT 是 `unavailable`：
+
+- Server 說明了原因的 `internal`：現在的 Server 對「建立已經存在的變更」這類輸入錯誤也這樣回，重試不會成功。message SHALL 含 Server 說明的原因。
+- `workflow-config set worktree` 已經寫入、之後同步技能檔失敗：不論 Server 怎麼回，code 都是 `error`，message 說明設定已經寫入與怎麼補做。重試時值沒有改變，不會再同步。
+
+沿用章（`review carry`）時別人先改了章，code 是 `refused`，和規格在本機資料夾時相同，不是 `revision_conflict`。
+
+引擎自己判斷的失敗 SHALL 和規格在本機資料夾時的 code 相同：
+
+| 情況 | `code` |
+| --- | --- |
+| 沒有寫變更名稱，而有多個進行中的變更 | `invalid_argv` |
+| 沒有寫變更名稱，也沒有進行中的變更（`archive`、`artifact cat`、`new artifact`、`task done`、`task undone`） | `not_found` |
+| `show` 沒有名稱，或 `--item-type` 不是 `change` 或 `spec` | `invalid_argv` |
+| `show` 找不到那個名稱 | `not_found` |
+| `artifact cat` 與 `new artifact` 的文件種類不存在 | `invalid_argv` |
+| `validate` 同時給了名稱與 `--specs` | `invalid_argv` |
+| `change landed` 沒有 `--commit`，而資料夾不是 git checkout | `invalid_argv` |
+
+message SHALL 和 CLI 印到 stderr 的錯誤文字相同（去掉開頭的 `Error: `），下面七種除外：401、連不上、Server 回 500 以上而沒有說明原因、Server 說明了原因的 `internal`、API 版本不相容、沒有指定 repo 而專案有多個、不能放進請求路徑的名稱（例如 `../x`）。這七種的 message SHALL 指向 createEngine 的 `token`、`url`、`send`、`repo` 或套件的版本，或帶出 Server 說明的原因，或說明名稱不能用的部分；SHALL NOT 叫使用者執行 `speclink auth login`、修改 `.speclink.yaml` 或升級 CLI。Server 的憑證被拒絕時，以及 Server 自己以 `refused` 拒絕版本時，message 已經說明原因與兩邊的版本，SHALL 和 CLI 相同。
+
+規格在本機資料夾時，`permission_denied`、`revision_conflict` 與 `unavailable` SHALL NOT 出現。
+
+#### Scenario: 別人先改了同一份文件
+
+- **WHEN** 引擎讀了流程設定之後、寫回之前，另一個人改了它
+- **THEN** Promise 以 Error 拒絕，code 是 `revision_conflict`；Server 上是另一個人的版本
+
+#### Scenario: 找不到變更
+
+- **WHEN** 執行 engine.dispatch(['status', '--change', 'missing'])
+- **THEN** Promise 以 Error 拒絕，code 是 `not_found`，message 和 CLI 相同
+
+#### Scenario: 引擎自己判斷的失敗和本機同碼
+
+- **WHEN** 專案有變更 a 與 b，分別對規格在本機資料夾與規格在 Server 的引擎執行 engine.dispatch(['status']) 與 engine.dispatch(['show', 'missing'])
+- **THEN** 兩個引擎的 code 相同，依序是 `invalid_argv` 與 `not_found`；message 也相同
+
+#### Scenario: Server 以 internal 說明原因
+
+- **WHEN** 專案已經有變更 demo，Server 對建立它的請求回 500，reason 是 `internal`、message 是 `Change 'demo' already exists.`，執行 engine.dispatch(['new', 'change', 'demo'])
+- **THEN** Promise 以 Error 拒絕，code 是 `error`，message 含 `Change 'demo' already exists.`
+
+#### Scenario: 登入失效的訊息
+
+- **WHEN** 以文字的 token 連線而 Server 回 401
+- **THEN** message 含 `token`，不含 `speclink auth login`
+
+<!-- @trace
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
+-->
+
+---
+### Requirement: createEngine 提供符合環境的技能
+
+createEngine 回傳的引擎 SHALL 有方法 `skills(options?)`，回傳 Promise，解析為這個環境該用的整組技能：
+
+- `version`（字串）：技能範本的版本；
+- `source`（字串）：`'server'` 或 `'builtin'`；
+- `skills`（陣列，依名稱排序）：每一項有 `name`（不帶 `speclink-` 前綴）、`description` 與 `content`（SKILL.md 的全文），三者都是字串，`description` 取自同一份全文。
+
+選項都是選填。不認得的鍵、值不是字串的鍵（包含 `undefined`）SHALL 拒絕：
+
+| 選項 | 值 | 預設 |
+| --- | --- | --- |
+| `target` | `claude`、`codex`、`copilot`、`pi`、`cursor`、`neutral` | `neutral` |
+| `invocation` | `cli`、`tool-call`，只能和 `neutral` 一起給 | `tool-call` |
+| `toolName` | 2 到 50 個小寫英數與單一連字號，不以連字號開頭或結尾，不是內建工具的名稱（含 codex 的別名 `agents`）；只能和 `neutral` 一起給 | `speclink` |
+
+技能的集合與全文 SHALL 和 CLI 在同一個 checkout 為同一個工具安裝的相同：
+
+- 規格在本機資料夾時，SHALL 由套件產生，`source` 是 `'builtin'`。
+- 規格在 Server、而握手宣告了技能時，SHALL 取自 Server，`version` 是 Server 的版本，`source` 是 `'server'`。這時的失敗 SHALL 以 Error 拒絕，SHALL NOT 改用套件產生的技能。
+- 規格在 Server、而握手沒有宣告技能時（還沒有這個入口的舊 Server），SHALL 由套件以「規格不在 checkout」與預設的 worktree 政策產生，`source` 是 `'builtin'`，SHALL NOT 送出要技能的請求。`root` 底下留著的規格資料夾，它的 worktree 政策 SHALL NOT 影響結果；CLI 會看那個政策，這是兩者唯一的差別。內文裡規格資料夾的名稱和 CLI 寫的相同。
+
+選項不合法時 SHALL 以 Error 拒絕，code 是 `invalid_argv`，message 點名那個鍵，SHALL NOT 連線。連線與登入的失敗 SHALL 用「規格在 Server 時的錯誤碼」。
+
+Server 的回應有下列任何一種情況時，SHALL 以 Error 拒絕，code 是 `error`，SHALL NOT 回傳部分結果：
+
+- 不是技能清單的格式；
+- 不是正好一個工具的技能，或不是請求的那一個工具；
+- 技能的名稱不符合 workspace-tools「remote 專案的技能取自 Server」的規則，或重複：宿主可能拿名稱當資料夾名稱，所以像路徑的名稱 SHALL NOT 交給宿主；
+- 某一支技能沒有全文，或全文沒有描述。
+
+後兩項的 message SHALL 點名那支技能。Server 對這個工具沒有任何技能時不是錯誤，`skills` 是空陣列。
+
+這個方法 SHALL NOT 寫入任何檔案，也 SHALL NOT 保留結果：每次呼叫都重新取得。
+
+#### Scenario: 本機專案的技能和 CLI 安裝的相同
+
+- **WHEN** 對一個執行過 speclink init --tools claude 的本機專案，執行 await engine.skills({ target: 'claude' })
+- **THEN** `source` 是 `'builtin'`；名稱的集合等於 `.claude/skills/` 底下的 speclink- 資料夾去掉前綴；每一支的 `content` 等於對應的 SKILL.md
+
+#### Scenario: 規格在 Server 時取自 Server
+
+- **WHEN** 宿主以技能清單 discuss、propose、apply 建立，引擎連到它，執行 await engine.skills()
+- **THEN** `source` 是 `'server'`；`version` 等於握手宣告的技能版本；`skills` 正好有 apply、discuss、propose 三支；全文以呼叫 `speclink` 工具表述動詞，不含規格資料夾的路徑
+
+#### Scenario: worktree 政策決定兩支技能
+
+- **WHEN** 流程設定的 worktree 是 true 與 false 時各執行一次 engine.skills()
+- **THEN** 前者含 apply-with-worktree 與 worktree-merge，後者不含，其餘相同；兩種規格位置的結果一致
+
+#### Scenario: Server 沒有宣告技能
+
+- **WHEN** 引擎連到握手沒有宣告技能的舊 Server，執行 engine.skills({ target: 'claude' })
+- **THEN** `source` 是 `'builtin'`；沒有送出要技能的請求；全文等於 speclink update 在連到同一個 Server 的 checkout 寫下的內容；checkout 裡留著 `openspec/` 或 `spec_dir` 指定的規格資料夾，而它沒有開啟 worktree 時也相同
+
+#### Scenario: Server 給的名稱是路徑
+
+- **WHEN** Server 回應的技能名稱是 `../../escape`
+- **THEN** Promise 以 Error 拒絕，code 是 `error`，message 含 `../../escape`；沒有回傳任何技能
+
+#### Scenario: 回應不是技能清單
+
+- **WHEN** 握手宣告了技能，而 Server 對技能的請求回 200 與一段 HTML
+- **THEN** Promise 以 Error 拒絕，code 是 `error`；沒有改用套件產生的技能
+
+#### Scenario: 登入失效
+
+- **WHEN** 握手成功，而 Server 對技能的請求回 401
+- **THEN** Promise 以 Error 拒絕，code 是 `permission_denied`，message 指向 `store` 的 `token` 或 `send`
+
+#### Scenario: 途中離線
+
+- **WHEN** 握手成功之後、取得技能之前連線中斷
+- **THEN** Promise 以 Error 拒絕，code 是 `unavailable`；沒有回傳任何技能
+
+##### Example: 選項的檢查
+
+| 選項 | 結果 |
+| --- | --- |
+| 沒有給 | 成功，等於 `{ target: 'neutral', invocation: 'tool-call', toolName: 'speclink' }` |
+| `{ target: 'codex' }` | 成功 |
+| `{ target: 'github-copilot' }` | 拒絕，message 含 `github-copilot` 與六個合法值 |
+| `{ target: 'claude', toolName: 'spec' }` | 拒絕，message 含 `toolName` |
+| `{ toolName: '../spec' }` | 拒絕，message 含 `toolName` |
+| `{ target: undefined }` | 拒絕，message 含 `target` |
+| `{ specInCheckout: false }` | 拒絕，message 含 `specInCheckout` |
+
+<!-- @trace
+source: engine-skills-and-tool-text
+updated: 2026-12-26T19:03:29+08:00
+-->
+
+---
+### Requirement: createEngine 提供自己的 Agent 工具定義
+
+createEngine 回傳的引擎 SHALL 有方法 `agentTool(options?)`，同步回傳 `{ name, description, inputSchema }`。`name` 與 `inputSchema` SHALL 和套件匯出的 `agentTool` 相同。`description` SHALL 列出這個引擎的 dispatch 能執行的每一個末端動詞，含需要 checkout 的動詞；每一行的寫法依「Agent 工具說明列出每個動詞的旗標」。
+
+- 這個引擎一律拒絕的動詞與旗標 SHALL NOT 列出：規格在本機資料夾時是 `claim`；規格在 Server 時是遠端不支援的旗標，例如 `archive` 的 `--all`，而 `archive` 那一行也 SHALL NOT 寫成可以給多個變更。這個判斷 SHALL 由和 dispatch 相同的規則得出，SHALL NOT 是手寫的清單。
+- `instructions` 那一行 SHALL 列出 `--skill`。
+- `review stamp` 與 `verify stamp` 兩行 SHALL NOT 列出 `--stdin`：指紋由引擎從 checkout 算出。
+- 用法說明舉例哪些內容放在 stdin 的那一句 SHALL NOT 提到蓋章的範圍，理由同上。
+- 用法說明關於 `path` 的那一句 SHALL 符合這個引擎：規格在本機資料夾時，說明文件的 `path` 是專案裡可以讀的檔案、變更與討論的文件一律用動詞改；規格在 Server 時，說明文件的 `path` 是儲存的鍵、不能打開，而結果提到的程式檔（例如審查發現的 `path`）與 `instructions apply` 給的 `contextFiles` 是可以讀的檔案。其餘的用法說明 SHALL 和 `agentTool.description` 相同。
+
+`options.exclude` 的格式、比對與錯誤 SHALL 和 `agentToolDescription` 相同，比對的對象是這個引擎的清單。`options` 含其他鍵時 SHALL 同步拋出錯誤。
+
+這個方法 SHALL NOT 連線，所以規格在 Server 時，說明 SHALL NOT 隨著 Server 宣告的能力改變：引擎支援、而 Server 可能太舊的動詞與旗標（例如 `review carry`、`archive` 的 `--skip-specs`）照常列出。連到沒有宣告的 Server 時，dispatch 依「規格在 Server 時的錯誤碼」以 `refused` 拒絕，message 說明是 Server 不支援。
+
+套件匯出的 `agentTool` 與 `agentToolDescription` SHALL 逐位元不變。
+
+#### Scenario: 列出需要 checkout 的動詞
+
+- **WHEN** 分別對本機資料夾與連到 Server 的引擎檢視 engine.agentTool().description
+- **THEN** 兩者都有 `drift`、`review prepare`、`review carry`、`review scope`、`verify scope` 各一行；套件匯出的 `agentTool.description` 沒有這五行
+
+#### Scenario: 不列這個引擎會拒絕的動詞與旗標
+
+- **WHEN** 比較兩種引擎的說明
+- **THEN** 本機資料夾的說明沒有 `claim`，`archive` 那一行有 `[--all]`；連到 Server 的說明有 `claim`，`archive` 那一行沒有 `[--all]`
+
+#### Scenario: 列出的都能執行
+
+- **WHEN** 取出 engine.agentTool().description 的每一個動詞與旗標，逐一交給 engine.dispatch 解析
+- **THEN** 沒有任何一次以「不認得的旗標」或「不能在這裡執行」拒絕
+
+#### Scenario: 技能用到的動詞都在清單裡
+
+- **WHEN** 對連到 Server 的引擎，從 engine.skills() 每一支全文取出它叫模型執行的 speclink 動詞
+- **THEN** 除了安裝、更新、連線與登入的動詞，每一個都在 engine.agentTool().description 的清單裡
+
+#### Scenario: 舊的 Server 不支援的動詞
+
+- **WHEN** 引擎連到握手沒有宣告沿用章與封存旗標的 Server
+- **THEN** engine.agentTool().description 和連到新的 Server 時相同，仍然有 `review carry` 那一行與 `archive` 的 `[--skip-specs]`；執行它們時 dispatch 以 `refused` 拒絕，message 說明 Server 不支援
+
+#### Scenario: 拿掉動詞
+
+- **WHEN** 執行 engine.agentTool({ exclude: ['drift', 'archive'] })
+- **THEN** 說明沒有 `drift` 與頂層的 `archive`，仍然有 `discuss archive`；其餘各行不變
+
+#### Scenario: 不合法的選項
+
+- **WHEN** 分別執行 engine.agentTool({ exclude: ['drfit'] }) 與 engine.agentTool({ include: ['list'] })
+- **THEN** 兩次都同步拋出錯誤；第一次的 message 含 `drfit`，第二次含 `include`
+
+<!-- @trace
+source: engine-skills-and-tool-text
+updated: 2026-12-26T19:03:29+08:00
+-->
+
+---
+### Requirement: createEngine 印出技能原稿
+
+engine.dispatch 收到帶 `--skill <名稱>` 的 `instructions` 時 SHALL 解析為 `{ output }`，`output` 等於 CLI 對同一串 argv 印到 stdout 的文字。這個呼叫 SHALL NOT 讀取規格，也 SHALL NOT 連線；規格在本機資料夾與在 Server 時結果相同。
+
+名稱不認得時 SHALL 以 Error 拒絕，code 是 `not_found`，message 和 CLI 相同。`host.dispatch` SHALL 照舊以 `invalid_argv` 拒絕。
+
+#### Scenario: 取得測試先行的原稿
+
+- **WHEN** 執行 engine.dispatch(['instructions', '--skill', 'tdd'])
+- **THEN** Promise 解析為只有 `output` 的物件，內容和 speclink instructions --skill tdd 的 stdout 逐位元相同
+
+#### Scenario: 規格在 Server 時不連線
+
+- **WHEN** 對 `send` 會拋錯的引擎執行 engine.dispatch(['instructions', '--skill', 'audit'])
+- **THEN** Promise 解析為 `{ output }`；`send` 沒有被呼叫
+
+#### Scenario: 不認得的技能
+
+- **WHEN** 執行 engine.dispatch(['instructions', '--skill', 'no-such-skill'])
+- **THEN** Promise 以 Error 拒絕，code 是 `not_found`，message 含 `no-such-skill`
+
+#### Scenario: host.dispatch 不變
+
+- **WHEN** 對宿主執行 host.dispatch，argv 是 `['instructions', '--skill', 'tdd']`
+- **THEN** Promise 以 Error 拒絕，code 是 `invalid_argv`
+
+<!-- @trace
+source: engine-skills-and-tool-text
+updated: 2026-12-26T19:03:29+08:00
 -->

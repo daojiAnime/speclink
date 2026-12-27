@@ -47,7 +47,7 @@ describe("EmptyWorkspace", () => {
     expect(wordmark.className).toContain("h-10");
     expect(wordmark.className).toContain("dark:hidden");
     expect(dark.getAttribute("src")).toContain("logo-horizontal-dark");
-    expect(screen.getByRole("heading", { level: 2, name: "開啟一個專案開始" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "打开一个项目开始" })).toBeTruthy();
     // 新專案的說明寫預設規格資料夾 speclink/（spec「畫面依實際規格資料夾與資料檔名顯示」）。
     expect(screen.getByText(zh["app.emptyDesc"]).textContent).toContain("speclink/");
     expect(screen.getByText(zh["app.emptyCli"])).toBeTruthy();
@@ -68,7 +68,7 @@ describe("EmptyWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: /\/work\/speclink/ }));
     await waitFor(() => expect(props.onOpenLocal).toHaveBeenCalledWith("/work/speclink"));
     expect(props.workspace.openProject).toHaveBeenCalledWith("/work/speclink");
-    fireEvent.click(screen.getByRole("button", { name: "自最近開啟移除 speclink" }));
+    fireEvent.click(screen.getByRole("button", { name: "从最近打开移除 speclink" }));
     expect(props.onRemoveRecent).toHaveBeenCalledWith("local:/work/speclink");
   });
 
@@ -103,6 +103,6 @@ describe("EmptyWorkspace", () => {
   it("無記錄時不渲染最近開啟區段", async () => {
     await renderEmpty();
     expect(document.querySelector("[data-recent-list]")).toBeNull();
-    expect(screen.queryByText("最近開啟")).toBeNull();
+    expect(screen.queryByText("最近打开")).toBeNull();
   });
 });

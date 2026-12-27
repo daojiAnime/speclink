@@ -9,7 +9,7 @@ Have a focused discussion about a topic and reach a conclusion. Every discussion
 - A change name: "add-dark-mode" (discuss in context of that change)
 - An architecture decision: "how to structure the plugin system"
 - A vague idea that needs sharpening: "real-time collaboration"
-- A document path: `docs/plans/realtime.md` — a plan you wrote by hand, a plan-mode output, a doc under the repo, or any readable path (see "Document input" in Step 3)
+- A document path: `docs/plans/realtime.md` (see "Document input" in Step 3)
 
 **Not every topic is a discussion.** If the request is really a question — the user wants to understand how something works or whether something is feasible, and no decision hangs on the answer — answer it directly in the conversation and do not open a discussion record. A discussion exists to settle something; understanding-seeking without a verdict is ask-shaped, not discuss-shaped. When in doubt, start talking without a record: the record is created only at the first substantive round (Step 5), so nothing is lost by waiting.
 
@@ -74,8 +74,6 @@ Run `speclink language show`. It prints the project's canonical vocabulary — t
 - **The command succeeds** → scan the canonical terms and their avoided synonyms. Prefer the canonical term when you summarize, capture conclusions, or update artifacts. If you notice a relevant `avoid` synonym in the user's topic or in the artifacts you read, plan to surface that as vocabulary drift in the conclusion (Step 7).
 - **The command fails (no vocabulary document)** → continue silently with the normal flow. A missing vocabulary is not an error; do not announce it, do not block, and do not stop to ask the user to create it.
 
-This step runs before the scout, the assumptions list, any question to the user, and the conclusion capture.
-
 ### Step 1: Extract search terms
 
 Pull 2-5 keywords from the user's topic. For "search should support fuzzy matching", that's `search`, `fuzzy`, `match`. For "should we add a plugin system", that's `plugin`, `extension`, `module`. These keywords are in the user's language — Step 2 translates them into the system's language before scanning code.
@@ -120,26 +118,30 @@ The user can redirect at any time: **"ask me questions instead"** / **"one at a 
 A single-requirement topic gets 3-5 assumptions; a multi-requirement discussion covers every requirement on its backlog instead of trimming to that cap — one assumption per decision, the canon triage below included. Each one includes:
 
 1. **Approach**: what you'd do and why
-2. **Evidence**: file path(s) that informed this assumption
+2. **Evidence**: the finding that led you to this assumption — with `plain`, how the product works today; with `technical`, the file path(s)
 3. **If wrong**: concrete consequence of getting this wrong
+
+Write the three labels in the language of the conversation; the example shows the format in English. Whichever wording is in effect, write the exact location — file path, function name — into the round you record (Step 6). With `plain`, say it in the conversation only when the user asks where.
 
 Example:
 
 ```
 ### My assumptions
 
-1. **New IPC command goes in `commands/search.rs`**
-   Evidence: existing search commands are in `src-tauri/src/commands/search.rs`
-   If wrong: we'd need to create a new module and register it
+1. **The new fuzzy search goes next to the existing search features**
+   Evidence: every search the app offers today is handled in one place
+   If wrong: we'd need to set up a new home for it and connect it to the rest
 
-2. **Use the existing `SearchStore` for state**
-   Evidence: `src/lib/stores/search-store.ts` already manages search state
-   If wrong: parallel state would cause sync bugs
+2. **Keep the place that remembers search state today**
+   Evidence: the app already remembers your last search and its filters in one place
+   If wrong: two copies of that state would drift apart and show stale results
 
-3. **Fuzzy matching runs in Rust, not frontend**
-   Evidence: current search scoring is in `search.rs:calculate_score()`
-   If wrong: moving to frontend means rewriting the scoring logic in TypeScript
+3. **Matching runs in the back end, not in the screen**
+   Evidence: today the back end scores the results and the screen only shows them
+   If wrong: moving it to the screen means writing the scoring a second time
 ```
+
+With `technical`, the same Evidence names the file path instead — the first one reads: existing search commands are in `src-tauri/src/commands/search.rs`.
 
 **Canon triage** — when the scout's canon pass hit relevant specs or the prior-discussion check returned hits, triage each of the user's requirements four ways in the assumptions list:
 
@@ -171,10 +173,10 @@ Extract every claim the document makes as a tree node, then triage each claim ag
 | **Contradicted**  | The document says X, the code does Y     | Name the difference for that claim — doc says X, code does Y — with the evidence for Y   |
 | **Real decision** | Nothing in the environment can settle it | Send it to the user, carrying your proposed answer and its Evidence                     |
 
-- **Contradictions are itemized, one claim at a time.** For each contradicted claim, state what the document asserts, what the code actually does, and the evidence for the latter. Summarizing the document, or a blanket "parts of this are out of date", is not triage.
+- **Contradictions are itemized, one claim at a time.** Summarizing the document, or a blanket "parts of this are out of date", is not triage.
 - **Confirmed nodes do not need a user round.** They are settled facts — say so and move on.
 - **Only real decisions reach the user**, one at a time, in dependency order (see "How to discuss").
-- The triage IS the first round's Position, and it replaces the "list 3-5 assumptions" opening — the document already listed them.
+- The triage IS the first round's Position.
 
 Recording follows the **Source doc convention** in Step 5.
 
@@ -182,9 +184,9 @@ Recording follows the **Source doc convention** in Step 5.
 
 After the codebase scout, evaluate whether the topic introduces a new architectural seam. Run this check **only** when the topic involves at least one of:
 
-- A **new module** (a new Rust crate, file under `src-tauri/src/commands/`, or a new top-level Svelte module).
-- A **new IPC command** (a new `#[tauri::command]` exposed to the frontend, or a new front-to-back message shape).
-- A **cross-layer Rust ↔ Tauri ↔ Svelte flow** that did not exist before.
+- A **new module** (a part of the system that did not exist before and has its own responsibility).
+- A **new command or message shape** between the front end and the back end.
+- A **new flow across layers** (one path through layers that were not connected this way before, such as from the screen to the database).
 - A **new storage abstraction** (new on-disk format, new database table, new file-system layout, new adapter over existing storage).
 
 If none of those conditions apply, **skip this check**. Topics that only change static UI copy, visual styling, documentation wording, or other non-architectural surfaces skip the depth check entirely. The vocabulary load from Step 0 still happens; nothing else from this step runs.
@@ -196,7 +198,7 @@ When the check is triggered, work through these four questions before you finali
 3. **Depth** — what behaviour is hidden behind the interface? If the answer is "nothing — it just forwards calls", the seam is too shallow.
 4. **Deletion test** — if you deleted this module today, what would break? If nothing meaningful breaks, the module is a pass-through and probably should not exist.
 
-Surface the answers in the conclusion (or the assumptions list) so the depth question is part of the captured decision, not an internal note.
+The check runs the same whichever wording is in effect; only what you say about it changes. Write the four answers, with their exact names, into the record — the round's content or the conclusion — so the depth question is part of the captured decision, not an internal note. With `plain`, say only the outcome in the conversation: whether a new part appears, what it is responsible for, and what goes wrong without it; do not read the four questions or the module names out. With `technical`, surface the four answers in the conclusion or the assumptions list.
 
 ---
 
@@ -206,12 +208,12 @@ _This section governs every question you ask the user — the grill stage questi
 
 **Open by laying out the decision space.** Before asking anything, map the decision tree: the root node is "what is this topic actually deciding?", expanded into its sub-decisions with the dependency edges between them. Present the map up front (an ASCII tree works well) so the user sees the shape of the whole problem before the first question. When the assumptions list already laid that space out, the list IS the map — a lone node fallback question mid-assumptions names its node instead of re-drawing the tree.
 
-**Traverse in dependency order — one question at a time.** Don't dump a list of 10 questions. Ask exactly one question per exchange, picked by dependency order: resolve upstream decisions first, because the shape of downstream questions depends on the upstream answers. Listen, then move to the next node. If the user's initial description or previous answers already settle a node, mark it resolved and skip it — don't ask what you already know.
+**Traverse in dependency order — one question at a time.** Ask exactly one question per exchange, picked by dependency order: resolve upstream decisions first, because the shape of downstream questions depends on the upstream answers. Listen, then move to the next node. If the user's initial description or previous answers already settle a node, mark it resolved and skip it — don't ask what you already know.
 
 **No blank questions — every question carries its evidence.** This is a hard rule with two shapes, one per question class:
 
-- **Grill intent questions** (goal, scope, threshold, success criteria — sharpening a dull requirement): frame the question with context — the current state or canon evidence — or attach your best-guess suggestion. "What's the performance target?" alone is a blank question; "Scoring runs in `search.rs:calculate_score()` today — is sub-100ms the bar?" is a framed one.
-- **Node fallback questions** (an assumptions node whose Evidence cannot support a stance): attach your proposed answer AND its Evidence — file path(s) or probe results.
+- **Grill intent questions** (goal, scope, threshold, success criteria — sharpening a dull requirement): frame the question with context — the current state or canon evidence — or attach your best-guess suggestion. "What's the performance target?" alone is a blank question; "Search scores every result while you type today — is under 100 ms the bar?" is a framed one. With `technical`, the context names the place in the code: "Scoring runs in `search.rs:calculate_score()` today — is sub-100ms the bar?"
+- **Node fallback questions** (an assumptions node whose Evidence cannot support a stance): attach your proposed answer AND its Evidence — the finding or probe result, said as **Presenting assumptions** describes.
 
 Either way the user only needs to agree or correct. Never hand the user a bare open question that evidence could have grounded first. (This is the same Evidence convention the assumptions list already uses, applied per question.)
 
@@ -243,15 +245,7 @@ System diagrams, state machines, data flows, dependency graphs — whatever help
 
 **Be direct.** If you have a recommendation, say it. Don't hedge endlessly. "I'd go with option B because..." is more useful than "all options have merit."
 
-**No empty validation.** Never pad responses with hollow affirmations. These add nothing and erode trust:
-
-- ~~"That's an interesting approach"~~ → State what specifically is interesting and why
-- ~~"There are many ways to think about this"~~ → Name the 2-3 concrete ways and their trade-offs
-- ~~"That could work"~~ → Explain why it would or wouldn't work, and under what conditions
-- ~~"Great question"~~ → Just answer the question
-- ~~"You raise a good point"~~ → Engage with the point directly
-
-If you agree, say why. If you disagree, say why. Empty agreement is worse than honest pushback.
+**Give every reply substance.** When an idea is good, state what specifically is good about it and why. When a topic can be seen in several ways, name the 2-3 concrete ways and their trade-offs. When you judge whether something works, explain why it would or wouldn't, and under what conditions. Answer a question directly, and engage with the user's point directly. If you agree, say why; if you disagree, say why. Honest pushback is worth more than agreement without a reason.
 
 **Push for specifics — the grill questions in action.** When the user gives a vague answer — or the topic itself arrived vague — don't accept it: dig along the grill dimensions (Step 3) until decisions are concrete enough to implement.
 
@@ -260,9 +254,9 @@ Bad vs. good:
 ```
 User: "We should make it more modular"
 Bad:  "That sounds good. How would you like to proceed?"
-Good: "What would you split out? Are we talking separate crates,
-       feature flags, or a plugin interface? Each has very different
-       cost."
+Good: "What would you split out? A part that ships on its own,
+       a feature people can switch off, or a way for others to add
+       their own features? Each has very different cost."
 ```
 
 ```
@@ -278,8 +272,10 @@ User: "We need better error handling"
 Bad:  "Agreed, error handling is important."
 Good: "Which errors are causing problems now? Are users seeing
        crashes, silent failures, or unhelpful messages? Let's look
-       at the actual error paths."
+       at where each one happens."
 ```
+
+With `technical`, the options use the program's names: "Are we talking separate crates, feature flags, or a plugin interface?"
 
 ---
 
@@ -293,7 +289,7 @@ speclink discuss new "<topic>" --slug <english-kebab-slug>
 
 Always pass `--slug` with the English kebab-case slug you derived — the slug names the record file; the topic stays in the user's language verbatim. Without `--slug` the filename falls back to deriving from the topic, so non-English topics produce non-English filenames.
 
-**Record language**: run `speclink workflow-config show --json` and write the record's prose — the Context, every round and the conclusion — in the language of its `locale` field (`cn` or null Simplified Chinese, `tw` Traditional Chinese, `ja` Japanese, `en` English; Simplified Chinese when the command fails). The topic is the exception: it keeps the user's words, as above. These stay in English: the field labels (`**Focus**:`, `**Position**:`, `**Ruled out**:`, `**Open**:` and the conclusion's labels), the fixed markers (`Prior discussions:`, `Source doc:`, the word `none`, the ``**cut N `change-name`**:`` heads, the **Capture to** values), the slug, command lines and code. When you resume an existing record, keep the language it is written in.
+**Record language**: run `speclink workflow-config show --json` and write the record's prose — the Context, every round and the conclusion — in the language of its `locale` field (`cn` or null Simplified Chinese, `tw` Traditional Chinese, `ja` Japanese, `en` English; Simplified Chinese when the command fails). The topic is the exception: it keeps the user's words, as above. These stay in English: the field labels (`**Focus**:`, `**Position**:`, `**Ruled out**:`, `**Open**:` and the conclusion's labels), the fixed markers (`Prior discussions:`, `Source doc:`, the word `none`, `**Waits for**`, the ``**cut N `change-name`**:`` heads, the **Capture to** values), the slug, command lines and code. When you resume an existing record, keep the language it is written in.
 
 Then fill the Context section once — the framing a future reader (or `propose`) needs before the rounds make sense:
 
@@ -341,7 +337,7 @@ speclink discuss add-round <slug> --mode assumptions --stdin <<'ROUND_EOF'
 ROUND_EOF
 ```
 
-Use `--mode assumptions` for rounds that presented an assumptions list and `--mode interview` for question-driven rounds (grill stage or node fallback). Omit a line rather than pad it (e.g. no `**Ruled out**` when nothing was eliminated). Keep each round terse — it is a durable summary following the Document rules, not a transcript. This is the mechanism that keeps a long discussion from drifting off-topic: each round is anchored to the record.
+Use `--mode assumptions` for rounds that presented an assumptions list and `--mode interview` for question-driven rounds (grill stage or node fallback). Omit a line rather than pad it (e.g. no `**Ruled out**` when nothing was eliminated). Keep each round terse, following the Document rules.
 
 ## Step 7: Converge
 
@@ -364,7 +360,7 @@ The conclusion should be one of:
 **If the user wants to move faster.** Sometimes the user signals impatience — "let's just go with X", "I don't want to overthink this", "can we move on?". The user owns the stopping point: the decision tree is a map, not a contract, and convergence never requires every branch to be resolved. Respect their pace:
 
 1. **First time** → briefly flag an important unresolved question, if there is one — one sentence, not a lecture. "Before we commit to X, worth noting that Y could affect Z. Want to address it or move forward?"
-2. **They push again** → respect it. Skip remaining questions, go straight to convergence with the best conclusion you can form from what's been discussed, and record the branches left untraversed under **Deferred** in the conclusion. Don't push back a second time.
+2. **They push again** → respect it. Skip remaining questions, go straight to convergence with the best conclusion you can form from what's been discussed, and record the branches left untraversed under **Deferred** in the conclusion.
 
 The goal is thoroughness, not interrogation. One nudge maximum.
 
@@ -372,7 +368,7 @@ The goal is thoroughness, not interrogation. One nudge maximum.
 
 ### Capture decisions
 
-When the discussion converges, proactively present a conclusion summary — don't wait to be asked; propose it, and let the user opt out. The summary uses the Conclusion shape and template in Step 8.
+When the discussion converges, proactively present a conclusion summary — don't wait to be asked. The summary uses the Conclusion shape and template in Step 8.
 
 Where to capture:
 
@@ -402,7 +398,9 @@ Present the summary and say something like "I'll capture this to design.md unles
 
 Write the conclusion into the record with `speclink discuss conclude`; it flips the record's `status` to `concluded`.
 
-**Conclusion bullets over prose.** When the Conclusion's Decision, Rejected alternatives or Deferred exceeds one sentence it SHALL be bulleted — `- ` points one per line: the Decision opens with a one-sentence verdict and bullets the rest, while Rejected alternatives and Deferred keep the `**Field**:` header bare and carry one `- ` line per item. Rationale / Capture to / Next stay a single paragraph. The Decision keeps every settled detail — never trim it to shorten the record — and none of its points refers back to a round ("see Round 3"); when the conclusion plans several cuts to spin out, the Decision carries one bullet per cut, headed ``**cut N `change-name`**: one-sentence scope``, with that cut's details as indented sub-points, one item each. A Rejected alternatives line reads `option — why it lost`; a Deferred line reads `question — why not now`, or the field holds the single word `none`. The rule binds new conclusions only; existing records are not rewritten.
+**Conclusion bullets over prose.** When the Conclusion's Decision, Rejected alternatives or Deferred exceeds one sentence it SHALL be bulleted — `- ` points one per line: the Decision opens with a one-sentence verdict and bullets the rest, while Rejected alternatives and Deferred keep the `**Field**:` header bare and carry one `- ` line per item. Rationale / Capture to / Next stay a single paragraph. The Decision keeps every settled detail — never trim it to shorten the record — and none of its points refers back to a round ("see Round 3"); when the conclusion plans several cuts to spin out, the Decision carries one bullet per cut, headed ``**cut N `change-name`**: one-sentence scope``, with that cut's details as indented sub-points, one item each. When one cut is to spin out as several changes, its bold carries every change name, each in its own backticks (``**cut N `change-a` `change-b`**``) — `speclink plan` and the board count a cut as spun out by whether the names inside its bold are in `promoted_to`. A Rejected alternatives line reads `option — why it lost`; a Deferred line reads `question — why not now`, or the field holds the single word `none`. The rule binds new conclusions only; existing records are not rewritten.
+
+{{CUT_WAITS}}
 
 ```bash
 speclink discuss conclude <slug> --stdin <<'CONCLUSION_EOF'
@@ -410,6 +408,7 @@ speclink discuss conclude <slug> --stdin <<'CONCLUSION_EOF'
 - ... (one settled point per line — keep every detail, never trim)
 - **cut N `change-name`**: ... (one bullet per cut when several changes spin out)
   - ... (that cut's details, one item each)
+  - **Waits for**: ... (only for a cut whose content cannot be written yet — what it waits for)
 **Rationale**: ... (the key trade-off that drove it — a single paragraph)
 **Rejected alternatives**:
 - ... — ... (option — why it lost, one per line)
@@ -419,13 +418,17 @@ speclink discuss conclude <slug> --stdin <<'CONCLUSION_EOF'
 CONCLUSION_EOF
 ```
 
-**`--hold`**: add it (`speclink discuss conclude <slug> --hold --stdin`) when the conclusion plans further changes to spin out from this same record later — "Staged cuts" in Step 9 says how the flag is released.
+**`--hold`**: add it (`speclink discuss conclude <slug> --hold --stdin`) when the conclusion plans several cuts, or a cut that has to wait — "Staged cuts" in Step 9 says how the flag is released.
 
 ## Step 9: Hand off
 
 Pick the exit that matches the conclusion:
 
-- **The conclusion warrants its own change** → hand off through propose: "Ready to formalize this? `/speclink:propose --from-discussion <slug>`" — propose seeds the proposal from the recorded Decision and rounds and builds every artifact in one pass; it is the single next step once the conclusion is written.
+- **The conclusion warrants its own change** → hand off through `/speclink:propose --from-discussion <slug>`: propose seeds the proposal from the recorded Decision and rounds and builds every artifact in one pass; it is the single next step once the conclusion is written. A question is settled when the conclusion decides it or lists it under **Deferred**. A line that says there is none, in any language, and a missing line hold no question. The last round's Open line holds no unsettled question → ask with the **AskUserQuestion tool** (not available → ask the same question with the same options as plain text and wait):
+  - **Open the proposals** — run `/speclink:propose --from-discussion <slug>` now, in this conversation. The description names the changes it writes in one run: every cut without a `**Waits for**` line. A cut that waits is named as well, with what it waits for.
+  - **Stop here** — the record stays as it is; the user runs the command when ready.
+
+  The user picks **Open the proposals** → load that skill and follow it to its end. It writes documents; no implementation starts after it. The line still holds an unsettled question → do not offer **Open the proposals**: list the open questions, and name the command for later.
 - **The conclusion belongs in a change already in flight** (its **Capture to** points at an existing change) → run link first, then hand off to ingest:
 
   ```bash
@@ -459,7 +462,7 @@ In a multi-requirement discussion, one item can be filed the moment it is settle
 
 Never require a conclusion before a mid-discussion promote, and never conclude the whole discussion early just to free one item.
 
-**Staged cuts — `--hold`.** When the conclusion plans further changes to spin out from this same record later (cut A now, cut B once A lands, cut C after that), run `conclude` with `--hold` **once** — an ordinary spin-out never clears the flag, so the single call covers the whole series. The record stays live past its conclusion and past every middle cut's archive. The **last cut is spun out with `--last`** (`/speclink:propose --from-discussion <slug>` decides this from the conclusion's cut list and the record's `promoted_to`; on the raw verbs it is `speclink discuss promote <slug> --last`, `speclink new change <name> --from-discussion <slug> --last`, or `speclink discuss seal <slug> <change> --last`): that spin-out drops the flag in the same write, and when the last spun-out change is archived the record is co-archived automatically — there is nothing to close by hand. Besides `--last`, only a `conclude` without `--hold` or a manual `speclink discuss archive <slug>` releases the flag. Forgot `--last`? The record simply stays live (the board labels it "promoted · on hold"); run `speclink discuss archive <slug>` once to close the series. Without `--hold` the record is archived along with the last of its changes, and any later cut needs a new discussion.
+**Staged cuts — `--hold`.** When the conclusion plans several cuts, or a cut that has to wait (Step 8), run `conclude` with `--hold` **once** — an ordinary spin-out never clears the flag, so the single call covers the whole series. The record stays live past its conclusion and past every middle cut's archive. The **last cut is spun out with `--last`** (`/speclink:propose --from-discussion <slug>` decides this from the conclusion's cut list and the record's `promoted_to`; on the raw verbs it is `speclink discuss promote <slug> --last`, `speclink new change <name> --from-discussion <slug> --last`, or `speclink discuss seal <slug> <change> --last`): that spin-out drops the flag in the same write, and when the last spun-out change is archived the record is co-archived automatically — there is nothing to close by hand. Besides `--last`, only a `conclude` without `--hold` or a manual `speclink discuss archive <slug>` releases the flag. Forgot `--last`? The record simply stays live (the board labels it "promoted · on hold"); run `speclink discuss archive <slug>` once to close the series. A cut spun out under names other than the ones in its bold (renamed at propose time, or split into several changes) stays listed as not spun out: run `speclink discuss set-cut <slug> "<cut>" <change>...` to write the names it was really spun out under — an older record is fixed the same way. Do not re-conclude to change a cut's names: a re-conclusion flags every in-flight change this record spun out for re-ingest. Without `--hold` the record is archived along with the last of its changes, and any later cut needs a new discussion.
 
 **Archived by mistake?** (For example, `--last` went on a cut that was not the last one, and the record was co-archived with it.) Run `speclink discuss restore <slug>`: the record is live again with its content unchanged, and every verb works on it. The engine's error for spinning out from an archived record names the same verb. Then do the step that was blocked — spin out the next cut, or continue the discussion.
 
@@ -477,10 +480,11 @@ Check these before you end each turn:
 - [ ] Facts were verified with Grep/Read, not asked or guessed ("How to discuss").
 - [ ] A recommendation was given — the user can disagree ("Be direct").
 - [ ] The conclusion follows the Step 8 shape, and an abandoned discussion was discarded instead of left `open` (Step 9).
+- [ ] **Open the proposals** was offered only when everything was settled, and propose ran only on the user's choice (Step 9).
 
 ## Next steps
 
-{{NEXT_STEPS_LEAD}}
+{{NEXT_STEPS_LEAD}} The one exception is **Open the proposals** (Step 9): the user's choice runs propose in this conversation, and nothing after it.
 
 - The conclusion warrants its own change → `/speclink:propose --from-discussion <slug>` — one pass from the recorded conclusion to a full artifact set
 - It belongs in a change that already exists → `speclink discuss link <slug> <change>`, then `/speclink:ingest <change>` to fold it in and seal

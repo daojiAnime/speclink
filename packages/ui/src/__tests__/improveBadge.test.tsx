@@ -23,12 +23,12 @@ import { ArchivedDetailPage } from "../components/ArchivedDetailPage";
 import type { DiscussionItem } from "../adapter";
 import { discussionDoc } from "./engineCuts";
 
-const IMPROVE_TW = "改進討論";
+const IMPROVE_TW = "改进讨论";
 const IMPROVE_EN = MESSAGES.en["discussion.kindImprove"];
 
 const plain: DiscussionItem = {
   slug: "board-search-bar",
-  topic: "看板搜尋列",
+  topic: "看板搜索列",
   status: "open",
   rounds: 2,
   created: "2026-08-01",
@@ -75,7 +75,7 @@ describe("看板討論卡片的改進標示", () => {
         archived={[]}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     const row = document.querySelector('[data-discussion="improve-store-layer"]') as HTMLElement;
     expect(within(row).getByLabelText(IMPROVE_TW)).toBeTruthy();
   });
@@ -112,7 +112,7 @@ describe("已封存側的改進標示", () => {
       />,
     );
     // 已封存頁預設停在「變更」子頁籤；討論節要切過去才渲染。
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /已封存的討論/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /已归档的讨论/ }));
     const card = (slug: string) =>
       document.querySelector(`[data-archived-discussion="${slug}"]`) as HTMLElement;
     expect(within(card("improve-store-layer")).getByLabelText(IMPROVE_TW)).toBeTruthy();

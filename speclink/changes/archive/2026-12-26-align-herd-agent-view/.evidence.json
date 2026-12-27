@@ -1,0 +1,154 @@
+{
+  "version": 2,
+  "change": "align-herd-agent-view",
+  "touched": [
+    {
+      "task_id": "1",
+      "task_desc": "1.1 寬度算法的失敗測試：在 apps/herd/src/__tests__/sideWidth.test.tsx 為設計 D4 的表每一列、記住的寬度在視窗變窄後不改、壞掉的儲存值（空字串、`abc`、`-1`、`Infinity`）與儲存區丟出錯誤寫測試；在 apps/herd/src/__tests__/sideDetail.test.tsx 把需求「視窗太窄時收起右欄」與需求「討論的右欄」的寬度改成新的數字。驗證：`npm test -w apps/herd` 的新測試失敗",
+      "files": [
+        "apps/herd/src/App.tsx",
+        "apps/herd/src/__tests__/lookupPanel.test.tsx",
+        "apps/herd/src/__tests__/openApp.tsx",
+        "apps/herd/src/__tests__/openBeside.tsx",
+        "apps/herd/src/__tests__/openTerminal.ts",
+        "apps/herd/src/__tests__/sideDetail.test.tsx",
+        "apps/herd/src/__tests__/terminalCard.test.tsx",
+        "apps/herd/src/components/LookupPanel.tsx",
+        "apps/herd/src/components/SideDetail.tsx",
+        "apps/herd/src/components/SideFrame.tsx",
+        "apps/herd/src/components/TerminalCard.tsx",
+        "apps/herd/src/components/WorkBar.tsx",
+        "apps/herd/src/i18n/messages.ts",
+        "apps/herd/src/projectSettings.ts",
+        "apps/herd/src/views/BoardView.tsx",
+        "packages/ui/src/__tests__/qualityDoc.test.tsx",
+        "packages/ui/src/__tests__/ticketView.test.tsx",
+        "packages/ui/src/components/FindingRow.tsx",
+        "packages/ui/src/components/QualityDoc.tsx",
+        "packages/ui/src/components/TicketView.tsx",
+        "packages/ui/src/i18n.tsx",
+        "apps/herd/src/__tests__/sideWidth.test.tsx",
+        "apps/herd/src/components/SideResizer.tsx",
+        "apps/herd/src/landing.ts",
+        "apps/herd/src/sideWidth.ts"
+      ]
+    },
+    {
+      "task_id": "10",
+      "task_desc": "4.1 真的終端機上拖一次：以隔離的核心開一個 Claude Code，拖動分隔線三次，記下 hc 收到幾次改變大小與畫面有沒有重複的段落，結論寫進 speclink/changes/align-herd-agent-view/design.md 的「實測」一節。驗證：每拖一次只收到一次改變大小，畫面沒有多出重複的段落",
+      "files": [
+        "apps/herd/src/components/SendSelection.tsx",
+        "apps/herd/src/components/WorkMenu.tsx",
+        "packages/ui/src/components/ChangeDetailPage.tsx",
+        "packages/ui/src/components/DetailMenu.tsx"
+      ]
+    },
+    {
+      "task_id": "6",
+      "task_desc": "2.2 返回：照設計 D1 改 apps/herd/src/components/TerminalCard.tsx、apps/herd/src/App.tsx 與 apps/herd/src/i18n/messages.ts，標題列在 566px 寬時不溢出。驗證：`npm test -w apps/herd` 的 terminalCard 測試通過",
+      "files": [
+        "apps/herd/src/__tests__/board.test.tsx",
+        "apps/herd/src/__tests__/manualChecks.test.tsx",
+        "apps/herd/src/components/LastLines.tsx",
+        "apps/herd/src/views/ProjectView.tsx"
+      ]
+    },
+    {
+      "task_id": "14",
+      "task_desc": "5.1 返回只有一種樣子：照設計 D1 把 apps/herd/src/components/BackButton.tsx 換成設計稿的樣子，終端機卡改用它，無障礙名稱都是「返回…」。先在 apps/herd/src/__tests__/terminalCard.test.tsx 斷言它和整頁詳情的返回相同，截短時圖示不縮小；需求「終端機卡上方和左欄寫同一個名稱」與需求「沒有 Speclink 的專案可以先只開 agent」的修改由同一個檔案的測試涵蓋。驗證：`npm test -w apps/herd` 的 terminalCard、detailPages、projectSettings、lookupPanel 測試通過",
+      "files": [
+        "apps/herd/src/components/BackButton.tsx",
+        "apps/herd/src/components/Say.tsx",
+        "apps/herd/src/components/WriteManual.tsx",
+        "apps/herd/src/shortcuts.ts",
+        "apps/herd/src/speclink.ts",
+        "packages/ui/src/__tests__/detailStatusLayout.test.tsx",
+        "packages/ui/src/components/DetailShell.tsx",
+        "apps/herd/src/onScreen.ts"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "taskId": "tsk_01MAPF515JWHSWZ1Z4EYC9M9T4",
+      "taskDesc": "1.1 寬度算法的失敗測試：在 apps/herd/src/__tests__/sideWidth.test.tsx 為設計 D4 的表每一列、記住的寬度在視窗變窄後不改、壞掉的儲存值（空字串、`abc`、`-1`、`Infinity`）與儲存區丟出錯誤寫測試；在 apps/herd/src/__tests__/sideDetail.test.tsx 把需求「視窗太窄時收起右欄」與需求「討論的右欄」的寬度改成新的數字。驗證：`npm test -w apps/herd` 的新測試失敗",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "9f4493cc88bd451e2bdeffc9086b6cd1cbc38633",
+      "touchedFiles": [
+        "apps/herd/src/App.tsx",
+        "apps/herd/src/__tests__/lookupPanel.test.tsx",
+        "apps/herd/src/__tests__/openApp.tsx",
+        "apps/herd/src/__tests__/openBeside.tsx",
+        "apps/herd/src/__tests__/openTerminal.ts",
+        "apps/herd/src/__tests__/sideDetail.test.tsx",
+        "apps/herd/src/__tests__/terminalCard.test.tsx",
+        "apps/herd/src/components/LookupPanel.tsx",
+        "apps/herd/src/components/SideDetail.tsx",
+        "apps/herd/src/components/SideFrame.tsx",
+        "apps/herd/src/components/TerminalCard.tsx",
+        "apps/herd/src/components/WorkBar.tsx",
+        "apps/herd/src/i18n/messages.ts",
+        "apps/herd/src/projectSettings.ts",
+        "apps/herd/src/views/BoardView.tsx",
+        "packages/ui/src/__tests__/qualityDoc.test.tsx",
+        "packages/ui/src/__tests__/ticketView.test.tsx",
+        "packages/ui/src/components/FindingRow.tsx",
+        "packages/ui/src/components/QualityDoc.tsx",
+        "packages/ui/src/components/TicketView.tsx",
+        "packages/ui/src/i18n.tsx",
+        "apps/herd/src/__tests__/sideWidth.test.tsx",
+        "apps/herd/src/components/SideResizer.tsx",
+        "apps/herd/src/landing.ts",
+        "apps/herd/src/sideWidth.ts"
+      ],
+      "recordedAt": "2026-12-25T14:56:25Z"
+    },
+    {
+      "taskId": "tsk_01MAPF515J9BY7AC0255JFXH12",
+      "taskDesc": "4.1 真的終端機上拖一次：以隔離的核心開一個 Claude Code，拖動分隔線三次，記下 hc 收到幾次改變大小與畫面有沒有重複的段落，結論寫進 speclink/changes/align-herd-agent-view/design.md 的「實測」一節。驗證：每拖一次只收到一次改變大小，畫面沒有多出重複的段落",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "9f4493cc88bd451e2bdeffc9086b6cd1cbc38633",
+      "touchedFiles": [
+        "apps/herd/src/components/SendSelection.tsx",
+        "apps/herd/src/components/WorkMenu.tsx",
+        "packages/ui/src/components/ChangeDetailPage.tsx",
+        "packages/ui/src/components/DetailMenu.tsx"
+      ],
+      "recordedAt": "2026-12-25T15:24:15Z"
+    },
+    {
+      "taskId": "tsk_01MAPF515JZJW8VMKQZYYAE5PK",
+      "taskDesc": "2.2 返回：照設計 D1 改 apps/herd/src/components/TerminalCard.tsx、apps/herd/src/App.tsx 與 apps/herd/src/i18n/messages.ts，標題列在 566px 寬時不溢出。驗證：`npm test -w apps/herd` 的 terminalCard 測試通過",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "8ebc15b33d4248e72e06049878f44f75acc7cd83",
+      "touchedFiles": [
+        "apps/herd/src/__tests__/board.test.tsx",
+        "apps/herd/src/__tests__/manualChecks.test.tsx",
+        "apps/herd/src/components/LastLines.tsx",
+        "apps/herd/src/views/ProjectView.tsx"
+      ],
+      "recordedAt": "2026-12-25T17:52:48Z"
+    },
+    {
+      "taskId": "tsk_01MAQ7ED7AZWXRW32M0D7QARKE",
+      "taskDesc": "5.1 返回只有一種樣子：照設計 D1 把 apps/herd/src/components/BackButton.tsx 換成設計稿的樣子，終端機卡改用它，無障礙名稱都是「返回…」。先在 apps/herd/src/__tests__/terminalCard.test.tsx 斷言它和整頁詳情的返回相同，截短時圖示不縮小；需求「終端機卡上方和左欄寫同一個名稱」與需求「沒有 Speclink 的專案可以先只開 agent」的修改由同一個檔案的測試涵蓋。驗證：`npm test -w apps/herd` 的 terminalCard、detailPages、projectSettings、lookupPanel 測試通過",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "42ddcceb2d385459716fcc220668bfc1eb438019",
+      "touchedFiles": [
+        "apps/herd/src/components/BackButton.tsx",
+        "apps/herd/src/components/Say.tsx",
+        "apps/herd/src/components/WriteManual.tsx",
+        "apps/herd/src/shortcuts.ts",
+        "apps/herd/src/speclink.ts",
+        "packages/ui/src/__tests__/detailStatusLayout.test.tsx",
+        "packages/ui/src/components/DetailShell.tsx",
+        "apps/herd/src/onScreen.ts"
+      ],
+      "recordedAt": "2026-12-25T18:36:30Z"
+    }
+  ]
+}

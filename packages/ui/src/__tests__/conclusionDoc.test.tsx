@@ -23,7 +23,7 @@ const countOf = (el: HTMLElement) => el.querySelector("h2")!.parentElement!.quer
 // spec Scenario「決定主句放大與細節收合」：一句定論＋27 條頂層列點（其中 7 條為分刀列）。
 // 每 3 條細節後插一條分刀列，最後一刀接在尾端：20 條細節＋7 條分刀。
 const MANY_CUT_AT = Array.from({ length: 20 }, (_, i) => i).filter((i) => i % 3 === 2 || i === 19);
-const manyCutLine = (i: number) => `**cut ${Math.floor(i / 3)} \`chg-${i}\`**: 範圍 ${i}`;
+const manyCutLine = (i: number) => `**cut ${Math.floor(i / 3)} \`chg-${i}\`**: 范围 ${i}`;
 const MANY = [
   "**Decision**: 一句定論。",
   ...Array.from({ length: 20 }, (_, i) => [`- 細節 ${i + 1}`, ...(MANY_CUT_AT.includes(i) ? [`- ${manyCutLine(i)}`] : [])]).flat(),
@@ -32,7 +32,7 @@ const MANY = [
 const MANY_CUTS = MANY_CUT_AT.map((i) =>
   engineCut(manyCutLine(i), {
     cut: `cut ${Math.floor(i / 3)}`,
-    title: `範圍 ${i}`,
+    title: `范围 ${i}`,
     changes: [`chg-${i}`],
     changesInBold: true,
     unpromoted: [`chg-${i}`],
@@ -42,19 +42,19 @@ const MANY_CUTS = MANY_CUT_AT.map((i) =>
 // spec Scenario「分刀卡與變更籤」：detail-content-redesign 的三條分刀列，前兩刀已封存、第三刀未轉出。
 const CUTS = [
   "**Decision**: 分三刀落地。",
-  "- 範圍與驗收：只改 UI 渲染",
+  "- 范围與驗收：只改 UI 渲染",
   "- **cut 1 `desktop-detail-doc-tree`**: 骨架——三種詳情頁改三欄",
   "  - 文件樹欄",
   "  - 分頁列退場",
-  "- **cut 2 `desktop-change-doc-views`**: 變更文件渲染器——提案、設計的新畫法",
+  "- **cut 2 `desktop-change-doc-views`**: 變更文件渲染器——提案、设计的新畫法",
   "  - 章節白名單",
-  "- **cut 3 `desktop-discussion-doc-views`**: 討論文件渲染器——結論分刀卡",
+  "- **cut 3 `desktop-discussion-doc-views`**: 討論文件渲染器——结论分刀卡",
   "**Rationale**: 理由一段。",
   "**Rejected alternatives**:",
   ...Array.from({ length: 14 }, (_, i) => `- 方案 ${i} — 理由 ${i}`),
   "**Deferred**:",
   "- 擱置甲 — 等第二個消費者",
-  "- 擱置乙——不在範圍",
+  "- 擱置乙——不在范围",
   "- 擱置丙沒有理由",
   "- 擱置丁 — 理由丁",
   "- 擱置戊 — 理由戊",
@@ -70,17 +70,17 @@ const CUTS_ENGINE = [
     changes: ["desktop-detail-doc-tree"],
     changesInBold: true,
   }),
-  engineCut("**cut 2 `desktop-change-doc-views`**: 變更文件渲染器——提案、設計的新畫法", {
+  engineCut("**cut 2 `desktop-change-doc-views`**: 變更文件渲染器——提案、设计的新畫法", {
     cut: "cut 2",
     title: "變更文件渲染器",
-    note: "提案、設計的新畫法",
+    note: "提案、设计的新畫法",
     changes: ["desktop-change-doc-views"],
     changesInBold: true,
   }),
-  engineCut("**cut 3 `desktop-discussion-doc-views`**: 討論文件渲染器——結論分刀卡", {
+  engineCut("**cut 3 `desktop-discussion-doc-views`**: 討論文件渲染器——结论分刀卡", {
     cut: "cut 3",
     title: "討論文件渲染器",
-    note: "結論分刀卡",
+    note: "结论分刀卡",
     changes: ["desktop-discussion-doc-views"],
     changesInBold: true,
     unpromoted: ["desktop-discussion-doc-views"],
@@ -95,7 +95,7 @@ describe("ConclusionDoc", () => {
     const rows = () => decision.querySelectorAll("[data-row-list] > li");
     expect(rows().length).toBe(4);
     expect(countOf(decision)).toBe("20");
-    fireEvent.click(within(decision).getByRole("button", { name: "展開其餘 16 項定案細節" }));
+    fireEvent.click(within(decision).getByRole("button", { name: "展开其余 16 项定案细节" }));
     expect(rows().length).toBe(20);
     expect(within(decision).queryByRole("button", { name: /展開其餘/ })).toBeNull();
     expect(container.querySelectorAll("[data-cut]").length).toBe(7);
@@ -105,7 +105,7 @@ describe("ConclusionDoc", () => {
     const opened = vi.fn();
     const stageOf = (name: string) =>
       name === "desktop-detail-doc-tree" || name === "desktop-change-doc-views"
-        ? { label: "已封存", tone: "neutral" as const, onOpen: () => opened(name) }
+        ? { label: "已归档", tone: "neutral" as const, onOpen: () => opened(name) }
         : null;
     const { container } = render(<ConclusionDoc text={CUTS} cuts={CUTS_ENGINE} stageOf={stageOf} />);
     const cuts = section(container, "conclusion.cuts");
@@ -115,7 +115,7 @@ describe("ConclusionDoc", () => {
     const header = cards[0].querySelector("header")!;
     expect(header.textContent).toContain("cut 1");
     expect(header.textContent).toContain("骨架");
-    expect(header.textContent).toContain("1 個變更");
+    expect(header.textContent).toContain("1 个变更");
     expect(header.textContent).not.toContain("三種詳情頁");
     // 「——」之後的文字成為卡內第一條細線列，其後是巢狀子項。
     expect(Array.from(cards[0].querySelectorAll("[data-row-list] > li")).map((li) => li.textContent)).toEqual([
@@ -123,27 +123,27 @@ describe("ConclusionDoc", () => {
       "文件樹欄",
       "分頁列退場",
     ]);
-    expect(within(cards[0]).getByText("已封存")).toBeTruthy();
+    expect(within(cards[0]).getByText("已归档")).toBeTruthy();
     fireEvent.click(within(cards[1]).getByRole("button", { name: "desktop-change-doc-views" }));
     expect(opened).toHaveBeenCalledWith("desktop-change-doc-views");
     expect(within(cards[2]).queryByRole("button", { name: "desktop-discussion-doc-views" })).toBeNull();
     expect(within(cards[2]).getByText("desktop-discussion-doc-views")).toBeTruthy();
-    expect(within(cards[2]).queryByText("已封存")).toBeNull();
+    expect(within(cards[2]).queryByText("已归档")).toBeNull();
     // 第三刀整刀未轉出：橄欖色虛線框、卡頭「尚未轉出」籤；前兩刀照舊。
     expect(cards[2].hasAttribute("data-cut-todo")).toBe(true);
     expect(cards[2].className).toContain("border-dashed");
     expect(cards[2].className).toContain("border-status-manual/40");
-    expect(cards[2].querySelector("header")!.textContent).toContain("尚未轉出");
+    expect(cards[2].querySelector("header")!.textContent).toContain("尚未转出");
     for (const card of cards.slice(0, 2)) {
       expect(card.hasAttribute("data-cut-todo")).toBe(false);
-      expect(card.textContent).not.toContain("尚未轉出");
+      expect(card.textContent).not.toContain("尚未转出");
     }
     // 分刀列不再出現在定案細節。
     expect(section(container, "conclusion.decision").querySelectorAll("[data-row-list] > li").length).toBe(1);
   });
 
   it("部分轉出：卡無 data-cut-todo，只有 unpromoted 內的變更名籤之後有「尚未轉出」", () => {
-    const stageOf = (name: string) => (name === "a-one" ? { label: "進行中", tone: "progress" as const } : null);
+    const stageOf = (name: string) => (name === "a-one" ? { label: "进行中", tone: "progress" as const } : null);
     const cut = engineCut("**cut 2 `a-one` `b-two`**: 外殼", {
       cut: "cut 2",
       title: "外殼",
@@ -157,16 +157,16 @@ describe("ConclusionDoc", () => {
     const card = container.querySelector<HTMLElement>("[data-cut]")!;
     expect(card.hasAttribute("data-cut-todo")).toBe(false);
     expect(card.className).not.toContain("border-dashed");
-    expect(card.querySelector("header")!.textContent).not.toContain("尚未轉出");
+    expect(card.querySelector("header")!.textContent).not.toContain("尚未转出");
     const promoted = card.querySelector<HTMLElement>('[data-cut-change="a-one"]')!;
-    expect(promoted.textContent).toBe("a-one進行中");
+    expect(promoted.textContent).toBe("a-one进行中");
     const todo = card.querySelector<HTMLElement>('[data-cut-change="b-two"]')!;
-    expect(todo.textContent).toBe("b-two尚未轉出");
+    expect(todo.textContent).toBe("b-two尚未转出");
     expect(todo.lastElementChild!.className).toContain("text-status-manual");
   });
 
   it("清單的 promotedTo 與文件不同步（stageOf 對 unpromoted 內的名稱也回階段）：籤的轉出狀態只依引擎的 unpromoted", () => {
-    const stageOf = () => ({ label: "進行中", tone: "progress" as const, onOpen: () => {} });
+    const stageOf = () => ({ label: "进行中", tone: "progress" as const, onOpen: () => {} });
     const partial = engineCut("**cut 2 `a-one` `b-two`**: 外殼", {
       cut: "cut 2",
       title: "外殼",
@@ -189,11 +189,11 @@ describe("ConclusionDoc", () => {
       />,
     );
     const [p, n] = container.querySelectorAll<HTMLElement>("[data-cut]");
-    expect(p.querySelector('[data-cut-change="a-one"]')!.textContent).toBe("a-one進行中");
+    expect(p.querySelector('[data-cut-change="a-one"]')!.textContent).toBe("a-one进行中");
     const todo = p.querySelector<HTMLElement>('[data-cut-change="b-two"]')!;
-    expect(todo.textContent).toBe("b-two尚未轉出");
+    expect(todo.textContent).toBe("b-two尚未转出");
     expect(todo.querySelector("button")).toBeNull();
-    expect(n.querySelector("header")!.textContent).toContain("尚未轉出");
+    expect(n.querySelector("header")!.textContent).toContain("尚未转出");
     expect(n.querySelector('[data-cut-change="c-three"]')!.textContent).toBe("c-three");
   });
 
@@ -205,15 +205,15 @@ describe("ConclusionDoc", () => {
     const card = container.querySelector<HTMLElement>("[data-cut]")!;
     expect(card.getAttribute("data-cut")).toBe("刀三");
     expect(card.hasAttribute("data-cut-todo")).toBe(false);
-    expect(card.textContent).not.toContain("尚未轉出");
+    expect(card.textContent).not.toContain("尚未转出");
   });
 
   it("名稱只寫在粗體之後的舊式刀列（反引號裡是識別字與檔名）卡無 data-cut-todo、無「尚未轉出」", () => {
-    const line = "**刀一（候選 1＋2）**：`KeyLines` 原語＋`DiscussionHead`。檔案面：`util.rs`";
+    const line = "**刀一（候選 1＋2）**：`KeyLines` 原語＋`DiscussionHead`。文件面：`util.rs`";
     const cut = engineCut(line, {
       cut: "刀一",
       title: "（候選 1＋2）",
-      note: "`KeyLines` 原語＋`DiscussionHead`。檔案面：`util.rs`",
+      note: "`KeyLines` 原語＋`DiscussionHead`。文件面：`util.rs`",
       changes: ["KeyLines", "DiscussionHead", "util.rs"],
     });
     const { container } = render(<ConclusionDoc text={`**Decision**: 定。\n- ${line}`} cuts={[cut]} stageOf={() => null} />);
@@ -221,7 +221,7 @@ describe("ConclusionDoc", () => {
     expect(card.getAttribute("data-cut")).toBe("刀一");
     expect(card.querySelector('[data-cut-change="KeyLines"]')).toBeTruthy();
     expect(card.hasAttribute("data-cut-todo")).toBe(false);
-    expect(card.textContent).not.toContain("尚未轉出");
+    expect(card.textContent).not.toContain("尚未转出");
   });
 
   it("jump 請求把該刀卡捲到畫面中央並呼叫 onJumped", () => {
@@ -259,7 +259,7 @@ describe("ConclusionDoc", () => {
     const deferredRows = Array.from(deferred.querySelectorAll("[data-alternative]"));
     expect(deferredRows.map((r) => r.querySelector("[data-alternative-reason]")?.textContent ?? null)).toEqual([
       "等第二個消費者",
-      "不在範圍",
+      "不在范围",
       null,
       "理由丁",
       "理由戊",
@@ -287,7 +287,7 @@ describe("ConclusionDoc", () => {
     const chips = next.querySelectorAll("[data-command-chip]");
     expect(chips.length).toBe(1);
     expect(chips[0].textContent).toContain("/speclink-propose --from-discussion detail-content-redesign");
-    fireEvent.click(within(chips[0] as HTMLElement).getByRole("button", { name: "複製指令" }));
+    fireEvent.click(within(chips[0] as HTMLElement).getByRole("button", { name: "复制命令" }));
     await act(async () => {});
     expect(writeText).toHaveBeenCalledWith("/speclink-propose --from-discussion detail-content-redesign");
   });
@@ -307,18 +307,18 @@ describe("ConclusionDoc", () => {
   it("[data-doc-heading] 依序為決定、分刀、理由、否決替代案、擱置、記錄去向、下一步", () => {
     const { container } = render(<ConclusionDoc text={CUTS} cuts={CUTS_ENGINE} />);
     expect(Array.from(container.querySelectorAll("[data-doc-heading]")).map((h) => h.textContent)).toEqual([
-      "決定",
+      "决定",
       "分刀",
       "理由",
-      "否決替代案",
-      "擱置",
-      "記錄去向",
+      "否决替代方案",
+      "搁置",
+      "记录去向",
       "下一步",
     ]);
   });
 
   it("以 `*` 起頭的刀列不是引擎的刀：留在定案細節、沒有分刀區段", () => {
-    const { container } = render(<ConclusionDoc text={"**Decision**: 定。\n* **cut 3 `add-x`**: 範圍"} cuts={[]} />);
+    const { container } = render(<ConclusionDoc text={"**Decision**: 定。\n* **cut 3 `add-x`**: 范围"} cuts={[]} />);
     expect(section(container, "conclusion.cuts")).toBeNull();
     const decision = section(container, "conclusion.decision");
     expect(countOf(decision)).toBe("1");
@@ -340,13 +340,13 @@ describe("ConclusionDoc", () => {
   });
 
   it("缺席欄位不渲染空區段；記錄去向切不出籤時照 markdown", () => {
-    const { container } = render(<ConclusionDoc text={"**Decision**: 只有決定\n**Capture to**: 寫進設計文件。"} />);
+    const { container } = render(<ConclusionDoc text={"**Decision**: 只有決定\n**Capture to**: 寫進设计文件。"} />);
     expect(section(container, "conclusion.decision")).toBeTruthy();
     expect(section(container, "conclusion.deferred")).toBeNull();
     expect(section(container, "conclusion.cuts")).toBeNull();
     const capture = section(container, "conclusion.captureTo");
     expect(capture.querySelector("[data-capture-chip]")).toBeNull();
-    expect(capture.textContent).toContain("寫進設計文件。");
+    expect(capture.textContent).toContain("寫進设计文件。");
   });
 
   it("自由格式整篇 Markdown、無 data-section", () => {

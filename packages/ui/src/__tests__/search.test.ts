@@ -131,7 +131,7 @@ describe("creatorOwnership（建立者以人為單位）", () => {
       labels: ["Bob"],
       kept: ["E", "F"],
     },
-  ])("$cards.length 張卡 → 選項 $labels、留下 $kept", ({ cards, labels, kept }) => {
+  ])("$cards.length 张卡片 → 選項 $labels、留下 $kept", ({ cards, labels, kept }) => {
     expect(run(cards)).toEqual({ labels, kept });
   });
 
@@ -213,7 +213,7 @@ describe("creatorOwnership（建立者以人為單位）", () => {
 
 describe("matchesQuery（既有子字串規則不回歸）", () => {
   it("去頭尾空白、不分大小寫、子字串命中任一欄位", () => {
-    expect(matchesQuery(" GUI ", "GUI 勾任務")).toBe(true);
+    expect(matchesQuery(" GUI ", "GUI 勾任务")).toBe(true);
     expect(matchesQuery("desk", "desktop-acp-agent", null)).toBe(true);
     expect(matchesQuery("", "anything")).toBe(true);
     expect(matchesQuery("zzz", "a", "b")).toBe(false);

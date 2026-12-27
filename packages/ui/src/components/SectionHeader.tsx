@@ -16,7 +16,14 @@ export interface SectionHeaderProps {
 }
 
 /** 區段標題（spec desktop-app「共用元件唯一來源」；design D8）：xs 粗體灰字一列，計數為徽章。 */
-export function SectionHeader({ icon, label, count, countClassName, action, className }: SectionHeaderProps) {
+export function SectionHeader({
+  icon,
+  label,
+  count,
+  countClassName,
+  action,
+  className,
+}: SectionHeaderProps) {
   return (
     <div className={cn("flex items-center gap-1.5 text-xs font-semibold text-muted-foreground", className)}>
       {icon}

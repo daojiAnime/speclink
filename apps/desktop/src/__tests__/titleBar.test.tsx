@@ -59,11 +59,11 @@ describe("LeftTitleBar", () => {
     const onBack = vi.fn();
     render(
       <LeftTitleBar
-        back={{ label: "專案設定", onClick: onBack }}
+        back={{ label: "项目设置", onClick: onBack }}
         trailing={<span>speclink</span>}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "專案設定" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目设置" }));
     expect(onBack).toHaveBeenCalledTimes(1);
     const trailing = screen.getByText("speclink").parentElement as HTMLElement;
     expect(trailing.className).toContain("font-mono");
@@ -85,16 +85,16 @@ describe("MainTitleBar", () => {
     render(
       <MainTitleBar
         platform="macos"
-        crumbs={[{ label: "speclink", onClick: onProject }, { label: "規格" }, { label: "desktop-app" }]}
+        crumbs={[{ label: "speclink", onClick: onProject }, { label: "规范" }, { label: "desktop-app" }]}
       />,
     );
     const bar = screen.getByTestId("main-titlebar");
     expect(bar.getAttribute("data-tauri-drag-region")).toBe("deep");
     fireEvent.click(screen.getByRole("button", { name: "speclink" }));
     expect(onProject).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("規格").tagName).not.toBe("BUTTON");
+    expect(screen.getByText("规范").tagName).not.toBe("BUTTON");
     expect(screen.getByText("desktop-app").className).toContain("text-foreground");
-    expect(screen.getByText("規格").className).not.toContain("text-foreground");
+    expect(screen.getByText("规范").className).not.toContain("text-foreground");
   });
 
   it("trailing 槽渲染在麵包屑右側、視窗鈕之前", () => {
@@ -102,14 +102,14 @@ describe("MainTitleBar", () => {
     render(
       <MainTitleBar
         platform="windows"
-        crumbs={[{ label: "speclink" }, { label: "變更" }, { label: "add-auth" }]}
+        crumbs={[{ label: "speclink" }, { label: "变更" }, { label: "add-auth" }]}
         trailing={<span data-testid="trail">‹ 1 / 2 ›</span>}
       />,
     );
     const bar = screen.getByTestId("main-titlebar");
     const nav = bar.querySelector("nav")!;
     const trail = screen.getByTestId("trail");
-    const close = screen.getByRole("button", { name: "關閉視窗" });
+    const close = screen.getByRole("button", { name: "关闭窗口" });
     expect(nav.compareDocumentPosition(trail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(trail.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(nav.contains(trail)).toBe(false);
@@ -119,19 +119,19 @@ describe("MainTitleBar", () => {
     render(
       <MainTitleBar
         platform="macos"
-        crumbs={[{ label: "speclink" }, { label: "變更" }, { label: "add-auth", mono: true }]}
+        crumbs={[{ label: "speclink" }, { label: "变更" }, { label: "add-auth", mono: true }]}
       />,
     );
     expect(screen.getByText("add-auth").className).toContain("font-mono");
-    expect(screen.getByText("變更").className).not.toContain("font-mono");
+    expect(screen.getByText("变更").className).not.toContain("font-mono");
   });
 
   it("macOS 與 Linux 無自繪視窗鈕", () => {
     const { unmount } = render(<MainTitleBar platform="macos" crumbs={[{ label: "A" }]} />);
-    expect(screen.queryByRole("button", { name: "縮到最小" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "最小化" })).toBeNull();
     unmount();
     render(<MainTitleBar platform="linux" crumbs={[]} />);
-    expect(screen.queryByRole("button", { name: "關閉視窗" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "关闭窗口" })).toBeNull();
     expect(getCurrentWindow).not.toHaveBeenCalled();
   });
 
@@ -140,11 +140,11 @@ describe("MainTitleBar", () => {
     render(<MainTitleBar platform="windows" crumbs={[{ label: "A" }]} />);
     await act(async () => {});
 
-    fireEvent.click(screen.getByRole("button", { name: "縮到最小" }));
+    fireEvent.click(screen.getByRole("button", { name: "最小化" }));
     expect(win.minimize).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "最大化" }));
     expect(win.toggleMaximize).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "關閉視窗" }));
+    fireEvent.click(screen.getByRole("button", { name: "关闭窗口" }));
     expect(win.close).toHaveBeenCalledTimes(1);
   });
 
@@ -158,7 +158,7 @@ describe("MainTitleBar", () => {
     await act(async () => {
       resize();
     });
-    expect(screen.getByRole("button", { name: "還原" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "还原" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "最大化" })).toBeNull();
   });
 
@@ -168,7 +168,7 @@ describe("MainTitleBar", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     render(<MainTitleBar platform="windows" crumbs={[]} />);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "縮到最小" }));
+      fireEvent.click(screen.getByRole("button", { name: "最小化" }));
     });
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();

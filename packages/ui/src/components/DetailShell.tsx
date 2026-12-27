@@ -3,8 +3,10 @@ import {
   createContext,
   forwardRef,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
+  type HTMLAttributes,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -16,6 +18,7 @@ import { cn } from "../lib/utils";
 import { CopyButton } from "./CopyButton";
 import { DotSeparated } from "./DetailHeader";
 import { ManualToc } from "./ManualToc";
+import { Card } from "./ui/card";
 
 /** 文件 → 閱讀卡標題（與文件節點同一詞條）：變更、討論與已封存三頁共用。 */
 export const DOC_TITLE_KEYS: Record<string, string> = {
@@ -26,6 +29,7 @@ export const DOC_TITLE_KEYS: Record<string, string> = {
   plan: "drawer.tab.plan",
   review: "drawer.tab.review",
   verify: "drawer.tab.verify",
+  quality: "drawer.tab.quality",
   conclusion: "ddrawer.tabConclusion",
   rounds: "ddrawer.tabRounds",
   context: "ddrawer.tabContext",
@@ -43,35 +47,74 @@ export function changeDocTocKey(
   return `${tab}\u0000${JSON.stringify(source)}`;
 }
 
+/** 詳情的排法：整頁三欄，或終端機旁邊的一欄。兩種用同一份內容。 */
+export type DetailLayout = "page" | "column";
+
 /** 本頁目錄收的標題：渲染器標出的區段標題，加上 Markdown 內文的 h2／h3。 */
-const DOC_HEADINGS = "[data-doc-heading], .markdown h2, .markdown h3";
+export const DOC_HEADINGS = "[data-doc-heading], .markdown h2, .markdown h3";
 
 export interface DetailShellProps {
   /** 外框上的頁標記（`data-change-detail` 等），供宿主與測試定位。 */
   [mark: `data-${string}`]: string | boolean | undefined;
-  /** 左欄文件樹的內容（身分區、「文件」節點、「狀態」列）。 */
+  /** 缺席＝整頁。 */
+  layout?: DetailLayout;
+  /** 左欄文件樹的內容（身分區、「文件」節點、「狀態」列）；一欄時是最上面橫排的文件清單。 */
   tree: ReactNode;
   /** 目前文件（含項目識別）；一變閱讀區就捲回頂端。 */
   activeDoc: string;
-  /** 本頁目錄的重掃鍵：文件或其內容一變就重掃錨點。 */
+  /** 本頁目錄（只有整頁有）的重掃鍵：文件或其內容一變就重掃錨點。 */
   tocKey: string;
   /** 指向閱讀卡的 `DocBody`——本頁目錄自它渲染後的 DOM 推導錨點。 */
   bodyRef: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
 
+/** 一欄時的閱讀區：自己捲動，內容最寬 640px。`className` 只放它占的高度。 */
+export const ColumnReading = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(({ className, children, ...props }, ref) => (
+  <div ref={ref} data-detail-reading className={cn("overflow-y-auto p-5", className)} {...props}>
+    <div className="mx-auto flex w-full max-w-[640px] flex-col gap-5">{children}</div>
+  </div>
+));
+ColumnReading.displayName = "ColumnReading";
+
 /**
  * 詳情頁三欄骨架（design D1；spec「詳情頁的文件樹、閱讀卡與本頁目錄」）：左欄 240px 文件樹
  * （獨立捲動）、中欄閱讀區（置中 768px，自己捲動）、右欄 200px 本頁目錄。右欄以 container
  * query 量主區寬，≥1200px 才顯示；沒有錨點時目錄不渲染、右欄留空。無底部固定列。
+ * 一欄時只有上面的文件清單與下面自己捲動的閱讀區。
  */
-export function DetailShell({ tree, activeDoc, tocKey, bodyRef, children, ...marks }: DetailShellProps) {
+export function DetailShell({ layout = "page", tree, activeDoc, tocKey, bodyRef, children, ...marks }: DetailShellProps) {
   const { locale } = useI18n();
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const showActiveTab = () =>
+    stripRef.current?.querySelector('[data-state="active"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   // 換文件：閱讀區自頂端呈現（畫面畫出前就歸零，不閃前一份的捲動位置）；左欄捲動位置不受影響。
   useLayoutEffect(() => {
     if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+    showActiveTab();
   }, [activeDoc]);
+  // 橫排的清單藏著時捲不動，籤上的數字也可能後來才讀到：外框或內容的寬度一變就再捲一次。
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const resized = new ResizeObserver(showActiveTab);
+    resized.observe(strip);
+    resized.observe(strip.querySelector('[role="tablist"]')!);
+    return () => resized.disconnect();
+  }, [layout]);
+  if (layout === "column") {
+    return (
+      <div {...marks} data-detail-shell className="flex h-full min-h-0 w-full flex-col">
+        <div ref={stripRef} className="shrink-0">
+          {tree}
+        </div>
+        <ColumnReading ref={scrollerRef} className="min-h-0 flex-1">
+          {children}
+        </ColumnReading>
+      </div>
+    );
+  }
   return (
     <div {...marks} data-detail-shell className="@container flex h-full min-h-0 w-full">
       <aside
@@ -83,7 +126,7 @@ export function DetailShell({ tree, activeDoc, tocKey, bodyRef, children, ...mar
       <div data-detail-reading ref={scrollerRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-7">
         <div className="mx-auto flex w-full max-w-[768px] flex-col gap-5">{children}</div>
       </div>
-      <aside data-detail-toc className="hidden w-[200px] shrink-0 @min-[1200px]:flex">
+      <div data-detail-toc className="hidden w-[200px] shrink-0 @min-[1200px]:flex">
         {/* 錨點文字多為譯文（章節標籤、欄位標籤）：語系一換也重掃。 */}
         <ManualToc
           bodyRef={bodyRef}
@@ -91,9 +134,21 @@ export function DetailShell({ tree, activeDoc, tocKey, bodyRef, children, ...mar
           headings={DOC_HEADINGS}
           className="flex border-l-0"
         />
-      </aside>
+      </div>
     </div>
   );
+}
+
+/** 閱讀卡：標題區與內文。一欄時整欄就是那張卡，不畫外框，並標出是哪一份文件（`tab`）。 */
+export function ReadingCard({ layout, tab, children }: { layout?: DetailLayout; tab?: string; children: ReactNode }) {
+  if (layout === "column") {
+    return (
+      <div data-doc-tab={tab} className="flex flex-col gap-5">
+        {children}
+      </div>
+    );
+  }
+  return <Card className="flex flex-col gap-5 p-6">{children}</Card>;
 }
 
 /** 身分區的一列關聯：標籤＋內容（內容可折行），`data-relation-<mark>` 供測試定位。 */
@@ -166,10 +221,13 @@ export function DetailTreeLabel({ children }: { children: ReactNode }) {
 
 /** 左欄「狀態」列：承接原「狀態」卡的內容（`DetailHeader` 的 `StatusRow` 清單，細線分隔）。兩欄格線讓各列以
  * subgrid 共用標籤欄——欄寬取最長標籤，英文單字標籤不溢出、各列數值左緣對齊（desktop-app「詳情頁狀態列的標籤欄
- * 依最長標籤對齊」）。 */
-export function DetailStatus({ children }: { children: ReactNode }) {
+ * 依最長標籤對齊」）。`inCard` 時放在卡片裡，左右內距和同一頁其他的卡片對齊。 */
+export function DetailStatus({ inCard = false, children }: { inCard?: boolean; children: ReactNode }) {
   return (
-    <section data-status-card className="grid grid-cols-[max-content_minmax(0,1fr)] divide-y divide-border">
+    <section
+      data-status-card
+      className={cn("grid grid-cols-[max-content_minmax(0,1fr)] divide-y divide-border", inCard && "[&>*]:px-3")}
+    >
       {children}
     </section>
   );
@@ -278,17 +336,17 @@ const ActionsSlotContext = createContext<HTMLElement | null | undefined>(undefin
 /** 宿主提供插槽節點（design D3）：value 為宿主以 callback ref 取得的 [`DetailActionsSlot`] 節點。 */
 export const DetailActionsSlotProvider = ActionsSlotContext.Provider;
 
-/** 宿主標題列上的空插槽。 */
-export const DetailActionsSlot = forwardRef<HTMLDivElement>((_, ref) => (
-  <div ref={ref} data-detail-actions className="flex shrink-0 items-center gap-1.5 pr-3" />
+/** 宿主標題列上的空插槽；`className` 只調整它在標題列裡的排法。 */
+export const DetailActionsSlot = forwardRef<HTMLDivElement, { className?: string }>(({ className }, ref) => (
+  <div ref={ref} data-detail-actions className={cn("flex shrink-0 items-center gap-1.5 pr-3", className)} />
 ));
 DetailActionsSlot.displayName = "DetailActionsSlot";
 
 /**
  * 頁的變更層動作（design D3）：有宿主時以 portal 送進標題列插槽，最前面帶一條細線與
- * ‹ n／m › 分隔；沒有宿主時原地渲染。
+ * ‹ n／m › 分隔（一欄的標題列沒有 ‹ n／m ›，不帶細線）；沒有宿主時原地渲染。
  */
-export function DetailActions({ children }: { children: ReactNode }) {
+export function DetailActions({ layout, children }: { layout?: DetailLayout; children: ReactNode }) {
   const slot = useContext(ActionsSlotContext);
   if (slot === undefined) {
     return (
@@ -300,7 +358,7 @@ export function DetailActions({ children }: { children: ReactNode }) {
   if (!slot) return null;
   return createPortal(
     <>
-      <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-border" />
+      {layout !== "column" && <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-border" />}
       {children}
     </>,
     slot,

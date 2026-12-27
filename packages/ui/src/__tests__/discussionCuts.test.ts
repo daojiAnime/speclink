@@ -17,7 +17,7 @@ const DECISION = [
 const CUT_1 = engineCut("**cut 1 `a-one`**: 骨架——說明", {
   cut: "cut 1",
   title: "骨架",
-  note: "說明",
+  note: "说明",
   changes: ["a-one"],
   changesInBold: true,
 });
@@ -40,13 +40,13 @@ describe("cutCards（以列點原文把刀對回細節列）", () => {
       names: ["a-one"],
       namesInBold: true,
       unpromoted: [],
-      items: ["說明", "續行散文一句。", "子項"],
+      items: ["说明", "續行散文一句。", "子項"],
     });
   });
 
   it("items 為 note 接巢狀子項與續行散文的細線列；note 為空時只有巢狀內容", () => {
     const { cuts } = cutCards(splitVerdict(DECISION).details, [CUT_1, CUT_2]);
-    expect(cuts[0].items).toEqual(["說明", "續行散文一句。", "子項"]);
+    expect(cuts[0].items).toEqual(["说明", "續行散文一句。", "子項"]);
     expect(cuts[1].items).toEqual([]);
   });
 
@@ -59,10 +59,10 @@ describe("cutCards（以列點原文把刀對回細節列）", () => {
   });
 
   it("找不到對應列的刀仍成卡，items 只有 note；細節列不動", () => {
-    const lost = engineCut("**cut 9 `z`**: 不在這裡 <!-- 註解 -->", { cut: "cut 9", title: "不在這裡", note: "說明" });
+    const lost = engineCut("**cut 9 `z`**: 不在這裡 <!-- 註解 -->", { cut: "cut 9", title: "不在這裡", note: "说明" });
     const { cuts, rest } = cutCards(splitVerdict(DECISION).details, [lost]);
     expect(cuts).toHaveLength(1);
-    expect(cuts[0].items).toEqual(["說明"]);
+    expect(cuts[0].items).toEqual(["说明"]);
     expect(rest).toHaveLength(3);
   });
 
@@ -72,9 +72,9 @@ describe("cutCards（以列點原文把刀對回細節列）", () => {
   });
 
   it("以 `*` 起頭的刀列不是引擎的刀，留在 rest", () => {
-    const { cuts, rest } = cutCards(splitVerdict("定論。\n* **cut 3 `add-x`**: 範圍").details, []);
+    const { cuts, rest } = cutCards(splitVerdict("定論。\n* **cut 3 `add-x`**: 范围").details, []);
     expect(cuts).toEqual([]);
-    expect(rest.map((r) => r.text)).toEqual(["**cut 3 `add-x`**: 範圍"]);
+    expect(rest.map((r) => r.text)).toEqual(["**cut 3 `add-x`**: 范围"]);
   });
 });
 

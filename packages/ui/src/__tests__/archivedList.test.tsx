@@ -28,7 +28,7 @@ const WARN: ArchivedItem = {
   specCount: 3,
   createdBy: "MomoChen <momo@example.com>",
   fromDiscussions: ["alpha-ux", "beta-flow"],
-  whyExcerpt: "已封存頁停留在舊設計，與看板既有的呈現脫節。",
+  whyExcerpt: "已归档頁停留在舊设计，與看板既有的呈現脫節。",
 };
 
 const FULL: ArchivedItem = {
@@ -119,7 +119,7 @@ describe("ArchivedList（封存變更卡）", () => {
     renderList();
     const warn = card('[data-archived="2026-07-03-incomplete-change"]');
     // 觸及規格數。
-    expect(within(warn).getByLabelText("觸及 3 份規格")).toBeTruthy();
+    expect(within(warn).getByLabelText("涉及 3 份规范")).toBeTruthy();
     // createdBy 頭像圓點（與 ChangeCard 同款：首字母圓標、aria-label 全名）。
     const avatar = within(warn).getByLabelText("MomoChen <momo@example.com>");
     expect(avatar.textContent).toBe("M");
@@ -127,10 +127,10 @@ describe("ArchivedList（封存變更卡）", () => {
     expect(avatar.className).toContain("bg-muted");
     expect(avatar.className).not.toContain("bg-primary");
     // 來源討論 icon（tooltip 列 slug）。
-    expect(within(warn).getByLabelText("來自討論")).toBeTruthy();
+    expect(within(warn).getByLabelText("来自讨论")).toBeTruthy();
     // 缺席語意：無 createdBy／無來源討論的卡不顯示對應標記。
     const full = card('[data-archived="2026-07-05-desktop-shell-and-browser"]');
-    expect(within(full).queryByLabelText("來自討論")).toBeNull();
+    expect(within(full).queryByLabelText("来自讨论")).toBeNull();
     // specCount 0 → 觸及規格標記缺席。
     const bare = card('[data-archived="2026-07-01-no-tasks"]');
     expect(within(bare).queryByLabelText(/觸及/)).toBeNull();
@@ -144,7 +144,7 @@ describe("ArchivedList（封存變更卡）", () => {
     const group = full.querySelector("[data-title-group]") as HTMLElement;
     expect(group).toBeTruthy();
     expect(within(group).getByText("desktop-shell-and-browser")).toBeTruthy();
-    fireEvent.click(within(group).getByLabelText("複製封存名稱"));
+    fireEvent.click(within(group).getByLabelText("复制归档名称"));
     expect(writeText).toHaveBeenCalledWith("2026-07-05-desktop-shell-and-browser");
     expect(onOpen).not.toHaveBeenCalled();
   });
@@ -156,7 +156,7 @@ describe("ArchivedList（封存變更卡）", () => {
     const warn = card('[data-archived="2026-07-03-incomplete-change"]');
     const desc = warn.querySelector("[data-desc]") as HTMLElement;
     expect(desc).toBeTruthy();
-    expect(desc.textContent).toBe("已封存頁停留在舊設計，與看板既有的呈現脫節。");
+    expect(desc.textContent).toBe("已归档頁停留在舊设计，與看板既有的呈現脫節。");
     expect(desc.className).toContain("truncate");
 
     const full = card('[data-archived="2026-07-05-desktop-shell-and-browser"]');
@@ -167,7 +167,7 @@ describe("ArchivedList（封存變更卡）", () => {
 // 討論卡活在「討論」子頁籤下（design D3）——先切子頁籤（Radix TabsTrigger 以
 // mousedown 觸發）再斷言卡片。
 const toDiscussionsTab = () =>
-  fireEvent.mouseDown(screen.getByRole("tab", { name: /已封存的討論/ }));
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /已归档的讨论/ }));
 
 describe("ArchivedList（封存討論卡）", () => {
   it("點卡觸發 onOpen（discussion target）；卡顯示日期＋slug 標題＋topic 描述＋輪數＋衍生變更數", () => {
@@ -177,16 +177,16 @@ describe("ArchivedList（封存討論卡）", () => {
     expect(disc).toBeTruthy();
     expect(within(disc).getByText("2026-06-30")).toBeTruthy();
     expect(within(disc).getByText("Old settled topic")).toBeTruthy();
-    expect(within(disc).getByText("2 輪")).toBeTruthy();
+    expect(within(disc).getByText("2 轮")).toBeTruthy();
     // 衍生變更數自既有 promotedTo 長度派生；計數 meta 統一「裸 icon＋數字」
     //（design D7 增補）：非 Badge 圓圈、帶 icon。
-    const promoted = within(disc).getByLabelText("衍生 1 個變更");
+    const promoted = within(disc).getByLabelText("衍生 1 个变更");
     expect(promoted.className).not.toContain("rounded-full");
     expect(promoted.querySelector("svg")).toBeTruthy();
     fireEvent.click(screen.getByText("Old settled topic"));
     expect(onOpen).toHaveBeenCalledWith({ kind: "discussion", slug: "old-topic" });
     // 行內展開移除：區段標題不出現在清單。
-    expect(screen.queryByText("討論過程")).toBeNull();
+    expect(screen.queryByText("讨论过程")).toBeNull();
   });
 
   it("複製 slug 鈕寫入剪貼簿且不開抽屜", async () => {
@@ -195,11 +195,11 @@ describe("ArchivedList（封存討論卡）", () => {
     const onOpen = renderList();
     toDiscussionsTab();
     const disc = card('[data-archived-discussion="old-topic"]');
-    fireEvent.click(within(disc).getByLabelText("複製 slug"));
+    fireEvent.click(within(disc).getByLabelText("复制 slug"));
     expect(writeText).toHaveBeenCalledWith("old-topic");
     expect(onOpen).not.toHaveBeenCalled();
     // 共用 CopyButton：成功以 status 宣告「已複製」，複製鈕名稱維持不變。
-    await waitFor(() => expect(within(disc).getByRole("status").textContent).toBe("已複製"));
+    await waitFor(() => expect(within(disc).getByRole("status").textContent).toBe("已复制"));
   });
 
   it("slug 為等寬強調標題、topic 降為描述列一行截斷（與看板討論卡同構）", () => {
@@ -214,7 +214,7 @@ describe("ArchivedList（封存討論卡）", () => {
     expect(title.className).toContain("font-mono");
     expect(title.className).toContain("truncate");
     // 複製鈕緊跟標題（同一群組內）。
-    expect(within(group).getByLabelText("複製 slug")).toBeTruthy();
+    expect(within(group).getByLabelText("复制 slug")).toBeTruthy();
     // topic 降為描述列——不再位於標題群組內。
     expect(within(group).queryByText("Old settled topic")).toBeNull();
     const desc = disc.querySelector("[data-desc]") as HTMLElement;
@@ -269,7 +269,7 @@ describe("ArchivedList（子頁籤、排序與換頁）", () => {
       discussions: ["newer", "older"],
     });
     const calls = onVisibleOrderChange.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(onVisibleOrderChange.mock.calls.length).toBe(calls);
   });
 
@@ -294,7 +294,7 @@ describe("ArchivedList（子頁籤、排序與換頁）", () => {
     renderList();
     const tabs = screen.getAllByRole("tab");
     expect(tabs).toHaveLength(2);
-    expect(screen.getByRole("tab", { name: /已封存的變更/ }).getAttribute("data-state")).toBe("active");
+    expect(screen.getByRole("tab", { name: /已归档的变更/ }).getAttribute("data-state")).toBe("active");
     expect(screen.getByText("desktop-shell-and-browser")).toBeTruthy();
     expect(screen.queryByText("Old settled topic")).toBeNull();
   });
@@ -351,12 +351,12 @@ describe("ArchivedList（子頁籤、排序與換頁）", () => {
         mkDisc("t3", "2026-06-28", "Third settled topic"),
       ],
     });
-    const changesTab = screen.getByRole("tab", { name: /已封存的變更/ });
-    const discussionsTab = screen.getByRole("tab", { name: /已封存的討論/ });
+    const changesTab = screen.getByRole("tab", { name: /已归档的变更/ });
+    const discussionsTab = screen.getByRole("tab", { name: /已归档的讨论/ });
     expect(within(changesTab).getByText("0")).toBeTruthy();
     expect(within(discussionsTab).getByText("3")).toBeTruthy();
     // 變更子頁籤（預設）顯示無結果空狀態。
-    expect(screen.getByText("沒有已封存的變更")).toBeTruthy();
+    expect(screen.getByText("没有已归档的变更")).toBeTruthy();
     toDiscussionsTab();
     expect(discOrder()).toHaveLength(3);
   });
@@ -373,25 +373,25 @@ describe("ArchivedList（子頁籤、排序與換頁）", () => {
     renderList(MANY_CHANGES, { archivedDiscussions: MANY_DISCS });
     // 變更分頁第 1 頁 20 筆，翻到第 2 頁。
     expect(changeOrder()).toHaveLength(20);
-    expect(screen.getByText("第 1–20 筆，共 21 筆")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
-    expect(screen.getByText("第 21–21 筆，共 21 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–20 条，共 21 条")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.getByText("第 21–21 条，共 21 条")).toBeTruthy();
     expect(screen.getByText("c-21")).toBeTruthy();
     // 討論分頁仍在第 1 頁。
     toDiscussionsTab();
-    expect(screen.getByText("第 1–20 筆，共 21 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–20 条，共 21 条")).toBeTruthy();
     expect(discOrder()).toHaveLength(20);
     expect(screen.queryByText(/t-21/)).toBeNull();
     // 切回變更：其頁碼保持第 2 頁。
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /已封存的變更/ }));
-    expect(screen.getByText("第 21–21 筆，共 21 筆")).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /已归档的变更/ }));
+    expect(screen.getByText("第 21–21 条，共 21 条")).toBeTruthy();
   });
 
   it("兩分頁的跳頁輸入互相獨立：變更節打了頁碼未提交，切到討論節時輸入框為空", () => {
     renderList(MANY_CHANGES, { archivedDiscussions: MANY_DISCS });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "跳到第幾頁" }), { target: { value: "2" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "跳转到第几页" }), { target: { value: "2" } });
     toDiscussionsTab();
-    expect((screen.getByRole("spinbutton", { name: "跳到第幾頁" }) as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("spinbutton", { name: "跳转到第几页" }) as HTMLInputElement).value).toBe("");
   });
 
   it("spec Example「改每頁筆數鉗制頁碼」：45 筆於第 3 頁改每頁 50 → 單頁 45 筆、頁碼鈕消失；改回 20 回第 1 頁", async () => {
@@ -400,17 +400,17 @@ describe("ArchivedList（子頁籤、排序與換頁）", () => {
       mkChange(`2026-0${i < 30 ? 6 : 7}-${String(30 - (i % 30)).padStart(2, "0")}-k-${String(i + 1).padStart(2, "0")}`),
     );
     renderList(forty5, { archivedDiscussions: [] });
-    expect(screen.getByText("第 1–20 筆，共 45 筆")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "第 3 頁" }));
-    expect(screen.getByText("第 41–45 筆，共 45 筆")).toBeTruthy();
-    await user.click(screen.getByRole("combobox", { name: "每頁 20 個" }));
-    await user.click(await screen.findByRole("option", { name: "每頁 50 個" }));
+    expect(screen.getByText("第 1–20 条，共 45 条")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "第 3 页" }));
+    expect(screen.getByText("第 41–45 条，共 45 条")).toBeTruthy();
+    await user.click(screen.getByRole("combobox", { name: "每页 20 条" }));
+    await user.click(await screen.findByRole("option", { name: "每页 50 条" }));
     expect(changeOrder()).toHaveLength(45);
-    expect(screen.getByText("第 1–45 筆，共 45 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–45 条，共 45 条")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^第 \d+ 頁$/ })).toBeNull();
-    await user.click(screen.getByRole("combobox", { name: "每頁 50 個" }));
-    await user.click(await screen.findByRole("option", { name: "每頁 20 個" }));
-    expect(screen.getByText("第 1–20 筆，共 45 筆")).toBeTruthy();
+    await user.click(screen.getByRole("combobox", { name: "每页 50 条" }));
+    await user.click(await screen.findByRole("option", { name: "每页 20 条" }));
+    expect(screen.getByText("第 1–20 条，共 45 条")).toBeTruthy();
     expect(changeOrder()).toHaveLength(20);
   });
 
@@ -424,15 +424,15 @@ describe("ArchivedList（子頁籤、排序與換頁）", () => {
     };
     const { rerender } = render(<ArchivedList {...props} query="" />);
     // 變更翻到第 2 頁 → 切討論翻到第 2 頁。
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     toDiscussionsTab();
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
-    expect(screen.getByText("第 21–21 筆，共 21 筆")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.getByText("第 21–21 条，共 21 条")).toBeTruthy();
     // 查詢 "-" 兩側皆命中全部 21 筆（仍兩頁）——頁碼必須重設回第 1 頁。
     rerender(<ArchivedList {...props} query="-" />);
-    expect(screen.getByText("第 1–20 筆，共 21 筆")).toBeTruthy();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /已封存的變更/ }));
-    expect(screen.getByText("第 1–20 筆，共 21 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–20 条，共 21 条")).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /已归档的变更/ }));
+    expect(screen.getByText("第 1–20 条，共 21 条")).toBeTruthy();
     expect(screen.getByText("c-01")).toBeTruthy();
   });
 });
@@ -488,7 +488,7 @@ describe("ArchivedList（填滿高度版面與換頁控制列沉底）", () => {
     expect(scroll.className).toContain("flex-1");
     expect(scroll.className).toContain("min-h-0");
     // 工具列是捲動容器的手足（卡底），不被清單內容捲走。
-    const nextBtn = screen.getByRole("button", { name: "下一頁" });
+    const nextBtn = screen.getByRole("button", { name: "下一页" });
     expect(scroll.contains(nextBtn)).toBe(false);
     expect(scroll.parentElement!.contains(nextBtn)).toBe(true);
   });
@@ -497,12 +497,12 @@ describe("ArchivedList（填滿高度版面與換頁控制列沉底）", () => {
     renderMany();
     // 變更子頁籤：模擬捲到中段後換頁。
     scrollEl().scrollTop = 150;
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(scrollEl().scrollTop).toBe(0);
     // 討論子頁籤：自有捲動容器，同樣換頁歸位。
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /已封存的討論/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /已归档的讨论/ }));
     scrollEl().scrollTop = 150;
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(scrollEl().scrollTop).toBe(0);
   });
 
@@ -513,7 +513,7 @@ describe("ArchivedList（填滿高度版面與換頁控制列沉底）", () => {
     const scroll = scrollEl();
     expect(scroll).toBeTruthy();
     expect(scroll.className).toContain("overflow-y-auto");
-    const nextBtn = screen.getByRole("button", { name: "下一頁" });
+    const nextBtn = screen.getByRole("button", { name: "下一页" });
     expect(scroll.contains(nextBtn)).toBe(false);
     const listCard = document.querySelector("[data-list-card]") as HTMLElement;
     expect(listCard.className).not.toContain("rounded-t-none");
@@ -532,14 +532,14 @@ describe("ArchivedList（頁標題區）", () => {
         onQuery={onQuery}
         archivedDiscussions={[DISCUSSION]}
         onOpen={vi.fn()}
-        title="已封存"
-        description="封存的變更與討論。"
+        title="已归档"
+        description="归档的變更與討論。"
       />,
     );
     const header = document.querySelector("[data-page-header]") as HTMLElement;
-    expect(within(header).getByRole("heading", { level: 2 }).textContent).toBe("已封存");
-    expect(header.textContent).toContain("封存的變更與討論。");
-    const input = within(header).getByPlaceholderText("搜尋已封存的變更與討論…");
+    expect(within(header).getByRole("heading", { level: 2 }).textContent).toBe("已归档");
+    expect(header.textContent).toContain("归档的變更與討論。");
+    const input = within(header).getByPlaceholderText("搜索已归档的变更与讨论…");
     expect(input.className).toContain("rounded-full");
     fireEvent.change(input, { target: { value: "x" } });
     expect(onQuery).toHaveBeenCalledWith("x");
@@ -548,7 +548,7 @@ describe("ArchivedList（頁標題區）", () => {
   it("未傳 title 時無頁標題區，搜尋框仍在", () => {
     renderList();
     expect(document.querySelector("[data-page-header]")).toBeNull();
-    expect(screen.getByPlaceholderText("搜尋已封存的變更與討論…").className).toContain("rounded-full");
+    expect(screen.getByPlaceholderText("搜索已归档的变更与讨论…").className).toContain("rounded-full");
   });
 });
 
@@ -586,10 +586,10 @@ describe("ArchivedList（受控每頁筆數）", () => {
       />,
     );
     expect(document.querySelectorAll("[data-archived]")).toHaveLength(21);
-    expect(screen.getByText("第 1–21 筆，共 21 筆")).toBeTruthy();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /已封存的討論/ }));
+    expect(screen.getByText("第 1–21 条，共 21 条")).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /已归档的讨论/ }));
     expect(document.querySelectorAll("[data-archived-discussion]")).toHaveLength(20);
-    expect(screen.getByText("第 1–20 筆，共 21 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–20 条，共 21 条")).toBeTruthy();
   });
 
   it("在各節改每頁筆數只呼叫該節的回呼", async () => {
@@ -609,13 +609,13 @@ describe("ArchivedList（受控每頁筆數）", () => {
         onDiscussionsPageSizeChange={onDiscussions}
       />,
     );
-    await user.click(screen.getByRole("combobox", { name: "每頁 20 個" }));
-    await user.click(await screen.findByRole("option", { name: "每頁 50 個" }));
+    await user.click(screen.getByRole("combobox", { name: "每页 20 条" }));
+    await user.click(await screen.findByRole("option", { name: "每页 50 条" }));
     expect(onChanges).toHaveBeenCalledWith(50);
     expect(onDiscussions).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("tab", { name: /已封存的討論/ }));
-    await user.click(screen.getByRole("combobox", { name: "每頁 20 個" }));
-    await user.click(await screen.findByRole("option", { name: "每頁 100 個" }));
+    await user.click(screen.getByRole("tab", { name: /已归档的讨论/ }));
+    await user.click(screen.getByRole("combobox", { name: "每页 20 条" }));
+    await user.click(await screen.findByRole("option", { name: "每页 100 条" }));
     expect(onDiscussions).toHaveBeenCalledWith(100);
     expect(onChanges).toHaveBeenCalledTimes(1);
   });
@@ -637,7 +637,7 @@ describe("ArchivedList（流程成本摘要）", () => {
         onQuery={() => {}}
         archivedDiscussions={[DISCUSSION]}
         onOpen={vi.fn()}
-        title="已封存"
+        title="已归档"
       />,
     );
   }
@@ -663,6 +663,6 @@ describe("ArchivedList（流程成本摘要）", () => {
     renderCosted("no-tasks");
     expect(document.querySelectorAll("[data-archived]")).toHaveLength(1);
     const first = document.querySelector("[data-process-cost] [data-doc-tile]")!;
-    expect([...first.children].map((el) => el.textContent)).toEqual(["200", "文件行數（3 筆） · P90 400"]);
+    expect([...first.children].map((el) => el.textContent)).toEqual(["200", "文档行数（3 条） · P90 400"]);
   });
 });

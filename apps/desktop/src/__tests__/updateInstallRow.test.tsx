@@ -31,9 +31,9 @@ describe("UpdateInstallRow", () => {
     render(<UpdateInstallRow {...p} />);
     // 更新頁「下載與安裝」卡的列（desktop-settings-mode design D6）：標題 Speclink 目標版本。
     expect(screen.getByRole("group", { name: "Speclink 0.2.0" })).toBeTruthy();
-    expect(row().textContent).toContain("安裝後會重新啟動");
+    expect(row().textContent).toContain("安装后会重启");
     expect(screen.queryByRole("progressbar")).toBeNull();
-    fireEvent.click(button("下載"));
+    fireEvent.click(button("下载"));
     expect(p.onAccept).toHaveBeenCalledTimes(1);
     expect(p.onRelaunch).not.toHaveBeenCalled();
     expect(p.onCancel).not.toHaveBeenCalled();
@@ -53,9 +53,9 @@ describe("UpdateInstallRow", () => {
   it("待重啟：「更新已就緒」與「安裝並重新啟動」", () => {
     const p = props({ phase: "restartPending", version: "0.2.0" });
     render(<UpdateInstallRow {...p} />);
-    expect(row().textContent).toContain("更新已就緒");
+    expect(row().textContent).toContain("更新已就绪");
     expect(screen.queryByRole("progressbar")).toBeNull();
-    fireEvent.click(button("安裝並重新啟動"));
+    fireEvent.click(button("安装并重启"));
     expect(p.onRelaunch).toHaveBeenCalledTimes(1);
   });
 
@@ -64,14 +64,14 @@ describe("UpdateInstallRow", () => {
     render(<UpdateInstallRow {...p} />);
     const message = screen.getByText(/invalid signature/);
     expect(message.className).toContain("destructive");
-    fireEvent.click(button("重試"));
+    fireEvent.click(button("重试"));
     expect(p.onRetry).toHaveBeenCalledTimes(1);
     expect(p.onAccept).not.toHaveBeenCalled();
   });
 
   it.each<[string, UpdaterState]>([
     ["閒置", { phase: "idle" }],
-    ["檢查中", { phase: "checking", manual: true }],
+    ["检查中", { phase: "checking", manual: true }],
     ["已是最新", { phase: "upToDate" }],
     ["檢查失敗", { phase: "checkFailed" }],
   ])("%s：該列不出現", (_label, state) => {

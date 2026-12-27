@@ -19,9 +19,10 @@ use speclink_protocol::binding::{Actor as BindingActor, BindingResponse, Capabil
 use speclink_protocol::command::{
     AddDiscussionRoundRequest, AddDiscussionRoundResponse, AddReviewRoundRequest, AddReviewRoundResponse,
     ArchiveDiscussionResponse, ArchiveResponse, ArchivedDiscussion, ArchivedSpec, BindDiscussionRequest,
-    BindDiscussionResponse, ClaimReleaseResponse, ClaimResponse, ConcludeDiscussionRequest, ConcludeDiscussionResponse,
+    BindDiscussionResponse, CarryStampsRequest, CarryStampsResponse, ClaimReleaseResponse, ClaimResponse, ConcludeDiscussionRequest, ConcludeDiscussionResponse,
     CreateChangeRequest, CreateChangeResponse, CreateDiscussionRequest, CreateDiscussionResponse,
-    DiscardDiscussionResponse, DiscardResponse, DiscardReviewResponse, DiscussRestoreResponse, InProgressRemoveResponse,
+    DiscardDiscussionResponse, DiscardResponse, DiscardReviewResponse, DiscussRestoreResponse, DiscussSetCutRequest,
+    DiscussSetCutResponse, InProgressRemoveResponse,
     LanguageReplaceRequest, LanguageReplaceResponse,
     MarkInProgressRequest, MoveTaskRequest, MoveTaskResponse, PromoteDiscussionRequest, PromoteDiscussionResponse, PutArtifactRequest, PutArtifactResponse,
     RankChangeRequest, RankChangeResponse, ReportLandedRequest, ReportLandedResponse, ReviewTicketResponse,
@@ -35,7 +36,7 @@ use speclink_protocol::query::{ImportDocumentId, ScopeImportResponse};
 use speclink_protocol::query::{
     ArtifactContent, BoardOrderDoc, DiscussionCut, DiscussionHit, DiscussionMatch, LanguageResponse,
     ListDiscussionsResponse, SearchDiscussionsResponse, ShowDiscussionResponse, ListChangesResponse, ListSpecsResponse, PlanResponse, PutBoardOrderRequest,
-    PutBoardOrderResponse, PutConfigRequest, PutConfigResponse, SpecSummary, ValidateChangeResponse, WhoamiRepo,
+    PutBoardOrderResponse, PutConfigRequest, PutConfigResponse, SpecSummary, StampsResponse, ValidateChangeResponse, WhoamiRepo,
     WhoamiResponse, WhoamiUser,
 };
 use speclink_protocol::skills::SkillsDeclaration;
@@ -97,14 +98,16 @@ impl Request<'_> {
     /// Ask the before hook by `command` and `params`, for a route that asks
     /// by itself and not through a run: a refusal is 409. A route asks
     /// before it touches the store, so the store of a refused caller sees no
-    /// call (spec host-kit「入口的文件讀取先問執行前掛鉤」).
-    fn ask(&self, command: &'static str, params: serde_json::Value) -> Result<(), HttpError> {
+    /// call (spec host-kit「入口的文件讀取先問執行前掛鉤」). The fields of
+    /// the hook's allow come back: a route that runs the command afterwards
+    /// hands them to that run ([`RunOptions::asked`]).
+    fn ask(&self, command: &'static str, params: serde_json::Value) -> Result<speclink_core::fields::Fields, HttpError> {
         Ok(self.kit.ask(&self.caller, command, &params, None)?)
     }
 
     /// [`Request::ask`] by the name and params of `cmd`, so a host's rule for
     /// the command covers the route too. It does not run `cmd`.
-    fn ask_as(&self, cmd: &Command) -> Result<(), HttpError> {
+    fn ask_as(&self, cmd: &Command) -> Result<speclink_core::fields::Fields, HttpError> {
         self.ask(cmd.name(), cmd.params())
     }
 
@@ -197,6 +200,8 @@ pub(crate) fn binding(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
             },
             skills: Some(SkillsDeclaration { version: ASSET_VERSION.to_string() }),
             fields: true,
+            archive_flags: true,
+            stamp_carry: true,
         },
     };
     Ok(HttpResponse::json(200, &dto))
@@ -233,19 +238,24 @@ pub(crate) fn config(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
 }
 
 /// `PUT /config`: the whole document, written by the Engine's command while
-/// the scope stays at the client's revision. A malformed document is told
-/// before a stale revision; a caller who may not change policy is refused
+/// the scope stays at the client's revision. A malformed document, or a policy
+/// value it changes to one outside the set, is told before a stale revision; a
+/// caller who may not change policy is refused
 /// once the Engine named the changed keys (design D5).
 pub(crate) fn put_config(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
     let body: PutConfigRequest = req.body()?;
     let parsed =
         WorkflowConfig::from_text(Some(&body.content)).map_err(|e| HttpError::invalid_config(e.to_string()))?;
-    speclink_core::config::validate_policy_locales(&speclink_core::config::WorkflowPolicyFields {
-        locale: parsed.locale.clone(),
-        spec_locale: parsed.spec_locale.clone(),
-        ..Default::default()
-    })
-    .map_err(|e| HttpError::invalid_config(e.to_string()))?;
+    // Only the values that differ from the stored document are checked: one it
+    // already holds does not block a write of the other keys. No stored
+    // document, or one that does not parse, leaves nothing to compare with —
+    // every value is then checked.
+    let current = documents::config_text(req.port(), req.scope())?
+        .and_then(|text| WorkflowConfig::from_text(Some(&text)).ok())
+        .map(|config| config.policy_fields())
+        .unwrap_or_default();
+    speclink_core::config::validate_policy_values(&current, &parsed.policy_fields())
+        .map_err(|e| HttpError::invalid_config(e.to_string()))?;
 
     // The wire's expected revision is the scope's (what `GET /config`
     // returns), not the config document's own version.
@@ -404,6 +414,21 @@ pub(crate) fn archived_list(req: &Request<'_>) -> Result<HttpResponse, HttpError
     Ok(ok_at(&dto, version))
 }
 
+/// `GET /archived/{name}`: one archived change's metadata, by the archived
+/// name resolution of `artifact cat --change` (the archived name, or the
+/// change's own name for its newest archive). Asked as `show <name>
+/// --item-type change` before the store is read. An active change of the
+/// name does not hide its archive; a name with no archive is a 404.
+pub(crate) fn archived_change(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
+    let name = req.param(0);
+    req.ask_as(&Command::Show { item: Some(name.clone()), item_type: Some("change".to_string()) })?;
+    let (shown, version) = documents::archived_show(req.port(), req.scope(), &name)?;
+    match shown.and_then(wire::archived_change) {
+        Some(dto) => Ok(ok_at(&dto, version)),
+        None => Err(HttpError::not_found(format!("Archived change '{name}' not found."))),
+    }
+}
+
 /// `GET /archived/{datedName}/artifacts/{*artifact}`: asked as `artifact cat`
 /// with the document path of the URL (`proposal.md`) and the dated name.
 pub(crate) fn archived_artifact(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
@@ -476,7 +501,7 @@ pub(crate) fn list_changes(req: &Request<'_>) -> Result<HttpResponse, HttpError>
         _ => return Err(wrong_outcome("list")),
     };
     let names: Vec<String> = changes.iter().map(|c| c.name.clone()).collect();
-    let extras = documents::change_extras(req.port(), req.scope(), &names, "proposal.md")?;
+    let extras = documents::change_extras(req.port(), req.scope(), &names, wire::SUMMARY_DOCS)?;
     let changes = changes
         .into_iter()
         .map(|c| {
@@ -497,10 +522,10 @@ pub(crate) fn get_change(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
         CommandOutcome::Status(report) => report,
         _ => return Err(wrong_outcome("status")),
     };
-    let extras = documents::change_extras(req.port(), req.scope(), std::slice::from_ref(&name), "tasks.md")?.remove(&name);
+    let extras = documents::change_extras(req.port(), req.scope(), std::slice::from_ref(&name), ["tasks.md"])?.remove(&name);
     let delta_capabilities = documents::change_delta_capabilities(req.port(), req.scope(), &name)?;
     let mut dto = wire::change_status(report);
-    if let Some(documents::ChangeExtras { meta, review, verify, doc: tasks }) = extras {
+    if let Some(documents::ChangeExtras { meta, review, verify, docs: [tasks] }) = extras {
         let counts = speclink_core::tasks::counts(&speclink_core::tasks::parse(&tasks));
         dto.ready_at = speclink_core::model::shown_ready_at(meta.ready_at.as_deref(), counts.complete, counts.total);
         dto.review = Some(wire::station_state(&review, true));
@@ -600,9 +625,10 @@ pub(crate) fn get_artifact(req: &Request<'_>) -> Result<HttpResponse, HttpError>
     Ok(ok(&ArtifactContent { artifact, content, version }, etag))
 }
 
-/// `GET /specs`.
+/// `GET /specs`: the detailed spec list, so every item has its summary
+/// fields — one batch read of every spec document.
 pub(crate) fn list_specs(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
-    let cmd = Command::List { sort: "name".to_string(), specs: true, changes: false, worktrees: Default::default(), detail: false, archived: false };
+    let cmd = Command::List { sort: "name".to_string(), specs: true, changes: false, worktrees: Default::default(), detail: true, archived: false };
     let (execution, etag) = req.run(cmd)?;
     let specs = match execution.outcome {
         CommandOutcome::List(ListOutcome::Sections { specs, .. }) => specs.unwrap_or_else(|| serde_json::json!([])),
@@ -719,16 +745,16 @@ pub(crate) fn put_artifact(req: &Request<'_>) -> Result<HttpResponse, HttpError>
         .map_err(|_| HttpError::invalid_argument("If-Match must be a version number"))?;
     let rel = wire::artifact_rel_path(&artifact)
         .ok_or_else(|| HttpError::invalid_argument(format!("unknown artifact '{artifact}'")))?;
-    let cmd = artifact_write_command(&artifact, name.clone(), body.content)?;
+    let cmd = artifact_write_command(&artifact, name.clone(), body)?;
 
     // Asked before the version is read: a refused caller learns nothing of
     // the document from how `If-Match` compares. The run does not ask again.
-    req.ask_as(&cmd)?;
+    let allowed = req.ask_as(&cmd)?;
     let version = || documents::document_version(req.port(), req.scope(), &name, &rel);
     let seen = version()?;
     check_if_match(if_match, seen.map(|v| v.get()))?;
     let write_at = documents::artifact_key(&name, &rel).map(|key| (key, seen.map_or(Expected::Absent, Expected::At)));
-    let (_, etag) = req.run_with(cmd, RunOptions { write_at, asked: true, ..req.options() })?;
+    let (_, etag) = req.run_with(cmd, RunOptions { write_at, asked: Some(allowed), ..req.options() })?;
     let written = version()?.map_or(0, |v| v.get());
     Ok(ok(&PutArtifactResponse { artifact, version: written }, etag))
 }
@@ -751,11 +777,17 @@ fn check_if_match(if_match: u64, current: Option<u64>) -> Result<(), HttpError> 
 
 /// An artifact id as the Engine's new-artifact command. `force` is always
 /// set: the `If-Match` precondition already chose create or overwrite.
-fn artifact_write_command(artifact: &str, change: String, content: String) -> Result<Command, HttpError> {
-    let (kind, capability) = match artifact {
-        "proposal" | "design" | "tasks" => (artifact.to_string(), None),
+///
+/// A delta spec goes through the naming gate when the writer says that it
+/// declares no new capability. A write that says nothing is a direct one, not
+/// the creation verb's: the gate's second net (the validate warning) covers it.
+fn artifact_write_command(artifact: &str, change: String, body: PutArtifactRequest) -> Result<Command, HttpError> {
+    let (kind, capability, new_capability) = match artifact {
+        "proposal" | "design" | "tasks" => (artifact.to_string(), None, true),
         _ => match artifact.strip_prefix("specs/") {
-            Some(cap) if !cap.is_empty() && !cap.contains('/') => ("spec".to_string(), Some(cap.to_string())),
+            Some(cap) if !cap.is_empty() && !cap.contains('/') => {
+                ("spec".to_string(), Some(cap.to_string()), body.new_capability.unwrap_or(true))
+            }
             _ => return Err(HttpError::invalid_argument(format!("unknown artifact '{artifact}'"))),
         },
     };
@@ -763,11 +795,9 @@ fn artifact_write_command(artifact: &str, change: String, content: String) -> Re
         kind,
         capability,
         change: Some(change),
-        content: Some(content),
+        content: Some(body.content),
         force: true,
-        // A direct write, not the CLI's creation verb: the naming gate's
-        // second net (the validate warning) covers this entrance.
-        new_capability: true,
+        new_capability,
     })
 }
 
@@ -921,6 +951,34 @@ pub(crate) fn verify_discard(req: &Request<'_>) -> Result<HttpResponse, HttpErro
     Station::Verify.discard(req)
 }
 
+/// `GET /changes/{name}/stamps`: what a checkout needs to carry the stamps
+/// over a merge, once the Engine's own checks pass. Asked as `show <name>
+/// --item-type change` before the store is read: it reads one change's facts.
+pub(crate) fn stamps(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
+    let change = req.param(0);
+    req.ask_as(&Command::Show { item: Some(change.clone()), item_type: Some("change".to_string()) })?;
+    let (stations, version) = documents::stamps(req.port(), req.scope(), &change)?;
+    let stations = stations.into_iter().map(wire::stamped_station).collect();
+    Ok(ok_at(&StampsResponse { change, stations }, version))
+}
+
+/// `POST /changes/{name}/stamps/carry`: carry the stamps by the verdicts of a
+/// checkout. The Engine checks that they are about the stamps and the tickets
+/// as they are now; the fingerprints are the caller's work-tree truth, as in a
+/// stamp request.
+pub(crate) fn carry_stamps(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
+    let body: CarryStampsRequest = req.body()?;
+    let stations = body.stations.into_iter().map(wire::stamp_verdicts).collect::<Result<_, _>>()?;
+    let cmd = Command::StampCarry { change: req.param(0), head_commit: body.head_commit, stations };
+    let (execution, etag) = req.run(cmd)?;
+    match execution.outcome {
+        CommandOutcome::StampCarry(o) => {
+            Ok(ok(&CarryStampsResponse { change: o.change, state: o.state.as_str().to_string() }, etag))
+        }
+        _ => Err(wrong_outcome("stamp-carry")),
+    }
+}
+
 /// `POST /changes/{name}/claim`: the first claim stamps the caller; the same
 /// caller again writes nothing; someone else's claim is refused with its
 /// holder.
@@ -1069,16 +1127,24 @@ struct ArchiveQuery {
     carry_review: bool,
     #[serde(default)]
     carry_verify: bool,
+    #[serde(default)]
+    skip_specs: bool,
+    #[serde(default)]
+    no_validate: bool,
+    #[serde(default)]
+    mark_tasks_complete: bool,
 }
 
-/// `POST /changes/{name}/archive[?carryReview=true][&carryVerify=true]`.
+/// `POST /changes/{name}/archive`: the query holds the five archive flags,
+/// each `true` or `false` and absent as `false`. The before hook sees them, so
+/// a host can refuse an archive that skips a check.
 pub(crate) fn archive(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
     let query: ArchiveQuery = req.query()?;
     let cmd = Command::Archive {
         change: Some(req.param(0)),
-        skip_specs: false,
-        no_validate: false,
-        mark_tasks_complete: false,
+        skip_specs: query.skip_specs,
+        no_validate: query.no_validate,
+        mark_tasks_complete: query.mark_tasks_complete,
         carry_review: query.carry_review,
         carry_verify: query.carry_verify,
     };
@@ -1342,6 +1408,29 @@ pub(crate) fn restore_discussion(req: &Request<'_>) -> Result<HttpResponse, Http
             Ok(ok(&DiscussRestoreResponse { slug: o.slug, restored_from: o.restored_from }, etag))
         }
         _ => Err(wrong_outcome("discuss-restore")),
+    }
+}
+
+/// `POST /discussions/{slug}/set-cut`: the change names of one cut of the
+/// conclusion. The refusals carry the Engine's own codes: a name that cannot
+/// be one 400, no such discussion or cut 404, an archived record or a cut
+/// number used twice 409.
+pub(crate) fn set_discussion_cut(req: &Request<'_>) -> Result<HttpResponse, HttpError> {
+    let body: DiscussSetCutRequest = req.body()?;
+    let (execution, etag) = req.run(Command::DiscussSetCut { slug: req.param(0), cut: body.cut, changes: body.changes })?;
+    match execution.outcome {
+        CommandOutcome::DiscussSetCut(o) => Ok(ok(
+            &DiscussSetCutResponse {
+                slug: o.slug,
+                cut: o.cut,
+                changes: o.changes,
+                previous_changes: o.previous_changes,
+                unpromoted: o.unpromoted,
+                changed: o.changed,
+            },
+            etag,
+        )),
+        _ => Err(wrong_outcome("discuss-set-cut")),
     }
 }
 

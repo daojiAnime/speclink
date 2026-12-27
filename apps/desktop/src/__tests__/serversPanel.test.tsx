@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { I18nProvider } from "@speclink/ui";
 
 import { ServersPanel } from "../components/ServersPanel";
+import { PatLoginInput } from "../components/connectionLogin";
 import { createAppStore, type AppState } from "../store";
 import { APP_MESSAGES } from "../i18n/messages";
 import type {
@@ -33,7 +34,7 @@ const APPROVAL: LoginPhase = {
   expiresAt: Date.now() + 900_000,
 };
 
-/** 等待瀏覽器登入的階段：授權網址只帶 state 與 challenge。 */
+/** 等待浏览器登录的階段：授權網址只帶 state 與 challenge。 */
 const BROWSER: LoginPhase = {
   kind: "awaitingBrowser",
   url: "https://id.example.com/authorize?response_type=code&client_id=speclink&state=s1&code_challenge=c1&code_challenge_method=S256",
@@ -98,7 +99,7 @@ function fakeAdapter(over: Partial<ConnectionsAdapter> = {}) {
     },
     loginCancel: async () => {},
     patLogin: async (origin, pat) => {
-      if (pat !== "spk_pat_good") throw new Error("PAT 無效或已被撤銷");
+      if (pat !== "spk_pat_good") throw new Error("PAT 无效或已被撤銷");
       loggedIn.add(origin);
       const entry = entries.find((e) => e.origin === origin);
       if (entry) entry.lastActorDisplay = DISPLAY;
@@ -145,16 +146,16 @@ function Harness({
   );
 }
 
-/** 連線列：狀態籤「已登入」與身分顯示名（desktop-settings-mode design D7）。 */
+/** 連線列：狀態籤「已登录」與身分显示名称（desktop-settings-mode design D7）。 */
 async function expectLoggedInAs(display: string) {
   await waitFor(() => expect(screen.getByText(display)).toBeTruthy());
-  expect(screen.getByText("已登入")).toBeTruthy();
+  expect(screen.getByText("已登录")).toBeTruthy();
 }
 
 /** 連線列的「⋯」選單動作。 */
 async function rowMenu(item: string) {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  await user.click(screen.getByRole("button", { name: "更多動作" }));
+  await user.click(screen.getByRole("button", { name: "更多操作" }));
   await user.click(await screen.findByRole("menuitem", { name: item }));
 }
 
@@ -167,13 +168,13 @@ function renderPanel(adapter: ConnectionsAdapter) {
   return useStore;
 }
 
-/** 走新增表單：填 URL＋顯示名、按新增。 */
+/** 走新增表單：填 URL＋显示名称、按新增。 */
 function addServer(url: string, name: string) {
-  fireEvent.change(screen.getByPlaceholderText("伺服器位址（http://…）"), {
+  fireEvent.change(screen.getByPlaceholderText("服务器地址（http://…）"), {
     target: { value: url },
   });
-  fireEvent.change(screen.getByPlaceholderText("顯示名"), { target: { value: name } });
-  fireEvent.click(screen.getByRole("button", { name: "新增" }));
+  fireEvent.change(screen.getByPlaceholderText("显示名称"), { target: { value: name } });
+  fireEvent.click(screen.getByRole("button", { name: "添加" }));
 }
 
 describe("ServersPanel", () => {
@@ -199,9 +200,38 @@ describe("ServersPanel", () => {
     expect(screen.queryByTestId("awaiting-approval-http://legacy.example")).toBeNull();
     expect(screen.queryByTestId("awaiting-browser-http://legacy.example")).toBeNull();
     fireEvent.change(patInput, { target: { value: "spk_pat_good" } });
-    fireEvent.click(screen.getByRole("button", { name: "以 PAT 登入" }));
+    fireEvent.click(screen.getByRole("button", { name: "使用 PAT 登录" }));
 
     await expectLoggedInAs(DISPLAY);
+  });
+
+  // 規格 desktop-connections「存取金鑰輸入的說明帶出伺服器位址」，情境「連錯位址時說明
+  // 顯示實際使用的位址」：伺服器頁的連線列。
+  it("PAT 輸入的說明帶出這次連線使用的位址與重新新增的提示", async () => {
+    const adapter = fakeAdapter();
+    renderPanel({ ...adapter, loginStart: async () => ({ status: "patRequired" }) });
+    addServer("https://team.example.com/admin", "連錯的");
+
+    const box = await screen.findByTestId("pat-input-https://team.example.com/admin");
+    expect(box.textContent).toContain(
+      "https://team.example.com/admin 不提供浏览器登录或设备登录——请粘贴访问密钥登录。地址有误时，请移除此连接后重新添加。",
+    );
+  });
+
+  it("英文介面的 PAT 輸入說明含同一個位址", () => {
+    rtlRender(<PatLoginInput address="https://host.example.com/team" error={null} onSubmit={vi.fn()} />, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <I18nProvider locale="en" messages={APP_MESSAGES}>
+          {children}
+        </I18nProvider>
+      ),
+    });
+
+    expect(
+      screen.getByText(
+        "https://host.example.com/team offers no browser or device sign-in — paste a personal access token to sign in. If the address is wrong, remove this connection and add it again.",
+      ),
+    ).toBeTruthy();
   });
 
   it("無效 PAT 拒絕並留在輸入面", async () => {
@@ -214,10 +244,10 @@ describe("ServersPanel", () => {
 
     const patInput = await screen.findByPlaceholderText("spk_pat_…");
     fireEvent.change(patInput, { target: { value: "spk_pat_bad" } });
-    fireEvent.click(screen.getByRole("button", { name: "以 PAT 登入" }));
+    fireEvent.click(screen.getByRole("button", { name: "使用 PAT 登录" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain("PAT 無效或已被撤銷"),
+      expect(screen.getByRole("alert").textContent).toContain("PAT 无效或已被撤銷"),
     );
     // 輸入面仍在，可重試。
     expect(screen.getByPlaceholderText("spk_pat_…")).toBeTruthy();
@@ -228,8 +258,8 @@ describe("ServersPanel", () => {
     addServer("http://localhost:8080", "本地");
     await expectLoggedInAs(DISPLAY);
 
-    fireEvent.click(screen.getByRole("button", { name: "登出" }));
-    await waitFor(() => expect(screen.getByText("未登入")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "退出登录" }));
+    await waitFor(() => expect(screen.getByText("未登录")).toBeTruthy());
     expect(screen.queryByText(DISPLAY)).toBeNull();
   });
 
@@ -244,9 +274,9 @@ describe("ServersPanel", () => {
     });
     addServer("http://localhost:8080", "本地");
 
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("已在瀏覽器拒絕授權"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("已在浏览器拒绝授权"));
     // 可讀狀態取代狀態行；絕不呈現已登入。
-    expect(screen.queryByText(/已登入/)).toBeNull();
+    expect(screen.queryByText(/已登录/)).toBeNull();
   });
 
   it("探索失敗顯示連線錯誤，不出現 PAT 輸入", async () => {
@@ -285,7 +315,7 @@ describe("ServersPanel", () => {
     expect(waiting.textContent).toContain("http://localhost:8080/activate");
     // 倒數（分:秒）與取消操作就在同一面。
     expect(waiting.textContent).toMatch(/\d+:\d{2}/);
-    expect(screen.getByRole("button", { name: "取消登入" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "取消登录" })).toBeTruthy();
   });
 
   it("裝置碼與驗證網址各附複製，複製後剪貼簿即為該內容", async () => {
@@ -293,9 +323,9 @@ describe("ServersPanel", () => {
     renderAwaiting();
     await screen.findByTestId("awaiting-approval-http://localhost:8080");
 
-    fireEvent.click(screen.getByRole("button", { name: "複製裝置碼" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制设备码" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("ABCD-EFGH"));
-    fireEvent.click(screen.getByRole("button", { name: "複製驗證網址" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制验证网址" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("http://localhost:8080/activate"));
   });
 
@@ -303,8 +333,8 @@ describe("ServersPanel", () => {
     const login = renderAwaiting();
     await screen.findByTestId("awaiting-approval-http://localhost:8080");
 
-    fireEvent.click(screen.getByRole("button", { name: "取消登入" }));
-    await waitFor(() => expect(screen.getByText("未登入")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "取消登录" }));
+    await waitFor(() => expect(screen.getByText("未登录")).toBeTruthy());
     expect(login.loginCancel).toHaveBeenCalledWith("http://localhost:8080");
     expect(screen.queryByTestId("awaiting-approval-http://localhost:8080")).toBeNull();
   });
@@ -315,15 +345,15 @@ describe("ServersPanel", () => {
     writeText.mockClear();
     renderAwaiting(BROWSER);
     const waiting = await screen.findByTestId("awaiting-browser-http://localhost:8080");
-    expect(waiting.textContent).toContain("等待瀏覽器登入");
+    expect(waiting.textContent).toContain("等待浏览器登录");
     expect(waiting.textContent).toContain(BROWSER.kind === "awaitingBrowser" ? BROWSER.url : "");
     expect(waiting.textContent).toMatch(/\d+:\d{2}/);
-    expect(waiting.textContent).not.toContain("裝置碼");
+    expect(waiting.textContent).not.toContain("设备码");
     expect(screen.queryByTestId("awaiting-approval-http://localhost:8080")).toBeNull();
     // 狀態籤是等待授權。
-    expect(screen.getByText("等待授權")).toBeTruthy();
+    expect(screen.getByText("等待授权")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "複製登入網址" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制登录网址" }));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(BROWSER.kind === "awaitingBrowser" ? BROWSER.url : ""),
     );
@@ -333,16 +363,16 @@ describe("ServersPanel", () => {
     const login = renderAwaiting(BROWSER);
     await screen.findByTestId("awaiting-browser-http://localhost:8080");
 
-    fireEvent.click(screen.getByRole("button", { name: "取消登入" }));
-    await waitFor(() => expect(screen.getByText("未登入")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "取消登录" }));
+    await waitFor(() => expect(screen.getByText("未登录")).toBeTruthy());
     expect(login.loginCancel).toHaveBeenCalledWith("http://localhost:8080");
     expect(screen.queryByTestId("awaiting-browser-http://localhost:8080")).toBeNull();
   });
 
   it("瀏覽器登入被拒絕與逾時各有可讀狀態", async () => {
     for (const [status, message] of [
-      ["denied", "已在登入服務拒絕登入"],
-      ["expired", "瀏覽器登入逾時"],
+      ["denied", "已在登录服务拒绝登录"],
+      ["expired", "浏览器登录超时"],
     ] as const) {
       const login = renderAwaiting(BROWSER);
       await screen.findByTestId("awaiting-browser-http://localhost:8080");
@@ -375,7 +405,7 @@ describe("ServersPanel", () => {
       addServer("http://localhost:8080", "本地");
       if (method === "pat") {
         fireEvent.change(await screen.findByPlaceholderText("spk_pat_…"), { target: { value: "spk_pat_good" } });
-        fireEvent.click(screen.getByRole("button", { name: "以 PAT 登入" }));
+        fireEvent.click(screen.getByRole("button", { name: "使用 PAT 登录" }));
       }
 
       const entry = await screen.findByTestId("open-workspace-http://localhost:8080");
@@ -422,7 +452,7 @@ describe("ServersPanel", () => {
   }
 
   // 既有已登入條目的開啟專案在「⋯」選單；行動呼籲按鈕只給剛完成的登入。
-  const openWorkspaceChooser = () => rowMenu("開啟專案");
+  const openWorkspaceChooser = () => rowMenu("打开项目");
 
   it("已登入條目開啟統一 chooser 並預選該 connection", async () => {
     const open = vi.fn();

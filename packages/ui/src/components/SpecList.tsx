@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FileText, History } from "lucide-react";
 
 import type { SpecItem } from "../adapter";
@@ -7,7 +7,8 @@ import { matchesQuery } from "../search";
 import { relativeDays } from "../time";
 import { SEMANTIC_TONE } from "../tone";
 import { PageHeader } from "./ui/page-header";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
+import { TooltipProvider } from "./ui/tooltip";
+import { IconStamp } from "./IconStamp";
 import { ListCard } from "./ListCard";
 import { ListPager, usePaging } from "./ListPager";
 import { ListRow } from "./ListRow";
@@ -22,6 +23,10 @@ export function sortSpecs(specs: SpecItem[]): SpecItem[] {
     return a.id.localeCompare(b.id);
   });
 }
+
+/** 規格列的說明：Purpose 摘要；還是佔位文字時是琥珀色的「Purpose 待補」。 */
+export const specPurpose = ({ purposeTbd, purposeExcerpt }: SpecItem, t: (key: string) => string): ReactNode =>
+  purposeTbd ? <span className={`font-medium ${SEMANTIC_TONE.warning}`}>{t("specs.purposeTbd")}</span> : (purposeExcerpt ?? undefined);
 
 /** 規格列（spec「規格與封存卡片收合資訊」；design D3）：等寬名稱＋複製鈕、描述列為
  * Purpose 摘要一行截斷（佔位時改顯琥珀「Purpose 待補」警示）、meta 為需求數、溯源
@@ -38,34 +43,18 @@ function SpecRow({ item, onOpen }: { item: SpecItem; onOpen: (capability: string
       data-spec={item.id}
       title={item.id}
       copy={{ value: item.id, label: t("common.copyName") }}
-      description={
-        item.purposeTbd ? (
-          <span className={`font-medium ${SEMANTIC_TONE.warning}`}>{t("specs.purposeTbd")}</span>
-        ) : (
-          (item.purposeExcerpt ?? undefined)
-        )
-      }
+      description={specPurpose(item, t)}
       meta={
         <>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span aria-label={reqLabel} className="inline-flex items-center gap-1 tabular-nums">
-                <FileText className="h-3 w-3" />
-                {reqCount}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>{reqLabel}</TooltipContent>
-          </Tooltip>
+          <IconStamp label={reqLabel} className="inline-flex items-center gap-1 tabular-nums">
+            <FileText className="h-3 w-3" />
+            {reqCount}
+          </IconStamp>
           {traceCount > 0 && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span aria-label={traceLabel} className="inline-flex items-center gap-1 tabular-nums">
-                  <History className="h-3 w-3" />
-                  {traceCount}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{traceLabel}</TooltipContent>
-            </Tooltip>
+            <IconStamp label={traceLabel} className="inline-flex items-center gap-1 tabular-nums">
+              <History className="h-3 w-3" />
+              {traceCount}
+            </IconStamp>
           )}
           {rel && <span className="tabular-nums">{rel}</span>}
         </>

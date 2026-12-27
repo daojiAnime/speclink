@@ -2,8 +2,9 @@
 
 ## Project Conventions
 
-- **Use the `conventional-commit` skill for commits**: write the description and body in Traditional Chinese (e.g., `feat(auth): <summary>`, `fix(collab): <summary>`).
-- **Information lookup order**: existing specs and code in the project (with corresponding Skills) → connected MCP servers such as `context7` → web search last. Never guess API signatures from memory.
+- **Commit messages use Conventional Commits** (`<type>(<scope>): <description>`): write description and body in English or Traditional Chinese as appropriate (e.g., `feat(auth): add GitHub OAuth login`, `fix(collab): resolve Y.js sync conflict`). Exception: archived change commits use `speclink(<change-name>): <summary>`, which release tooling relies on to identify archived changes.
+- **Information lookup order**: existing specs and code in the project (with corresponding Skills) → connected documentation MCP servers → web search last. Never guess API signatures from memory.
+- **Use existing UI components in `packages/ui`**: `packages/ui` holds customized shadcn/ui primitives with no `components.json`. When using the `shadcn` skill, check existing `packages/ui` components first (e.g. `callout.tsx` for alerts, `EmptyState.tsx` for empty states); components named by the skill that do not exist here (such as `Alert`, `Empty`) do not apply and must not be added solely to match the skill.
 
 ## Code Trade-offs
 
@@ -15,5 +16,5 @@
 
 ## Communication Style
 
-- Use plain language — keep explanations clear, direct, and easy to follow.
+- Reply in plain language: lead with the conclusion, then explain in everyday terms as if walking a colleague who has not seen this code through it.
 - Avoid excessive jargon; when jargon is necessary, include a brief explanation.

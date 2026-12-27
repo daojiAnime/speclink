@@ -2,7 +2,7 @@
 // （store.test.ts）與 App 面（App.test.tsx）測試共用同一份過期探測回報。
 import type { AssetProbeResult } from "../../adapter/workspace";
 
-/** 過期探測：claude 工具的受管檔落後引擎，兩個檔案內容有異。 */
+/** 过期探測：claude 工具的受管檔落後引擎，兩個文件內容有異。 */
 export const STALE_PROBE: AssetProbeResult = {
   status: "stale",
   currentVersion: "v1.3.0",

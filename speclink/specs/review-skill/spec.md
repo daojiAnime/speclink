@@ -31,7 +31,7 @@ updated: 2026-10-21T22:05:05+08:00
 
 技能文件 SHALL 指示主線 orchestrator 依序執行:(1) 選定 change;(2) 守門自檢改判寫碼任務——自 instructions apply payload 讀寫碼進度,codeRemaining 大於零即停止;寫碼任務全完成而僅餘 `[M]` 手動測試任務未勾時 SHALL 繼續,並於結果呈現向使用者點名尚餘的手動測試任務與「蓋章可先落、手動測試完成後封存」的時序;(3) 呼叫 review scope 取得 frozen patch——無工單時 phase=discovery,有工單時 phase=validation;needsInput(僅發生於 discovery)時 SHALL 等待使用者提供可信 base、hash-pinned hunk selection 或隔離 worktree,不得以 touched 整檔替代;(4) 讀取 change artifacts 作判準脈絡;(5) 依 phase 執行以下分流;(6) 並列呈現結果與 remediation triage;(7) 以 review add-round 寫入相同 phase、patchHash、Scope 與 findings。
 
-Discovery SHALL 將同一 frozen patch 平行交給 Standards(repo 慣例文件＋smell baseline,repo 文件優先)與 Correctness(bug hunting)兩個 read-only sub-agent,各以 400 字內回報並以 CRITICAL/WARNING/SUGGESTION 分級。兩軸 SHALL 只以 change hunks 與判斷直接影響所需的呼叫端、測試為審查面;兩份報告 SHALL 原樣並列,不合併、不跨軸重排。Spec compliance SHALL NOT 在審查站裁決。
+Discovery SHALL 將同一 frozen patch 平行交給 Standards(repo 慣例文件＋smell baseline,repo 文件優先)與 Correctness(bug hunting)兩個 read-only sub-agent,各列出全部發現與沒查完的部分,並以 CRITICAL/WARNING/SUGGESTION 分級。兩軸 SHALL 只以 change hunks 與判斷直接影響所需的呼叫端、測試為審查面;兩份報告 SHALL 原樣並列,不合併、不跨軸重排。Spec compliance SHALL NOT 在審查站裁決。
 
 Validation SHALL 只把上輪未解 findings、accepted 清單、remediation patch 與必要脈絡交給對應 axes;sub-agent SHALL 逐筆判定原 finding 已解/未解,並只回報 remediation patch 直接引入的 regression。remediation patch 內 attribution 為 "adjacent" 的段落 SHALL 由 sub-agent 逐段確認確屬本次修復——不屬於本次修復的 adjacent 段 SHALL 以 regression 回報,SHALL NOT 靜默採認。未解 finding SHALL 由主線以原文寫入新輪;已解 finding SHALL 從新輪 findings 移除;未修改區域的新 smell、SUGGESTION 或既存問題 SHALL NOT 加入。scope 回報的 outOfScopeChanged 非空時,主線 SHALL 於呈現結果時原樣轉知使用者,SHALL NOT 將其列入審查面或工單 findings。
 
@@ -74,8 +74,8 @@ artifacts 稀薄時 sub-agent SHALL 僅憑 code 與測試判斷,不臆造需求�
 
 
 <!-- @trace
-source: manual-task-marker-gates
-updated: 2026-08-11
+source: skill-stale-instruction-fixes
+updated: 2026-12-23T11:17:16+08:00
 -->
 
 ---
@@ -249,7 +249,29 @@ updated: 2026-10-14T16:37:17+08:00
 
 - 只改程式碼使其符合規格：SHALL NOT 修改 artifact。
 - 規格字面要修、意圖不變：主線直接修改 artifact，並在 `speclink validate <change>` 通過後才進下一輪；結果呈現 SHALL 列出改了哪幾段；下一輪的 sub-agent 簡報 SHALL 附上改過段落的原文——驗證 patch 不含 spec 目錄下的檔案，不附上則下一輪看不到修正。
-- 意圖或範圍改變（修正需要新增任務，或改變某條 Requirement 的意圖）：技能 SHALL 以既有「範圍改變」出口結束本站（保留工單、不蓋章），並建議先執行 `/speclink-ingest` 再重跑；SHALL NOT 於迴圈內自行新增或退回任務。
+- 意圖或範圍改變（修正需要新增任務，或改變某條 Requirement 的意圖）：技能 SHALL 於同一次執行內完成這筆修正，SHALL NOT 要求使用者自行執行 `/speclink-ingest` 或 `/speclink-apply`。沒有任務涵蓋、也沒有實作的 Requirement，視為需要新增任務。
+
+第三種情況有一個例外，且例外優先：變更的 schema 是 `no-spec-change`、verify 工單未結，而修正會改變正式規格承諾的行為時，切換 schema 會被拒，這筆修正無法在同一次執行內完成。技能 SHALL 在詢問前的清單寫明這一點，依下列「被拒」的情況結束，並說明驗證站行為檢查的修法順序（先放棄 verify 工單，再切換 schema、以 `/speclink-ingest` 補 delta 規格、重新驗證）。
+
+第三種情況的步驟 SHALL 依序為：
+
+1. 詢問使用者之前，逐筆列出這類 finding 要新增的任務與要改的 Requirement（名稱與改成什麼）。使用者選擇修正這些 finding，即為修改的授權，SHALL NOT 再另外詢問。
+2. 依 `/speclink-ingest` 更新文件、自我檢查、分析與 validate 的步驟修改 artifact，並以 `speclink validate <change>` 通過為準。分析步驟只修這次修正帶出的問題，其餘的列出、不改；finding 寫得不夠清楚時不另外提問，依下列「要由使用者決定」的情況停下。
+3. 依 `/speclink-apply` 的任務步驟做完這次新增的非 `[M]` 任務，逐項以 `speclink task done` 勾選；既有任務的勾選狀態 SHALL 不變。做完後直接接第 4 步，不以 apply 的完成回報與後續建議收尾。
+4. 通過建置與受影響範圍的測試，才進下一輪；下一輪的簡報 SHALL 附上改過段落的原文與新增任務的原文；修正是先前的 session 做的時，SHALL 從上一輪 finding 指名的 artifact 取回這些原文。patch 中標為 `new` 的檔案（新任務建立的檔案、這次才第一次改到的既有檔案，或其他 session 的修改），簡報 SHALL 要求依 finding 與任務原文判斷是否屬於這次修正。
+
+遇到下列任一情況，技能 SHALL 以「範圍改變」結束本站（保留工單、不寫入新輪、不蓋章），並說明已完成什麼、還缺什麼：
+
+- 修正有兩種以上的做法，或需要改清單以外的 Requirement，要由使用者決定；
+- 修正需要使用者親手做的任務：技能 SHALL 先把它以 `[M]` 任務寫進 tasks 並做完其他選定的修正；tasks 已有同一件事的 `[M]` 任務時 SHALL NOT 重複新增；
+- 寫回 artifact 或切換 schema 被拒，或 validate 依它回報的錯誤修正後仍不通過：技能 SHALL 原文回報錯誤，SHALL NOT 改以直接編輯檔案繞過。
+
+停在半途的修正，它未完成的任務在使用者決定之前保持未勾。技能 SHALL 依使用者的回答處理：
+
+- 使用者說不要這筆修正，或說不做它的 `[M]` 任務：SHALL 撤回整筆修正。先還原只為它所做的程式與 artifact 修改；它新增過任務時，把這些任務（已勾選的與 `[M]` 任務都包含在內）的文字改寫成「依使用者決定撤回，修改已還原」，再以 `speclink task done` 勾選還沒勾的。
+- 使用者選了不含這筆修正的下一步，但沒有說上述的話：只剩 `[M]` 任務未完成時 SHALL 維持原狀，因為 `[M]` 任務不擋複驗與蓋章；還有其他部分未完成時 SHALL 以相同步驟撤回，但它的 `[M]` 任務文字不變、保持未勾。
+
+兩種情況下，原 finding 都留在工單。
 
 #### Scenario: 修正引入的編譯錯誤被驗證門攔下
 
@@ -271,15 +293,50 @@ updated: 2026-10-14T16:37:17+08:00
 - **WHEN** 使用者裁示的修正把 delta 規格某個 Scenario 的 THEN 改寫成與程式碼一致、意圖不變
 - **THEN** 技能修改該 delta 規格、`speclink validate` 通過後才進下一輪，結果呈現列出改過的段落，下一輪簡報附上該段原文
 
-#### Scenario: 意圖改變時走範圍改變出口
+#### Scenario: 需要新增任務的修正於同一次執行內完成
 
-- **WHEN** 某筆 finding 的修正需要在 tasks.md 新增一項任務
-- **THEN** 技能不新增任務、不寫入新輪，以「範圍改變」結束本站並保留工單、不蓋章，建議先執行 /speclink-ingest 再重跑
+- **WHEN** 某筆 WARNING 的修正需要在 tasks.md 新增一項寫碼任務，使用者看過列出的任務後選擇「修正後重審」
+- **THEN** 技能新增該任務、`speclink validate` 通過、實作並以 `speclink task done` 勾選它、跑過建置與受影響的測試，然後派出下一輪檢查；過程中沒有要求使用者執行其他指令
+
+#### Scenario: 改變需求意圖的修正先列出再執行
+
+- **WHEN** 某筆 finding 的修正需要改變一條 Requirement 的意圖
+- **THEN** 結果呈現在詢問之前列出該 Requirement 的名稱與要改成什麼；使用者選擇「修正後重審」後技能才寫回 delta 規格，下一輪的簡報附上改過的段落原文
+
+#### Scenario: 修正有兩種做法時停下來問
+
+- **WHEN** 更新文件時發現同一筆 finding 可以改程式碼也可以改 Requirement，而列出的清單只寫了其中一種
+- **THEN** 技能停下來說明兩種做法與建議，保留工單、不寫入新輪、不蓋章
+
+#### Scenario: 修正需要手動任務時點名並停下
+
+- **WHEN** 使用者選定三筆 finding，其中一筆需要使用者到外部服務建立帳號
+- **THEN** 技能把這件事以 `[M]` 任務寫進 tasks、做完另外兩筆修正，然後以「範圍改變」結束本站並點名該任務，不替使用者勾選
+
+#### Scenario: 寫回被拒時原文回報
+
+- **WHEN** 變更的 schema 是 no-spec-change，修正需要改變正式規格承諾的行為，而切換 schema 因工單未結被拒
+- **THEN** 技能原文回報引擎的錯誤並停下，說明先放棄 verify 工單的修法順序；delta 規格與 tasks 沒有被直接編輯
+
+#### Scenario: 撤回沒做完的新任務後可以繼續
+
+- **WHEN** 一筆修正新增兩項程式任務，第一項已做完並勾選，做第二項時因為有兩種做法而停下，使用者決定不修這筆 finding，只要其他修正複驗
+- **THEN** 技能還原那筆修正的程式與 artifact 修改，把兩項任務都改寫成已撤回，並勾選第二項，然後派出下一輪檢查；原 finding 仍在工單上
+
+#### Scenario: 說不做手動任務時整筆撤回
+
+- **WHEN** 一筆修正新增一項程式任務與一項 `[M]` 任務，程式任務已做完並勾選，技能點名 `[M]` 任務後停下，使用者說不做那件手動工作
+- **THEN** 技能還原那筆修正的程式與 artifact 修改，把兩項任務都改寫成已撤回並勾選 `[M]` 任務；原 finding 仍在工單上
+
+#### Scenario: 手動任務不隨之撤回
+
+- **WHEN** 一筆修正因需要 `[M]` 任務而停下，使用者選擇先複驗其他已修好的部分，沒有說不做那件手動工作
+- **THEN** 該 `[M]` 任務的文字不變、保持未勾，技能派出下一輪檢查
 
 
 <!-- @trace
-source: quality-gate-speedup
-updated: 2026-10-14T21:31:03+08:00
+source: quality-uninterrupted-loop
+updated: 2026-12-23T22:44:32+08:00
 -->
 
 ---
@@ -453,6 +510,7 @@ updated: 2026-10-14T16:37:17+08:00
 - 自動產生的檔案（golden snapshot、assets.lock、由 `speclink update` 再生的技能檔）SHALL 只給路徑，並指示子代理對它們最多搜尋一次。
 - SHALL 指示子代理不得整份讀取大檔（以行號範圍讀取），不得做沒有指定目標的遞迴搜尋（只搜尋簡報列出的函式名、型別名與檔案）。
 - discovery SHALL NOT 設工具呼叫次數上限；validation SHALL 指示工具呼叫上限 5 次。
+- 簡報 SHALL NOT 對回報設字數上限；SHALL 指示子代理列出全部發現與沒查完的部分，不重述差異的內容。
 - 簡報結尾 SHALL 指示「沒查完就直說，不要猜」；子代理回報未查完的部分 SHALL 原樣列入結果呈現，由使用者決定是否補查。
 - finding 指向鎖定 patch 以外的呼叫端時，SHALL 錨定在 patch 內被呼叫的檔案，路徑 SHALL NOT 帶行號（配合 review-station「finding 路徑落在工單範圍內」）。
 - 於 quality 時序中，簡報照本條組成，由編排方與驗證站的簡報於同一則訊息派出。
@@ -477,9 +535,15 @@ updated: 2026-10-14T16:37:17+08:00
 - **WHEN** Correctness 子代理回報有兩個呼叫端未查完
 - **THEN** 結果呈現原樣列出未查完的兩個呼叫端，不把它們當成已確認無問題
 
+#### Scenario: 回報不設字數上限
+
+- **WHEN** 檢視產生的 speclink-review 技能中，首輪與複驗輪交給子代理的回報規定
+- **THEN** 規定不含字數上限，並寫明列出發現與沒查完的部分、不重述差異的內容
+
+
 <!-- @trace
-source: quality-gate-speedup
-updated: 2026-10-14T21:31:03+08:00
+source: skill-stale-instruction-fixes
+updated: 2026-12-23T11:17:16+08:00
 -->
 
 ---
@@ -597,4 +661,80 @@ updated: 2026-10-25T21:44:20+08:00
 <!-- @trace
 source: station-subagent-model
 updated: 2026-11-10T15:30:10+08:00
+-->
+
+---
+### Requirement: 審查的合併複查呼叫
+
+審查技能 SHALL 支援「合併複查呼叫」：呼叫端明示這是合併複查、給出檔案清單，且第一輪開始時這一站已有章、沒有工單。規格資料夾在不在這個 checkout 都一樣。
+
+這一次呼叫：
+
+- SHALL 照常凍結範圍並派出兩軸子代理；簡報與工單的 Scope SHALL 只含清單內的檔，其餘檔 SHALL NOT 列為檢查面。
+- 清單內已不在 worktree 的檔，在凍結的修改裡看不到內容：簡報 SHALL 寫明它在合併時被移除，並要求檢查是否還有東西用到它。
+- 沒有必修項時，SHALL 以「先不蓋章」離場、保留工單並回到呼叫端，SHALL NOT 詢問使用者，SHALL NOT 蓋章。
+- 有必修項時，SHALL 照既有的方式停下詢問，但 SHALL NOT 提供帶保留蓋章的選項：章的沿用不接受保留。
+- 修正後的續輪 SHALL 只檢查清單內的檔與修正動到的檔。
+- 凍結範圍回報需要使用者處理，而原因只有「另一個未封存的變更也改過同一個檔」時，SHALL 選取候選修改的全部片段後繼續，SHALL NOT 停下：起點已移到合併前 HEAD，候選只含這個變更自己的修改。有其他原因時，SHALL 照既有規則原文回報並停下。
+
+合併複查留下的工單 SHALL NOT 由一般呼叫接續，否則新的章只會涵蓋清單內的檔。本機的 git 參照 `refs/speclink/recheck/<change名>` 存在，而且兩站之中任一站已有章、又有未結工單時，沒有明示合併複查的呼叫 SHALL 停下，指向 /speclink-worktree-merge。只有另一站有這種工單時也 SHALL 停下：這一站照常記下的工單會被合併技能當成複查留下的而放棄。這個參照存在而兩站都沒有工單時，那次複查已經結束：沒有明示合併複查的呼叫 SHALL 刪除參照後照常執行。
+
+規格資料夾不在這個 checkout 時，看不出未結工單底下有沒有章：參照存在，而且兩站之中任一站有未結工單時，沒有明示合併複查的呼叫 SHALL 停下，不分那一站有沒有章。
+
+其他沒有明示合併複查的呼叫，審查技能的行為 SHALL 不變。工單的格式 SHALL 不變。
+
+#### Scenario: 只檢查指定的檔
+
+- **WHEN** 變更改過 5 個檔，合併複查呼叫的清單只有 `src/app.rs`
+- **THEN** 簡報只含 `src/app.rs` 的修改，工單該輪的 Scope 只列 `src/app.rs`
+
+#### Scenario: 乾淨時不詢問也不蓋章
+
+- **WHEN** 合併複查沒有必修項
+- **THEN** 工單保留一輪記錄，技能沒有詢問使用者、沒有執行 `speclink review stamp`，直接回到呼叫端
+
+#### Scenario: 有必修項時沒有帶保留的選項
+
+- **WHEN** 合併複查找到一筆必修項
+- **THEN** 技能停下詢問，選項有修正後重跑與停下，沒有帶保留蓋章
+
+#### Scenario: 一般呼叫不接續複查留下的工單
+
+- **WHEN** 合併複查中斷後留下工單，使用者直接執行 /speclink-review
+- **THEN** 技能停下並建議重新執行 /speclink-worktree-merge，沒有新的一輪、沒有新的章
+
+#### Scenario: 只有另一站留下複查的工單
+
+- **WHEN** 兩站都有章，合併複查只寫完驗證的工單就中斷，使用者直接執行 /speclink-review
+- **THEN** 技能停下並建議重新執行 /speclink-worktree-merge，這一站沒有新的工單
+
+#### Scenario: 清單內有合併時移除的檔
+
+- **WHEN** 合併複查的清單含 `old.rs`，而它已不在 worktree
+- **THEN** 簡報寫明 `old.rs` 在合併時被移除，並要求檢查是否還有東西用到它
+
+#### Scenario: 另一個未封存的變更也改過同一個檔
+
+- **WHEN** 主分支上未封存的變更 `other` 也改過 `src/app.rs`，合併複查的清單是 `src/app.rs`，凍結範圍回報的原因只有這一項
+- **THEN** 技能選取候選修改的全部片段後照常派出檢查，沒有停下詢問
+
+#### Scenario: 一般檢查的工單照常接續
+
+- **WHEN** 合併複查因必修項停下、工單已放棄，使用者改跑一般的 /speclink-review，第一輪留下必修項後關掉對話，再次執行 /speclink-review
+- **THEN** 技能接續那張工單，沒有要求改跑 /speclink-worktree-merge，工單沒有被放棄
+
+#### Scenario: 一般呼叫不受影響
+
+- **WHEN** 沒有合併複查留下的工單，使用者直接執行 /speclink-review
+- **THEN** 範圍、停頓與蓋章的行為與新增這條需求前相同
+
+#### Scenario: 遠端專案的一般呼叫不接續複查留下的工單
+
+- **WHEN** 規格在 Server，合併複查中斷後 verify 站留下一張工單，本機的參照還在，使用者直接執行 /speclink-review
+- **THEN** 技能停下並建議重新執行 /speclink-worktree-merge，沒有讀取變更的資料檔，這一站沒有新的工單
+
+
+<!-- @trace
+source: remote-stale-stamp-guard
+updated: 2026-12-26T15:33:29+08:00
 -->

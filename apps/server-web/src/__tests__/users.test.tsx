@@ -25,7 +25,7 @@ import {
 
 beforeEach(() => setViewport(false));
 
-/** 目前網址與一顆「返回」鈕：驗證分頁狀態寫在網址、且切換分頁不新增瀏覽紀錄。 */
+/** 目前網址與一顆「返回」鈕：验证分頁狀態寫在網址、且切換分頁不新增瀏覽紀錄。 */
 function LocationProbe() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -33,13 +33,13 @@ function LocationProbe() {
     <>
       <output data-testid="location">{location.pathname + location.search}</output>
       <button type="button" onClick={() => navigate(-1)}>
-        返回（測試）
+        返回（测试）
       </button>
     </>
   );
 }
 
-/** 只渲染使用者頁本身（不經殼），網址由 LocationProbe 讀出。 */
+/** 只渲染用户頁本身（不經殼），網址由 LocationProbe 讀出。 */
 function renderUsersPage(entries: string[], client = makeAdminClient()) {
   return render(
     <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
@@ -71,12 +71,12 @@ describe("使用者分頁的列", () => {
     expect(admin.getAttribute("tabindex")).toBe("0");
     expect(admin.querySelector("[data-avatar]")?.textContent).toBe("A");
     expect(admin.textContent).toContain("admin@example.com");
-    expect(within(admin).getByText("管理員")).toBeTruthy();
+    expect(within(admin).getByText("管理员")).toBeTruthy();
     expect(within(admin).getByText("有效").className).toContain("status-success");
-    expect(within(admin).getByText("1 個專案")).toBeTruthy();
+    expect(within(admin).getByText("1 个项目")).toBeTruthy();
 
     const member = screen.getByRole("button", { name: "Member" });
-    expect(within(member).queryByText("管理員")).toBeNull();
+    expect(within(member).queryByText("管理员")).toBeNull();
     // 列內不得有下拉、勾選框、文字輸入或按鈕。
     for (const role of ["combobox", "checkbox", "textbox", "button"]) {
       expect(within(member).queryAllByRole(role), `列內沒有 ${role}`).toHaveLength(0);
@@ -94,8 +94,8 @@ describe("使用者分頁的列", () => {
     };
     renderAt("/admin/users", makeAdminClient({ getAdminUsers: vi.fn(async () => users) }));
     const member = await screen.findByRole("button", { name: "Member" });
-    expect(within(member).getByText("已停權").className).toContain("status-warning");
-    expect(within(member).getByText("尚無專案")).toBeTruthy();
+    expect(within(member).getByText("已停用").className).toContain("status-warning");
+    expect(within(member).getByText("暂无项目")).toBeTruthy();
     const nameless = screen.getByRole("button", { name: "zoe@example.com" });
     expect(nameless.querySelector("[data-avatar]")?.textContent).toBe("z");
   });
@@ -112,44 +112,44 @@ describe("卡頂分頁與網址", () => {
   it("卡頂兩個分頁「使用者」「邀請中」標示未經搜尋與篩選的總數", async () => {
     renderAt("/admin/users", makeAdminClient());
     await screen.findByRole("button", { name: "Member" });
-    expect(tabCount(/^使用者/)).toBe("2");
-    expect(tabCount(/^邀請中/)).toBe("1");
+    expect(tabCount(/^用户/)).toBe("2");
+    expect(tabCount(/^邀请中/)).toBe("1");
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "搜尋" }), "member");
+    await user.type(screen.getByRole("textbox", { name: "搜索" }), "member");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Admin" })).toBeNull());
-    expect(tabCount(/^使用者/)).toBe("2");
+    expect(tabCount(/^用户/)).toBe("2");
   });
 
   it("開 /admin/users?tab=pending 直接顯示邀請中；切回使用者後網址沒有 tab，返回不會回到邀請中", async () => {
     renderUsersPage(["/admin", "/admin/users?tab=pending"]);
     expect(await screen.findByText("invited@example.com")).toBeTruthy();
-    expect(tab(/^邀請中/).getAttribute("aria-selected")).toBe("true");
+    expect(tab(/^邀请中/).getAttribute("aria-selected")).toBe("true");
     const user = userEvent.setup();
-    await user.click(tab(/^使用者/));
+    await user.click(tab(/^用户/));
     expect(await screen.findByRole("button", { name: "Member" })).toBeTruthy();
     expect(location()).toBe("/admin/users");
-    await user.click(screen.getByRole("button", { name: "返回（測試）" }));
+    await user.click(screen.getByRole("button", { name: "返回（测试）" }));
     expect(location()).toBe("/admin");
   });
 
   it("從使用者分頁切到邀請中，網址帶 ?tab=pending；其他 tab 值視為使用者分頁", async () => {
     renderUsersPage(["/admin/users?tab=bogus"]);
     expect(await screen.findByRole("button", { name: "Member" })).toBeTruthy();
-    expect(tab(/^使用者/).getAttribute("aria-selected")).toBe("true");
+    expect(tab(/^用户/).getAttribute("aria-selected")).toBe("true");
     const user = userEvent.setup();
-    await user.click(tab(/^邀請中/));
+    await user.click(tab(/^邀请中/));
     expect(location()).toBe("/admin/users?tab=pending");
   });
 
   it("狀態篩選只在使用者分頁出現", async () => {
     renderAt("/admin/users", makeAdminClient());
-    expect(await screen.findByRole("combobox", { name: /狀態/ })).toBeTruthy();
+    expect(await screen.findByRole("combobox", { name: /状态/ })).toBeTruthy();
     const user = userEvent.setup();
     // 狀態篩選不等資料，分頁要等使用者資料載入後才畫出。
-    await user.click(await screen.findByRole("tab", { name: /^邀請中/ }));
+    await user.click(await screen.findByRole("tab", { name: /^邀请中/ }));
     await screen.findByText("invited@example.com");
-    expect(screen.queryByRole("combobox", { name: /狀態/ })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "搜尋" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: /状态/ })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "搜索" })).toBeTruthy();
   });
 });
 
@@ -159,11 +159,11 @@ describe("邀請中分頁", () => {
     const email = await screen.findByText("invited@example.com");
     const row = email.closest("[data-invite]") as HTMLElement;
     expect(row.getAttribute("role")).toBeNull();
-    expect(row.textContent).toContain("Invited · 成員 · 加入 demo");
-    expect(row.textContent).toContain("到期 2026-01-10");
-    expect(within(row).getByRole("button", { name: "撤回 invited@example.com 的邀請" })).toBeTruthy();
+    expect(row.textContent).toContain("Invited · 成员 · 加入 demo");
+    expect(row.textContent).toContain("过期 2026-01-10");
+    expect(within(row).getByRole("button", { name: "撤回 invited@example.com 的邀请" })).toBeTruthy();
     expect(
-      screen.getByText("已寄出但尚未接受的邀請。受邀者接受後才會成為「使用者」分頁裡的一列。"),
+      screen.getByText("已发出但尚未接受的邀请。受邀者接受后才会成为“用户”标签页中的一行。"),
     ).toBeTruthy();
     // 正式使用者不混入邀請中分頁。
     expect(screen.queryByRole("button", { name: "Member" })).toBeNull();
@@ -173,7 +173,7 @@ describe("邀請中分頁", () => {
     const users = { ...USERS, pending: [{ ...USERS.pending[0], admin: true, memberships: [] }] };
     renderAt("/admin/users?tab=pending", makeAdminClient({ getAdminUsers: vi.fn(async () => users) }));
     const row = (await screen.findByText("invited@example.com")).closest("[data-invite]") as HTMLElement;
-    expect(row.querySelector("[data-desc]")?.textContent).toBe("Invited · 管理員");
+    expect(row.querySelector("[data-desc]")?.textContent).toBe("Invited · 管理员");
   });
 
   it("沒有有效邀請時邀請中計數 0，切過去是空狀態、沒有換頁列", async () => {
@@ -182,11 +182,11 @@ describe("邀請中分頁", () => {
       makeAdminClient({ getAdminUsers: vi.fn(async () => ({ users: USERS.users, pending: [] })) }),
     );
     await screen.findByRole("button", { name: "Member" });
-    expect(tabCount(/^邀請中/)).toBe("0");
+    expect(tabCount(/^邀请中/)).toBe("0");
     const user = userEvent.setup();
-    await user.click(tab(/^邀請中/));
-    expect(await screen.findByText("目前沒有待接受的邀請")).toBeTruthy();
-    expect(screen.queryByText(/^第 .+ 筆，共 .+ 筆$/)).toBeNull();
+    await user.click(tab(/^邀请中/));
+    expect(await screen.findByText("目前没有待接受的邀请")).toBeTruthy();
+    expect(screen.queryByText(/^第 .+ 条，共 .+ 条$/)).toBeNull();
   });
 
   // 邀請寄錯人或寄錯權限時要收得回來——連結一旦流出去，唯一的止血就是讓它失效。
@@ -195,11 +195,11 @@ describe("邀請中分頁", () => {
     const client = makeAdminClient();
     renderAt("/admin/users?tab=pending", client);
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.click(await screen.findByRole("button", { name: "撤回 invited@example.com 的邀請" }));
+    await user.click(await screen.findByRole("button", { name: "撤回 invited@example.com 的邀请" }));
     const confirm = await screen.findByRole("alertdialog");
     expect(confirm.textContent).toContain("invited@example.com");
     expect(client.adminRevokeInvitation).not.toHaveBeenCalled();
-    await user.click(within(confirm).getByRole("button", { name: "撤回邀請" }));
+    await user.click(within(confirm).getByRole("button", { name: "撤回邀请" }));
     await waitFor(() => expect(client.adminRevokeInvitation).toHaveBeenCalledWith("i1"));
   });
 });
@@ -211,15 +211,15 @@ describe("搜尋、篩選與換頁", () => {
     renderAt("/admin/users", makeAdminClient());
     await screen.findByRole("button", { name: "Member" });
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.type(screen.getByRole("textbox", { name: "搜尋" }), "member");
+    await user.type(screen.getByRole("textbox", { name: "搜索" }), "member");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Admin" })).toBeNull());
-    expect(screen.getByText("第 1–1 筆，共 1 筆")).toBeTruthy();
-    await user.click(screen.getByRole("combobox", { name: /狀態/ }));
-    await user.click(await screen.findByRole("option", { name: "已停權" }));
-    expect(await screen.findByText(/沒有符合/)).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "搜尋" })).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: /狀態/ })).toBeTruthy();
-    expect(screen.queryByText(/^第 .+ 筆，共 .+ 筆$/)).toBeNull();
+    expect(screen.getByText("第 1–1 条，共 1 条")).toBeTruthy();
+    await user.click(screen.getByRole("combobox", { name: /状态/ }));
+    await user.click(await screen.findByRole("option", { name: "已停用" }));
+    expect(await screen.findByText(/没有符合/)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "搜索" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: /状态/ })).toBeTruthy();
+    expect(screen.queryByText(/^第 .+ 条，共 .+ 条$/)).toBeNull();
   });
 
   it("頁面填滿主內容區、列在列表卡的捲動區內，換頁列在捲動區之外", async () => {
@@ -227,9 +227,9 @@ describe("搜尋、篩選與換頁", () => {
     const row = await screen.findByRole("button", { name: "Member" });
     const scroll = row.closest("[data-list-scroll]") as HTMLElement;
     expect(scroll).toBeTruthy();
-    expect(scroll.contains(screen.getByText("第 1–2 筆，共 2 筆"))).toBe(false);
+    expect(scroll.contains(screen.getByText("第 1–2 条，共 2 条"))).toBe(false);
     const root = screen
-      .getByRole("heading", { level: 1, name: "使用者" })
+      .getByRole("heading", { level: 1, name: "用户" })
       .closest("[data-page-header]")?.parentElement as HTMLElement;
     expect(root.className.split(/\s+/)).toEqual(expect.arrayContaining(["h-full", "min-h-0", "flex-col"]));
   });
@@ -237,11 +237,11 @@ describe("搜尋、篩選與換頁", () => {
   it("25 位使用者時換頁列為「第 1–20 筆，共 25 筆」，按第 2 頁後只列第 21–25 位", async () => {
     const client = makeAdminClient({ getAdminUsers: vi.fn(async () => ({ users: makeUsers(25), pending: [] })) });
     renderAt("/admin/users", client);
-    expect(await screen.findByText("第 1–20 筆，共 25 筆")).toBeTruthy();
+    expect(await screen.findByText("第 1–20 条，共 25 条")).toBeTruthy();
     expect(userRowNames()).toHaveLength(20);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "第 2 頁" }));
-    expect(await screen.findByText("第 21–25 筆，共 25 筆")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "第 2 页" }));
+    expect(await screen.findByText("第 21–25 条，共 25 条")).toBeTruthy();
     expect(userRowNames()).toEqual(["User 21", "User 22", "User 23", "User 24", "User 25"]);
     // 換頁在前端進行，不重新呼叫 browser API。
     expect(client.getAdminUsers).toHaveBeenCalledTimes(1);
@@ -252,31 +252,31 @@ describe("搜尋、篩選與換頁", () => {
       "/admin/users",
       makeAdminClient({ getAdminUsers: vi.fn(async () => ({ users: makeUsers(21), pending: [] })) }),
     );
-    await screen.findByText("第 1–20 筆，共 21 筆");
+    await screen.findByText("第 1–20 条，共 21 条");
     const user = userEvent.setup();
-    const search = screen.getByRole("textbox", { name: "搜尋" });
-    await user.click(screen.getByRole("button", { name: "第 2 頁" }));
-    await screen.findByText("第 21–21 筆，共 21 筆");
+    const search = screen.getByRole("textbox", { name: "搜索" });
+    await user.click(screen.getByRole("button", { name: "第 2 页" }));
+    await screen.findByText("第 21–21 条，共 21 条");
     // 「@」仍符合全部 21 位：頁碼若沒重設會停在第 2 頁。
     await user.type(search, "@");
-    expect(await screen.findByText("第 1–20 筆，共 21 筆")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "第 2 頁" }));
-    await screen.findByText("第 21–21 筆，共 21 筆");
+    expect(await screen.findByText("第 1–20 条，共 21 条")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "第 2 页" }));
+    await screen.findByText("第 21–21 条，共 21 条");
     await user.clear(search);
     await user.type(search, "user2");
-    expect(await screen.findByText("第 1–3 筆，共 3 筆")).toBeTruthy();
+    expect(await screen.findByText("第 1–3 条，共 3 条")).toBeTruthy();
     expect(userRowNames()).toEqual(["User 2", "User 20", "User 21"]);
-    expect(screen.queryByRole("button", { name: "第 1 頁" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "第 1 页" })).toBeNull();
   });
 });
 
-/** 開啟邀請對話框；registry 有 demo 與 ops 兩個專案。 */
+/** 開啟邀請對話框；registry 有 demo 與 ops 兩個项目。 */
 async function openInvite(client = makeAdminClient({ getAdminRegistry: vi.fn(async () => TWO_PROJECTS) })) {
   renderAt("/admin/users", client);
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   await screen.findByRole("button", { name: "Member" });
-  await user.click(screen.getByRole("button", { name: /邀請使用者/ }));
-  const dialog = await screen.findByRole("alertdialog", { name: "邀請使用者" });
+  await user.click(screen.getByRole("button", { name: /邀请用户/ }));
+  const dialog = await screen.findByRole("alertdialog", { name: "邀请用户" });
   return { user, dialog };
 }
 
@@ -286,12 +286,12 @@ describe("邀請對話框", () => {
   it("邀請欄位不常駐列表頁，按下「邀請使用者」後才出現在置中對話框", async () => {
     renderAt("/admin/users", makeAdminClient());
     await screen.findByRole("button", { name: "Member" });
-    expect(screen.queryByLabelText(/電子郵件/)).toBeNull();
+    expect(screen.queryByLabelText(/电子邮箱/)).toBeNull();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /邀請使用者/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "邀請使用者" });
-    expect(within(dialog).getByLabelText(/電子郵件/)).toBeTruthy();
-    expect(within(dialog).getByLabelText(/顯示名稱/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /邀请用户/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "邀请用户" });
+    expect(within(dialog).getByLabelText(/电子邮箱/)).toBeTruthy();
+    expect(within(dialog).getByLabelText(/显示名称/)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -300,19 +300,19 @@ describe("邀請對話框", () => {
   it("專案下拉選一個專案後列入已選、不再出現在下拉，已選列可移除；焦點留在對話框內", async () => {
     const { user, dialog } = await openInvite();
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
-    await user.click(within(dialog).getByRole("combobox", { name: /加入專案/ }));
+    await user.click(within(dialog).getByRole("combobox", { name: /加入项目/ }));
     const listbox = await screen.findByRole("listbox");
     expect(dialog.contains(listbox)).toBe(true);
     await user.click(within(listbox).getByRole("option", { name: "Demo（demo）" }));
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(within(dialog).getByRole("button", { name: "移除 demo" })).toBeTruthy();
 
-    await user.click(within(dialog).getByRole("combobox", { name: /加入專案/ }));
+    await user.click(within(dialog).getByRole("combobox", { name: /加入项目/ }));
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toEqual(["Ops（ops）"]);
     await user.keyboard("{Escape}");
     // Esc 只收起下拉，對話框還在。
-    expect(screen.getByRole("alertdialog", { name: "邀請使用者" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: "邀请用户" })).toBeTruthy();
 
     await user.click(within(dialog).getByRole("button", { name: "移除 demo" }));
     expect(within(dialog).queryByRole("button", { name: "移除 demo" })).toBeNull();
@@ -327,15 +327,15 @@ describe("邀請對話框", () => {
       }),
     });
     const { user, dialog } = await openInvite(client);
-    await user.type(within(dialog).getByLabelText(/電子郵件/), "bad");
-    await user.type(within(dialog).getByLabelText(/顯示名稱/), "New");
-    await user.click(within(dialog).getByRole("button", { name: /送出邀請/ }));
+    await user.type(within(dialog).getByLabelText(/电子邮箱/), "bad");
+    await user.type(within(dialog).getByLabelText(/显示名称/), "New");
+    await user.click(within(dialog).getByRole("button", { name: /发送邀请/ }));
     const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).toContain("email 格式不正確");
     expect(alert.id).toBe("invite-email-error");
-    expect(screen.getByRole("alertdialog", { name: "邀請使用者" })).toBeTruthy();
-    expect((within(dialog).getByLabelText(/電子郵件/) as HTMLInputElement).value).toBe("bad");
-    expect((within(dialog).getByLabelText(/顯示名稱/) as HTMLInputElement).value).toBe("New");
+    expect(screen.getByRole("alertdialog", { name: "邀请用户" })).toBeTruthy();
+    expect((within(dialog).getByLabelText(/电子邮箱/) as HTMLInputElement).value).toBe("bad");
+    expect((within(dialog).getByLabelText(/显示名称/) as HTMLInputElement).value).toBe("New");
   });
 
   it("送出成功後同一個對話框換成「邀請已建立」：綠系成功框內是完整邀請連結與「複製連結」，按「完成」後頁面上沒有連結、邀請中加一", async () => {
@@ -350,27 +350,27 @@ describe("邀請對話框", () => {
     renderAt("/admin/users", client);
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await screen.findByRole("button", { name: "Member" });
-    expect(tabCount(/^邀請中/)).toBe("1");
-    await user.click(screen.getByRole("button", { name: /邀請使用者/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "邀請使用者" });
-    await user.type(within(dialog).getByLabelText(/電子郵件/), "new@example.com");
-    await user.type(within(dialog).getByLabelText(/顯示名稱/), "New");
-    await user.click(within(dialog).getByRole("combobox", { name: /加入專案/ }));
+    expect(tabCount(/^邀请中/)).toBe("1");
+    await user.click(screen.getByRole("button", { name: /邀请用户/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "邀请用户" });
+    await user.type(within(dialog).getByLabelText(/电子邮箱/), "new@example.com");
+    await user.type(within(dialog).getByLabelText(/显示名称/), "New");
+    await user.click(within(dialog).getByRole("combobox", { name: /加入项目/ }));
     await user.click(await screen.findByRole("option", { name: "Demo（demo）" }));
-    await user.click(within(dialog).getByRole("button", { name: /送出邀請/ }));
+    await user.click(within(dialog).getByRole("button", { name: /发送邀请/ }));
     await waitFor(() =>
       expect(client.adminInvite).toHaveBeenCalledWith(
         expect.objectContaining({ email: "new@example.com", display: "New", memberships: ["demo"] }),
       ),
     );
 
-    const done = await screen.findByRole("alertdialog", { name: "邀請已建立" });
+    const done = await screen.findByRole("alertdialog", { name: "邀请已创建" });
     // 給受邀者的是可直接開啟的連結，不是要他自己拼網址的 token。
     // （複製鈕自己也帶一個 sr-only 的 role=status，所以由連結文字回推外框。）
     const link = within(done).getByText(`${window.location.origin}/invite/invite-token-123`);
     const box = link.closest("[role='status']") as HTMLElement;
     expect(box.getAttribute("aria-live")).toBe("polite");
-    expect(within(box).getByRole("button", { name: "複製連結" })).toBeTruthy();
+    expect(within(box).getByRole("button", { name: "复制链接" })).toBeTruthy();
     // spec「祕密值成功框為成功語意」：主色是連結／互動的顏色，用在這裡讀不出「成功了」。
     for (const cls of SEMANTIC_SURFACE.success.split(" ")) expect(box.classList.contains(cls)).toBe(true);
     expect(box.className).not.toContain("primary");
@@ -379,19 +379,19 @@ describe("邀請對話框", () => {
 
     await user.click(within(done).getByRole("button", { name: "完成" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(tabCount(/^邀請中/)).toBe("2");
+    expect(tabCount(/^邀请中/)).toBe("2");
     expect(screen.queryByText(/\/invite\/invite-token-123/)).toBeNull();
-    await user.click(tab(/^邀請中/));
+    await user.click(tab(/^邀请中/));
     expect((await screen.findByText("new@example.com")).closest("[data-invite]")).toBeTruthy();
   });
 
   it("點對話框以外的遮罩不關閉，按 Esc 關閉", async () => {
     const { user, dialog } = await openInvite();
-    await user.type(within(dialog).getByLabelText(/電子郵件/), "new@example.com");
+    await user.type(within(dialog).getByLabelText(/电子邮箱/), "new@example.com");
     // 遮罩是對話框內容的前一個兄弟節點（同 packages/ui 的確認框測試）。
     await user.click(dialog.previousElementSibling as HTMLElement);
-    expect(screen.getByRole("alertdialog", { name: "邀請使用者" })).toBeTruthy();
-    expect((within(dialog).getByLabelText(/電子郵件/) as HTMLInputElement).value).toBe("new@example.com");
+    expect(screen.getByRole("alertdialog", { name: "邀请用户" })).toBeTruthy();
+    expect((within(dialog).getByLabelText(/电子邮箱/) as HTMLInputElement).value).toBe("new@example.com");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
@@ -402,12 +402,12 @@ describe("窄螢幕", () => {
     setViewport(true);
     renderAt("/admin/users", makeAdminClient());
     const admin = await screen.findByRole("button", { name: "Admin" });
-    expect(admin.querySelector("[data-desc]")?.textContent).toBe("admin@example.com · 管理員");
-    expect(within(admin).queryByText("1 個專案")).toBeNull();
+    expect(admin.querySelector("[data-desc]")?.textContent).toBe("admin@example.com · 管理员");
+    expect(within(admin).queryByText("1 个项目")).toBeNull();
     expect(within(admin).getByText("有效")).toBeTruthy();
     const member = screen.getByRole("button", { name: "Member" });
     expect(member.querySelector("[data-desc]")?.textContent).toBe("member@example.com");
-    expect(screen.getByText("第 1–2 筆，共 2 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–2 条，共 2 条")).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: /每頁/ })).toBeNull();
   });
 

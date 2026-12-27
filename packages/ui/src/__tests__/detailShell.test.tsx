@@ -70,7 +70,7 @@ describe("DetailShell 本頁目錄隨語系重掃", () => {
     );
     const { container, rerender } = render(at("zh-TW"));
     const toc = () => container.querySelector("[data-detail-toc]") as HTMLElement;
-    expect(within(toc()).getByRole("button", { name: "文件" })).toBeTruthy();
+    expect(within(toc()).getByRole("button", { name: "文档" })).toBeTruthy();
     rerender(at("en"));
     expect(within(toc()).getByRole("button", { name: "Documents" })).toBeTruthy();
   });
@@ -86,8 +86,8 @@ describe("DocTiles 數字磚", () => {
     const tiles = [
       { value: 3, label: "需求" },
       { value: 7, label: "情境" },
-      { value: "9/9", label: "任務" },
-      { value: 2, label: "決策" },
+      { value: "9/9", label: "任务" },
+      { value: 2, label: "决策" },
     ];
     const { container } = render(<DocTiles tiles={tiles} />, { wrapper });
     const cells = container.querySelectorAll("[data-doc-tile]");
@@ -110,8 +110,8 @@ describe("DocTiles 數字磚", () => {
   // server-web-list-pages design D1：帶 link 的格以該連結元素渲染、整格可點；未帶的格照舊是 div。
   it("帶 link 的格渲染成該 a（含值、標籤與 data-doc-tile），未帶的格照舊是 div", () => {
     const tiles = [
-      { value: 12, label: "使用者 · 停權 1", link: <a href="/x" /> },
-      { value: 3, label: "專案" },
+      { value: 12, label: "用户 · 停權 1", link: <a href="/x" /> },
+      { value: 3, label: "项目" },
     ];
     const { container } = render(<DocTiles tiles={tiles} />, { wrapper });
     const cells = container.querySelectorAll("[data-doc-tile]");
@@ -120,17 +120,17 @@ describe("DocTiles 數字磚", () => {
     expect(linked.tagName).toBe("A");
     expect(linked.getAttribute("href")).toBe("/x");
     expect(linked.textContent).toContain("12");
-    expect(linked.textContent).toContain("使用者 · 停權 1");
+    expect(linked.textContent).toContain("用户 · 停權 1");
     expect(linked.className).toContain("focus-visible:ring-2");
-    expect(screen.getByRole("link", { name: /使用者 · 停權 1/ })).toBe(linked);
+    expect(screen.getByRole("link", { name: /用户 · 停權 1/ })).toBe(linked);
     expect((cells[1] as HTMLElement).tagName).toBe("DIV");
   });
 
   it("link 自帶的子元素與 className 不採用，格子內容與樣式由元件決定", () => {
-    const tiles = [{ value: 5, label: "專案", link: <a href="/y" className="bg-red-500">舊字</a> }];
+    const tiles = [{ value: 5, label: "项目", link: <a href="/y" className="bg-red-500">舊字</a> }];
     const { container } = render(<DocTiles tiles={tiles} />, { wrapper });
     const cell = container.querySelector("[data-doc-tile]") as HTMLElement;
-    expect(cell.textContent).toBe("5專案");
+    expect(cell.textContent).toBe("5项目");
     expect(cell.className).not.toContain("bg-red-500");
     expect(cell.className).toContain("rounded-xl");
   });
@@ -188,7 +188,7 @@ describe("DetailActions 標題列插槽", () => {
     render(<Host />, { wrapper });
     const slot = screen.getByTestId("bar").querySelector("[data-detail-actions]") as HTMLElement;
     expect(within(slot).getByRole("button", { name: "封存" })).toBeTruthy();
-    expect(within(screen.getByTestId("page")).queryByRole("button", { name: "封存" })).toBeNull();
+    expect(within(screen.getByTestId("page")).queryByRole("button", { name: "归档" })).toBeNull();
   });
 });
 
@@ -197,15 +197,15 @@ describe("DetailIdentity 身分區", () => {
     const { container } = render(
       <DetailIdentity
         title="add-auth"
-        copyLabel="複製名稱"
+        copyLabel="复制名称"
         provenance={[<span>Momo</span>, null, <span>3 天前</span>]}
-        relations={[{ mark: "from", label: "來自", children: <span>login-flow</span> }]}
+        relations={[{ mark: "from", label: "来自", children: <span>login-flow</span> }]}
       />,
       { wrapper },
     );
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("add-auth");
     const from = container.querySelector("[data-relation-from]") as HTMLElement;
-    expect(from.textContent).toBe("來自login-flow");
+    expect(from.textContent).toBe("来自login-flow");
     const prov = container.querySelector("[data-identity-provenance]") as HTMLElement;
     expect(prov.textContent).toBe("Momo·3 天前");
   });

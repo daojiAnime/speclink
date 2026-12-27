@@ -34,7 +34,7 @@ pub fn wire_coverage(command: &Command) -> WireCoverage {
         Command::List { specs: true, .. } => route(Get, "/specs"),
         Command::List { .. } => route(Get, "/changes"),
         Command::Show { .. } => off(
-            "the client builds `show` from the change, spec and document routes; the Engine's own text is not sent",
+            "the client builds `show` from the change, spec and document routes, and an archived change's from GET /archived/{name}, which reads straight from the store; the Engine's own text is not sent",
         ),
         Command::Status { .. } => route(Get, "/changes/{name}"),
         Command::Instructions { .. } => route(Get, "/changes/{name}/instructions/{*artifact}"),
@@ -75,6 +75,7 @@ pub fn wire_coverage(command: &Command) -> WireCoverage {
         Command::DiscussSeal { .. } => route(Post, "/discussions/{slug}/seal"),
         Command::DiscussArchive { .. } => route(Post, "/discussions/{slug}/archive"),
         Command::DiscussRestore { .. } => route(Post, "/discussions/{slug}/restore"),
+        Command::DiscussSetCut { .. } => route(Post, "/discussions/{slug}/set-cut"),
         Command::DiscussDiscard { .. } => route(Delete, "/discussions/{slug}"),
         Command::DiscussFieldsEdit { .. } => route(Put, "/discussions/{slug}/fields"),
         Command::ReviewAddRound { .. } => route(Post, "/changes/{name}/review/rounds"),
@@ -85,6 +86,7 @@ pub fn wire_coverage(command: &Command) -> WireCoverage {
         Command::VerifyShow { .. } => route(Get, "/changes/{name}/verify"),
         Command::VerifyStamp { .. } => route(Post, "/changes/{name}/verify/stamp"),
         Command::VerifyDiscard { .. } => route(Delete, "/changes/{name}/verify"),
+        Command::StampCarry { .. } => route(Post, "/changes/{name}/stamps/carry"),
         Command::WorkflowConfigShow => off("the client reads the config's text from GET /config and shows it itself"),
         Command::WorkflowConfigEdit { .. } => off(
             "the client computes the edit on the text from GET /config and writes the whole document with PUT /config",

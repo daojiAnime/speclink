@@ -14,17 +14,17 @@ beforeEach(() => setViewport(false));
 describe("系統頁", () => {
   it("側欄不含資料操作目的地", async () => {
     renderAt("/admin/system", makeAdminClient());
-    const nav = await screen.findByRole("navigation", { name: "管理導覽" });
+    const nav = await screen.findByRole("navigation", { name: "管理导航" });
     expect(within(nav).queryByText("資料操作")).toBeNull();
-    expect(within(nav).getByText("系統")).toBeTruthy();
+    expect(within(nav).getByText("系统")).toBeTruthy();
   });
 
   it("單頁呈現執行環境、儲存狀態與匯出三個區段，沒有危險區與遷移", async () => {
     renderAt("/admin/system", makeAdminClient());
-    for (const section of ["執行環境", "儲存狀態", "匯出"]) {
+    for (const section of ["运行环境", "存储状态", "导出"]) {
       expect(
         await screen.findByRole("region", { name: section }),
-        `系統頁有「${section}」區段`,
+        `系统頁有「${section}」區段`,
       ).toBeTruthy();
     }
     expect(screen.getAllByRole("region")).toHaveLength(3);
@@ -46,7 +46,7 @@ describe("系統頁", () => {
       scopes: [{ project: "demo", repo: "backend", exportPath: "/admin/data/export/demo/backend" }],
     }));
     renderAt("/admin/system", makeAdminClient({ getAdminSystem }));
-    const runtime = await screen.findByRole("region", { name: "執行環境" });
+    const runtime = await screen.findByRole("region", { name: "运行环境" });
     expect(within(runtime).getByRole("group", { name: "引擎版本" }).textContent).toContain("0.1.0");
     // 執行環境只有三個版本；契約版本、等級與能力是舊儲存層的概念，已移除。
     expect(within(runtime).getAllByRole("group")).toHaveLength(3);
@@ -54,12 +54,12 @@ describe("系統頁", () => {
       expect(screen.queryByRole("group", { name: gone }), `沒有「${gone}」列`).toBeNull();
     }
     // 儲存狀態：種類、是否可用，與各範圍的事件筆數。
-    const storage = screen.getByRole("region", { name: "儲存狀態" });
-    const backend = within(storage).getByRole("group", { name: "儲存後端" });
+    const storage = screen.getByRole("region", { name: "存储状态" });
+    const backend = within(storage).getByRole("group", { name: "存储后端" });
     expect(backend.textContent).toContain("sqlite");
     expect(backend.textContent).toContain("正常");
     expect(within(storage).getByRole("group", { name: "demo/backend" }).textContent).toContain("7");
-    const exports = screen.getByRole("region", { name: "匯出" });
+    const exports = screen.getByRole("region", { name: "导出" });
     const scope = within(exports).getByRole("group", { name: "demo/backend" });
     expect(
       within(scope).getByRole("link", { name: /demo\/backend|匯出/ }).getAttribute("href"),
@@ -73,12 +73,12 @@ describe("系統頁", () => {
       "/admin/system",
       makeAdminClient({
         getAdminSystem: vi.fn(async () => {
-          throw new WebApiError(500, "internal", "伺服器錯誤");
+          throw new WebApiError(500, "internal", "服务器錯誤");
         }),
       }),
     );
-    expect(await screen.findByRole("button", { name: /重試/ })).toBeTruthy();
-    for (const section of ["執行環境", "儲存狀態", "匯出"]) {
+    expect(await screen.findByRole("button", { name: /重试/ })).toBeTruthy();
+    for (const section of ["运行环境", "存储状态", "导出"]) {
       expect(
         screen.queryByRole("region", { name: section }),
         `失敗時不渲染「${section}」`,
@@ -88,9 +88,9 @@ describe("系統頁", () => {
 
   it("內容欄 768px 置中、沒有表格", async () => {
     renderAt("/admin/system", makeAdminClient());
-    await screen.findByRole("region", { name: "執行環境" });
+    await screen.findByRole("region", { name: "运行环境" });
     const column = screen
-      .getByRole("heading", { level: 1, name: "系統" })
+      .getByRole("heading", { level: 1, name: "系统" })
       .closest("[data-page-header]")?.parentElement as HTMLElement;
     expect(column.className).toContain("max-w-[768px]");
     expect(column.className).toContain("mx-auto");
@@ -113,18 +113,18 @@ describe("系統頁", () => {
         })),
       }),
     );
-    const storage = await screen.findByRole("region", { name: "儲存狀態" });
-    expect(within(storage).getByRole("group", { name: "儲存後端" }).textContent).toContain(
+    const storage = await screen.findByRole("region", { name: "存储状态" });
+    expect(within(storage).getByRole("group", { name: "存储后端" }).textContent).toContain(
       "store unreachable",
     );
     // spec「儲存健康徽章」：徽章與同區的錯誤訊息同語意色層級。
-    expect(within(storage).getByText("異常").className).toContain("destructive");
+    expect(within(storage).getByText("异常").className).toContain("destructive");
     // 讀不到事件筆數的範圍顯示破折號，不是 0。
     expect(within(storage).getByRole("group", { name: "demo/backend" }).textContent).toContain("—");
   });
 
   it("舊的 /admin/data 連結導向系統頁", async () => {
     renderAt("/admin/data", makeAdminClient());
-    expect(await screen.findByRole("heading", { name: "系統" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "系统" })).toBeTruthy();
   });
 });

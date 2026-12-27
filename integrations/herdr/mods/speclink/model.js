@@ -52,6 +52,7 @@ export const PICKER_SKILLS = [
   { skill: "improve", group: "项目", pair: null, about: "扫描代码寻找改进点" },
   { skill: "audit", group: "项目", pair: null, about: "找出代码中的安全问题" },
   { skill: "trace", group: "项目", pair: null, about: "追溯某项能力的来龙去脉" },
+  { skill: "lookup", group: "项目", pair: null, about: "查规格现在怎么写" },
   { skill: "manual", group: "项目", pair: null, about: "从规范生成操作手册" },
   { skill: "baseline", group: "项目", pair: null, about: "从现有代码生成初始规范" },
   { skill: "config", group: "项目", pair: null, about: "整理项目说明与产出规则" },
@@ -402,31 +403,58 @@ export async function lastOpenError(attempts, exec) {
 // 疊加的技能（archive+commit）依序跑，標籤和 hook 一樣算第一個。
 const skillLabel = (skill) => `speclink.skill=speclink-${skill.split("+")[0]}`;
 
+const pairOf = (skill) => PICKER_SKILLS.find((w) => w.skill === skill)?.pair;
+
 // 這個 agent 接下來在做什麼。name 是技能搭配的變更或討論。變更的技能沒指定時不動 speclink.change，
 // 那通常是同一個變更的下一步；其他情況清掉用不到的標籤（hc label k= 是移除）。
 export function skillLabels(skill, name) {
-  const pair = PICKER_SKILLS.find((w) => w.skill === skill)?.pair;
+  const pair = pairOf(skill);
   const labels = [skillLabel(skill)];
   if (pair === "变更") return [...labels, ...(name ? [`speclink.change=${name}`] : []), "speclink.discussion="];
   return [...labels, "speclink.change=", `speclink.discussion=${pair === "讨论" && name ? name : ""}`];
 }
 
-// hook 用：发送的消息是 speclink 技能指令时，返回要贴的标签，其他消息返回 null。名称只认第一个参数。
-// 变更名称只有英数，所以中文不算；讨论的 slug 可能有中文。叠加的指令（/speclink-archive + /speclink-commit x）算第一个技能。
-export function promptLabels(prompt) {
-  const match = prompt.trimStart().match(/^(?:\/skill:|\/|\$)speclink-([a-z-]+)(?:\s+\+\s+(?:\/skill:|\/|\$)speclink-[a-z-]+)?(?:\s+(?:--from-discussion\s+)?(\S+))?/);
+// speclink 建立变更与讨论时接收的写法：小写字母与数字，以单个连字符分隔。
+const KEBAB = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const isKebab = (word) => new RegExp(`^${KEBAB}$`).test(word);
+
+// 送出的消息是 speclink 技能指令时，读出技能和它搭配的变更或讨论，其他消息返回 null。名称只认第一个参数，
+// 不像名称的不算。叠加的指令（/speclink-archive + /speclink-commit x）算第一个技能。
+function readPrompt(prompt, hasDiscussion = () => false) {
+  const text = prompt.trimStart().replace(/(\s--from-discussion)=/, "$1 ");
+  const match = text.match(/^(?:\/skill:|\/|\$)speclink-([a-z-]+)(?:\s+\+\s+(?:\/skill:|\/|\$)speclink-[a-z-]+)?(\s+--from-discussion)?(?:\s+(\S+)(\s+\S)?)?/);
   if (!match || !ALL_SKILLS.has(match[1])) return null;
-  const [, skill, name] = match;
-  const isChange = PICKER_SKILLS.find((w) => w.skill === skill).pair === "变更";
-  return skillLabels(skill, isChange && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name ?? "") ? undefined : name);
+  const [, skill, fromDiscussion, word = "", more] = match;
+  const isName =
+    pairOf(skill) === "变更"
+      ? isKebab(word)
+      : (skill === "discuss" || fromDiscussion) && isDiscussionName(word, more, hasDiscussion);
+  return { skill, name: isName ? word : undefined };
+}
+
+// 后面还有别的字（more），或有中文的，多半是一句题目，要项目里真的有这场讨论才算。以题目建立的讨论名称可以有中文。
+function isDiscussionName(word, more, hasDiscussion) {
+  if (isKebab(word)) return !more || hasDiscussion(word);
+  return /[^\x00-\x7F]/.test(word) && !word.includes("/") && hasDiscussion(word);
+}
+
+// hook 用：送出的消息要贴的标签，不是 speclink 技能指令时是 null。hasDiscussion 查项目里有没有这场尚未归档的讨论，
+// 没给时当成没有。
+export function promptLabels(prompt, hasDiscussion) {
+  const read = readPrompt(prompt, hasDiscussion);
+  return read && skillLabels(read.skill, read.name);
 }
 
 // 從 speclink 指令看出 agent 在做哪個變更或討論。只認會動到它的指令，show、status 這類可能只是查一下。
 // 指令要在開頭，或接在 ; & | ( 後面，所以 commit 訊息裡提到的不算；heredoc 的內文也不看。
-const NAME = String.raw`"?([A-Za-z0-9][^\s"';&|]*)"?`;
+// 名稱和包住它的引號後面要接空白或 shell 的符號：$(speclink new change x) 的 ) 不是名稱，接著變數或網址的不是完整的名稱。
+const whole = (name) => String.raw`"?(${name})(?=["']*(?:[\s;&|()<>]|$))`;
+const CHANGE = whole(KEBAB);
+// 討論的名稱可以有中文，但開頭是英數的才認：commit 訊息裡以「speclink archive 之後」開頭的一行不是指令。
+const DISCUSSION = whole(String.raw`[a-z0-9](?:[a-z0-9-]|[^\x00-\x7F])*`);
 // speclink 可能帶路徑（~/.local/bin/speclink）。
 const BIN = String.raw`["']?(?:[^\s;&|()"']*/)?speclink["']?`;
-const speclinkAt = (verb) => new RegExp(String.raw`(?:^|[;&|(]\s*)(?:\w+=\S*\s+)*${BIN}\s+${verb}\s+${NAME}`, "m");
+const speclinkAt = (name) => (verb) => new RegExp(String.raw`(?:^|[;&|(]\s*)(?:\w+=\S*\s+)*${BIN}\s+${verb}\s+${name}`, "m");
 const CHANGE_COMMANDS = [
   "new\\s+change",
   "instructions\\s+apply\\s+--change",
@@ -434,8 +462,8 @@ const CHANGE_COMMANDS = [
   "in-progress\\s+add",
   "(?:review|verify)\\s+prepare",
   "archive",
-].map(speclinkAt);
-const DISCUSSION_COMMANDS = ["discuss\\s+new\\s+.*--slug", "discuss\\s+(?:context|add-round|conclude)"].map(speclinkAt);
+].map(speclinkAt(CHANGE));
+const DISCUSSION_COMMANDS = ["discuss\\s+new\\s+.*--slug", "discuss\\s+(?:context|add-round|conclude)"].map(speclinkAt(DISCUSSION));
 
 // 也可能先存進變數：S=~/.local/bin/speclink; $S discuss …
 function expandAlias(text) {
@@ -444,24 +472,37 @@ function expandAlias(text) {
 }
 
 // 從討論建立變更：寫提案的 agent 還屬於那場討論，討論標籤要留著。同一段指令（到 ; & | 為止）裡的才算。
-const FROM_DISCUSSION = new RegExp(String.raw`${BIN}\s+new\s+change\s+[^;&|\n]*--from-discussion[\s=]+${NAME}`);
+const FROM_DISCUSSION = new RegExp(String.raw`${BIN}\s+new\s+change\s+[^;&|\n]*--from-discussion(?:[\s=]+${DISCUSSION})?`);
 
 export function commandLabels(command) {
-  const text = expandAlias(command.split("<<")[0]);
+  // 反斜線加換行是同一段指令。
+  const text = expandAlias(command.split("<<")[0].replace(/\\\r?\n/g, " "));
   const change = CHANGE_COMMANDS.map((pattern) => text.match(pattern)?.[1]).find(Boolean);
-  if (change) return [`speclink.change=${change}`, `speclink.discussion=${text.match(FROM_DISCUSSION)?.[1] ?? ""}`];
+  if (change) {
+    const from = text.match(FROM_DISCUSSION);
+    // 讀不出是哪一場討論時不動它：speclink 自己回報的先貼好了，清掉的話會蓋掉對的。
+    if (from && !from[1]) return [`speclink.change=${change}`];
+    return [`speclink.change=${change}`, `speclink.discussion=${from?.[1] ?? ""}`];
+  }
   const discussion = DISCUSSION_COMMANDS.map((pattern) => text.match(pattern)?.[1]).find(Boolean);
   return discussion ? ["speclink.change=", `speclink.discussion=${discussion}`] : null;
 }
 
+// agent 自己写的一句在做什么，Speclink Herd 拿来当名称。用户换了工作或对话就不算数。
+const NO_TASK = "speclink-herd.task=";
+
 // Claude Code / Pi (snake_case) 与 Antigravity (camelCase) hook 收到的事件要贴哪些标签，不用贴时是 null。
-// /clear 和 /resume 换了对话，旧的标签不算数。模型自己调用技能时，Skill 工具带着技能和参数。
-export function hookLabels(payload) {
+// hasDiscussion 和 promptLabels 的相同；isReopened 查这个终端是不是刚开启就接回原本的对话。
+export function hookLabels(
+  payload,
+  { hasDiscussion, isReopened = () => false } = {},
+) {
   if (!payload || typeof payload !== "object") return null;
   const {
     hook_event_name: snakeEvent,
     hookEventName: camelEvent,
     source,
+    session_id: session,
     prompt,
     lastUserInput,
     tool_name: snakeTool,
@@ -470,15 +511,22 @@ export function hookLabels(payload) {
   } = payload;
   const event = snakeEvent ?? camelEvent;
   if (event === "SessionStart") {
-    return source === "clear" || source === "resume" ? ["speclink.change=", "speclink.discussion=", "speclink.skill="] : null;
+    const isNewTalk = source === "clear" || (source === "resume" && !isReopened(session));
+    return isNewTalk ? ["speclink.change=", "speclink.discussion=", "speclink.skill=", NO_TASK] : null;
   }
   const tool = snakeTool ?? toolCall?.name;
   const input = snakeInput ?? toolCall?.args;
-  if (tool === "Skill") return promptLabels(`/${input?.skill} ${input?.args ?? ""}`);
+  if (tool === "Skill") {
+    const read = readPrompt(`/${input?.skill} ${input?.args ?? ""}`, hasDiscussion);
+    if (!read) return null;
+    // agent 可能刚标好讨论的名称才调用技能；参数没写出名称时不动它。
+    return pairOf(read.skill) === "讨论" && !read.name ? [skillLabel(read.skill)] : skillLabels(read.skill, read.name);
+  }
   if (tool === "Bash") return commandLabels(input?.command ?? "");
   if (tool === "run_command") return commandLabels(input?.CommandLine ?? input?.commandLine ?? "");
-  if (!tool && (event === "UserPromptSubmit" || event === "PreInvocation")) {
-    return promptLabels(prompt ?? lastUserInput ?? "");
+  if (event === "UserPromptSubmit" || (!tool && event === "PreInvocation")) {
+    const labels = promptLabels(prompt ?? lastUserInput ?? "", hasDiscussion);
+    return labels && [...labels, NO_TASK];
   }
   return null;
 }
@@ -600,16 +648,32 @@ export function agentChange(agent, board) {
   return Object.values(board.stages).flat().find((row) => changeAgents(row, [agent]).length > 0) ?? null;
 }
 
+// 面板和 Agents 清單複製版各自重抓（面板 10 秒或資料夾一動，清單 30 秒），同一個變更的進度會差一拍。
+// 面板抓完把它那個專案的進度放進 shared，清單的列遇到同一個專案就用這份，兩邊的數字才一致。
+export function progressOf(root, on, board) {
+  const changes = {};
+  for (const row of Object.values(board.stages).flat()) {
+    changes[row.name] = { stage: row.stage, completed: row.completed, total: row.total };
+  }
+  return { root, on, changes };
+}
+
+export function withProgress(row, root, on, progress) {
+  const live = progress?.root === root && progress?.on === on ? progress.changes[row.name] : null;
+  return live ? { ...row, ...live } : row;
+}
+
 // 內建 agents mod 的 RANK：等你回答的最急。
 const NEEDS_YOU = 4;
 const STATUS_ORDER = ["blocked", "done", "working", "idle"];
 
 // Agents 清單的順序：等你回答的不分 space 放最前面，其他照 Spaces 清單的順序。
 // 同一個 space 裡，急的在前面，再來是最近變動的。
-export function groupedOrder(list, spaces, rankOf, since) {
+// 清單的元素不是 agent 本身時（側欄的列是 { agent, state }），agentOf 取出 agent。
+export function groupedOrder(list, spaces, rankOf, since, agentOf = (a) => a) {
   const at = new Map(spaces.map((s, i) => [s.id, i]));
-  const key = (a) => (rankOf(a) === NEEDS_YOU ? -1 : at.get(a.space) ?? spaces.length);
-  return [...list].sort((x, y) => key(x) - key(y) || rankOf(y) - rankOf(x) || since(y) - since(x) || y.seq - x.seq);
+  const key = (a) => (rankOf(a) === NEEDS_YOU ? -1 : at.get(agentOf(a).space) ?? spaces.length);
+  return [...list].sort((x, y) => key(x) - key(y) || rankOf(y) - rankOf(x) || since(y) - since(x) || agentOf(y).seq - agentOf(x).seq);
 }
 
 // 一組 agent 裡各狀態有幾個，最急的在前面，沒有的不列。收起的 space 標題用它。

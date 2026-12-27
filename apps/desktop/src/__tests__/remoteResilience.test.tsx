@@ -135,7 +135,7 @@ describe("remote offline stale snapshot", () => {
       />,
     );
 
-    expect((await screen.findByRole("alert")).textContent).toContain("無法連線到伺服器");
+    expect((await screen.findByRole("alert")).textContent).toContain("无法连接到服务器");
     expect(
       screen.getByRole("tab", { name: /Demo\/Backend/ }).getAttribute("aria-selected"),
     ).toBe("true");
@@ -173,8 +173,8 @@ describe("remote offline stale snapshot", () => {
     await screen.findByText("remote-change");
     await waitFor(() => expect(events.count("remote-connection-state")).toBe(1));
     fireEvent.click(screen.getByText("remote-change"));
-    const archive = (await screen.findByRole("button", { name: "封存" })) as HTMLButtonElement;
-    fireEvent.click(screen.getByRole("tab", { name: /任務/ }));
+    const archive = (await screen.findByRole("button", { name: "归档" })) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("tab", { name: /任务/ }));
     await screen.findAllByRole("checkbox");
     expect(archive.disabled).toBe(false);
 
@@ -183,19 +183,19 @@ describe("remote offline stale snapshot", () => {
       events.emit("remote-connection-state", {
         connectionId: "c1",
         state: "offline",
-        message: "此連線目前離線——顯示最後成功載入的內容",
+        message: "此連線目前离线——顯示最後成功載入的內容",
       });
       events.emit("remote-workspace-changed", REMOTE_KEY);
     });
 
-    expect((await screen.findByTestId("remote-stale-banner")).textContent).toContain("離線");
+    expect((await screen.findByTestId("remote-stale-banner")).textContent).toContain("离线");
     expect(screen.getAllByText("remote-change").length).toBeGreaterThan(0);
     // 圖示列方塊：離線＝角落琥珀點。
     const square = Array.from(document.querySelectorAll("[data-tab]")).find(
       (el) => el.getAttribute("data-tab") === REMOTE_KEY,
     );
     expect(square?.querySelector('[data-tab-dot="warning"]')).toBeTruthy();
-    expect((screen.getByRole("button", { name: "封存" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "归档" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getAllByRole("checkbox")[0] as HTMLInputElement).disabled).toBe(true);
   });
 
@@ -240,7 +240,7 @@ describe("remote offline stale snapshot", () => {
     });
     expect(screen.queryByTestId("remote-stale-banner")).toBeNull();
     fireEvent.click(screen.getByText("local-change"));
-    const archive = (await screen.findByRole("button", { name: "封存" })) as HTMLButtonElement;
+    const archive = (await screen.findByRole("button", { name: "归档" })) as HTMLButtonElement;
     expect(archive.disabled).toBe(false);
   });
 
@@ -380,6 +380,7 @@ describe("remote offline stale snapshot", () => {
       patLogin: vi.fn(),
       logout: vi.fn(),
       scopes: vi.fn(),
+      markerLocation: vi.fn(),
       inspectCheckout: vi.fn(),
       bindCheckout: vi.fn(),
     } as ConnectionsAdapter;
@@ -409,7 +410,7 @@ describe("remote offline stale snapshot", () => {
         message: "登入已失效",
       });
     });
-    const reauth = await screen.findByRole("button", { name: "重新登入" });
+    const reauth = await screen.findByRole("button", { name: "重新登录" });
     // stale 橫幅整條已是琥珀警示；按鈕再塗琥珀只會兩片顏色互搶，改中性 outline。
     expect(reauth.className).not.toContain("status-warning");
     expect(reauth.className).toContain("border");
@@ -499,12 +500,12 @@ describe("remote offline stale snapshot", () => {
     await screen.findByTestId("remote-stale-banner");
 
     fireEvent.click(
-      (document.querySelector("[data-project-rail]") as HTMLElement).querySelector('[aria-label="設定"]') as HTMLElement,
+      (document.querySelector("[data-project-rail]") as HTMLElement).querySelector('[aria-label="设置"]') as HTMLElement,
     );
-    fireEvent.click(screen.getByRole("button", { name: "伺服器" }));
+    fireEvent.click(screen.getByRole("button", { name: "服务器" }));
     const row = await screen.findByTestId("server-row-http://server.test");
-    expect(row.textContent).toContain("登入過期");
-    expect(row.textContent).toContain("重新登入");
+    expect(row.textContent).toContain("登录过期");
+    expect(row.textContent).toContain("重新登录");
   });
 });
 
@@ -524,7 +525,7 @@ describe("remote access denied", () => {
     "claim",
     "policyWrite",
   ];
-  /** 11 個寫入能力全開的握手結果：關掉與復原都看得出來。 */
+  /** 11 个寫入能力全開的握手結果：關掉與復原都看得出來。 */
   const ALL_WRITES: WorkspaceCapabilities = {
     ...REMOTE_CAPS,
     deleteChange: true,
@@ -626,8 +627,8 @@ describe("remote access denied", () => {
   it("看板開著時被拒：紅色橫幅顯示 Server 的原因、圖示列紅點、內容保留、寫入停用", async () => {
     const { events } = await openBoard();
     fireEvent.click(screen.getByText("remote-change"));
-    const archive = (await screen.findByRole("button", { name: "封存" })) as HTMLButtonElement;
-    fireEvent.click(screen.getByRole("tab", { name: /任務/ }));
+    const archive = (await screen.findByRole("button", { name: "归档" })) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("tab", { name: /任务/ }));
     await screen.findAllByRole("checkbox");
     expect(archive.disabled).toBe(false);
 
@@ -639,19 +640,19 @@ describe("remote access denied", () => {
     expect(banner.getAttribute("data-connection-state")).toBe("access-denied");
     for (const token of SEMANTIC_SURFACE.danger.split(" ")) expect(banner.className).toContain(token);
     expect(banner.className).not.toContain("status-warning");
-    expect(banner.textContent).toContain("沒有存取權限");
+    expect(banner.textContent).toContain("没有访问权限");
     expect(banner.textContent).toContain("帳號已停用");
-    expect(banner.textContent).toContain("目前顯示最後成功載入的內容");
+    expect(banner.textContent).toContain("当前显示最后成功加载的内容");
     expect(banner.textContent).toContain("stale");
     expect(banner.querySelector("button")).toBeNull();
     // 圖示列：錯誤色的點，無障礙名稱說明原因。
     expect(railSquare().querySelector("[data-tab-dot]")?.className).toContain("bg-destructive");
-    expect(railSquare().getAttribute("aria-label")).toContain("存取遭拒");
+    expect(railSquare().getAttribute("aria-label")).toContain("访问被拒");
     // 已載入的內容還在；寫入停用並說明原因。
     expect(screen.getAllByText("remote-change").length).toBeGreaterThan(0);
-    expect((screen.getByRole("button", { name: "封存" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "归档" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getAllByRole("checkbox")[0] as HTMLInputElement).disabled).toBe(true);
-    expect(document.querySelector('[title*="目前沒有存取權限"]')).toBeTruthy();
+    expect(document.querySelector('[title*="当前没有访问权限"]')).toBeTruthy();
   });
 
   it("恢復存取後橫幅與紅點消失、寫入恢復、看板重新查詢", async () => {
@@ -672,7 +673,7 @@ describe("remote access denied", () => {
     expect(screen.queryByTestId("remote-stale-banner")).toBeNull();
     expect(railSquare().querySelector("[data-tab-dot]")).toBeNull();
     fireEvent.click(screen.getByText("remote-change"));
-    const archive = (await screen.findByRole("button", { name: "封存" })) as HTMLButtonElement;
+    const archive = (await screen.findByRole("button", { name: "归档" })) as HTMLButtonElement;
     expect(archive.disabled).toBe(false);
   });
 
@@ -682,8 +683,8 @@ describe("remote access denied", () => {
       events.emit("remote-access-state", { key: REMOTE_KEY, denied: true, message: null });
     });
     const banner = await screen.findByTestId("remote-stale-banner");
-    expect(banner.textContent).toContain("目前帳號無法存取這個專案");
-    expect(banner.textContent).toContain("目前顯示最後成功載入的內容");
+    expect(banner.textContent).toContain("当前账号无法访问此项目");
+    expect(banner.textContent).toContain("当前显示最后成功加载的内容");
   });
 
   it("別的分頁的事件與形狀不對的 payload 不影響這個分頁", async () => {
@@ -711,7 +712,7 @@ describe("remote access denied", () => {
     const offline = screen.getByTestId("remote-stale-banner");
     expect(offline.getAttribute("data-connection-state")).toBe("offline");
     expect(offline.textContent).toContain("系統維護中");
-    expect(offline.textContent).not.toContain("沒有存取權限");
+    expect(offline.textContent).not.toContain("没有访问权限");
     expect(railSquare().querySelector("[data-tab-dot]")?.className).toContain("bg-status-warning");
 
     act(() => {

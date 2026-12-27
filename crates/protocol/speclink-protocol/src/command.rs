@@ -80,6 +80,18 @@ pub struct CreateChangeResponse {
 #[serde(rename_all = "camelCase")]
 pub struct PutArtifactRequest {
     pub content: String,
+    /// For `specs/<capability>`: whether the writer declares a new capability.
+    /// `false` puts the write through the engine's naming gate. Absent is a
+    /// direct write that declares nothing and passes the gate; the other
+    /// artifacts do not read it.
+    #[serde(default, deserialize_with = "present_bool", skip_serializing_if = "Option::is_none")]
+    pub new_capability: Option<bool>,
+}
+
+/// A boolean that is present. `null` is not one: it must not read as absent,
+/// which passes the gate.
+fn present_bool<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(deserializer).map(Some)
 }
 
 /// `PUT /changes/{name}/artifacts/{artifact}` response.
@@ -386,6 +398,35 @@ pub struct DiscussRestoreResponse {
     pub restored_from: String,
 }
 
+/// `POST /discussions/{slug}/set-cut` request body: the cut's number as the
+/// conclusion writes it (case and spaces do not matter), and every change of
+/// the cut in order — at least one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscussSetCutRequest {
+    pub cut: String,
+    pub changes: Vec<String>,
+}
+
+/// `POST /discussions/{slug}/set-cut` response: the cut as the conclusion
+/// writes it, the new list, the list it replaced, the names of the new list
+/// not in `promoted_to`, and whether the record was written. A missing list
+/// reads as empty. `changed` is required: a client that read a missing one as
+/// false would report a write as "nothing to change".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscussSetCutResponse {
+    pub slug: String,
+    pub cut: String,
+    #[serde(default)]
+    pub changes: Vec<String>,
+    #[serde(default)]
+    pub previous_changes: Vec<String>,
+    #[serde(default)]
+    pub unpromoted: Vec<String>,
+    pub changed: bool,
+}
+
 /// `PUT /language` request body: the whole LANGUAGE document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -629,6 +670,55 @@ pub struct StampReviewResponse {
     pub change: String,
 }
 
+/// `POST /changes/{name}/stamps/carry` request body: what a checkout found
+/// for every file the quality stamps cover, after a merge. The server reads no
+/// code: it takes the fingerprints as given, and checks that the verdicts are
+/// about the stamps and the open tickets it has now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CarryStampsRequest {
+    /// The commit the checkout is on; the carried stamps record it.
+    pub head_commit: String,
+    pub stations: Vec<StationVerdictsDto>,
+}
+
+/// One station inside [`CarryStampsRequest`]: `review` or `verify`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StationVerdictsDto {
+    pub station: String,
+    /// The rounds of the open ticket the checkout read; absent when the
+    /// station had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_rounds: Option<u64>,
+    pub files: Vec<FileVerdictDto>,
+}
+
+/// One file inside [`StationVerdictsDto`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FileVerdictDto {
+    pub path: String,
+    /// `unchanged`, `rechecked`, `sameEdit` or `changed`.
+    pub status: String,
+    /// The fingerprint of the content now; absent when the file is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    /// The fingerprint the checkout read from the stamp; absent when the stamp
+    /// does not cover the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded: Option<String>,
+}
+
+/// `POST /changes/{name}/stamps/carry` response. `state` is `unchanged`,
+/// `carried` or `needsRecheck`; only `carried` wrote something.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CarryStampsResponse {
+    pub change: String,
+    pub state: String,
+}
+
 /// `DELETE /changes/{name}/review` response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -672,6 +762,36 @@ mod tests {
             serde_json::json!({ "created": true })
         );
         serde_json::from_str::<LanguageReplaceResponse>("{}").expect_err("created is required");
+    }
+
+    #[test]
+    fn the_set_cut_shapes_are_camel_case_a_missing_list_reads_empty_and_changed_is_required() {
+        // server-verb-api「改寫結論一刀變更名稱的端點」的線上形狀。
+        let body: DiscussSetCutRequest = serde_json::from_str(r#"{"cut":"cut 3","changes":["b","c"]}"#).unwrap();
+        assert_eq!(body, DiscussSetCutRequest { cut: "cut 3".into(), changes: vec!["b".into(), "c".into()] });
+        serde_json::from_str::<DiscussSetCutRequest>(r#"{"changes":["b"]}"#).expect_err("cut is required");
+        let set = DiscussSetCutResponse {
+            slug: "talk-a".into(),
+            cut: "cut 3".into(),
+            changes: vec!["b".into()],
+            previous_changes: vec!["name-a".into()],
+            unpromoted: vec![],
+            changed: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&set).unwrap(),
+            serde_json::json!({
+                "slug": "talk-a", "cut": "cut 3", "changes": ["b"],
+                "previousChanges": ["name-a"], "unpromoted": [], "changed": true,
+            })
+        );
+        let sparse: DiscussSetCutResponse =
+            serde_json::from_str(r#"{"slug":"talk-a","cut":"cut 3","changed":true}"#).unwrap();
+        assert!(sparse.changes.is_empty() && sparse.previous_changes.is_empty() && sparse.unpromoted.is_empty());
+        assert!(sparse.changed);
+        // 沒有 `changed` 的回應不能讀成「沒有寫入」：解析失敗。
+        serde_json::from_str::<DiscussSetCutResponse>(r#"{"slug":"talk-a","cut":"cut 3","changes":["b"]}"#)
+            .expect_err("changed is required");
     }
 
     // --- free fields (host-free-fields; client-protocol「自由欄位的線上欄位與請求」) ---
@@ -886,7 +1006,7 @@ mod tests {
 
     #[test]
     fn put_artifact_shapes_round_trip() {
-        let req = PutArtifactRequest { content: "## Why\n".into() };
+        let req = PutArtifactRequest { content: "## Why\n".into(), new_capability: None };
         assert_eq!(
             serde_json::to_string(&req).unwrap(),
             r###"{"content":"## Why\n"}"###,
@@ -896,6 +1016,27 @@ mod tests {
             serde_json::from_str(r#"{"artifact":"design","version":8}"#).unwrap();
         assert_eq!(resp.artifact, "design");
         assert_eq!(resp.version, 8);
+    }
+
+    // --- remote-archive-flags：文件寫入請求帶新 capability 的確認 ---
+
+    #[test]
+    fn put_artifact_says_whether_the_writer_declares_a_new_capability() {
+        for declared in [true, false] {
+            let req = PutArtifactRequest { content: "x".into(), new_capability: Some(declared) };
+            let wire = serde_json::json!({ "content": "x", "newCapability": declared });
+            assert_eq!(serde_json::to_value(&req).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<PutArtifactRequest>(wire).unwrap(), req);
+        }
+        // Absent is its own state: the sender declares nothing.
+        let absent: PutArtifactRequest = serde_json::from_str(r#"{"content":"x"}"#).unwrap();
+        assert_eq!(absent.new_capability, None);
+        assert_eq!(serde_json::to_string(&absent).unwrap(), r#"{"content":"x"}"#);
+        // Present and not a boolean is not that shape: it never reads as absent.
+        for wrong in [r#""no""#, "0", "null", "[]"] {
+            let body = format!(r#"{{"content":"x","newCapability":{wrong}}}"#);
+            assert!(serde_json::from_str::<PutArtifactRequest>(&body).is_err(), "{body}");
+        }
     }
 
     #[test]
@@ -1259,6 +1400,7 @@ mod tests {
     fn command_dtos_export_json_schema() {
         for (name, schema) in [
             ("CreateChangeRequest", schemars::schema_for!(CreateChangeRequest)),
+            ("PutArtifactRequest", schemars::schema_for!(PutArtifactRequest)),
             ("PutArtifactResponse", schemars::schema_for!(PutArtifactResponse)),
             ("TaskDoneRequest", schemars::schema_for!(TaskDoneRequest)),
             ("ArchiveResponse", schemars::schema_for!(ArchiveResponse)),
@@ -1314,5 +1456,75 @@ mod tests {
         assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::json!({}));
         let new: MarkInProgressRequest = serde_json::from_str(r#"{"branch":"feature/x"}"#).unwrap();
         assert_eq!(new.branch.as_deref(), Some("feature/x"));
+    }
+
+    // --- remote-stale-stamp-guard：沿用章的請求與回應 ---
+
+    #[test]
+    fn a_carry_request_is_camel_case_and_leaves_out_what_it_does_not_have() {
+        // client-protocol「沿用章的請求與回應」：Scenario「已經刪除的檔」「沒有未結工單的站」。
+        let file = |path: &str, status: &str, hash: Option<&str>, recorded: Option<&str>| FileVerdictDto {
+            path: path.into(),
+            status: status.into(),
+            hash: hash.map(str::to_string),
+            recorded: recorded.map(str::to_string),
+        };
+        let request = CarryStampsRequest {
+            head_commit: "0123456789ab".into(),
+            stations: vec![
+                StationVerdictsDto {
+                    station: "review".into(),
+                    ticket_rounds: Some(1),
+                    files: vec![
+                        file("src/gone.rs", "rechecked", None, Some("aa")),
+                        file("src/new.rs", "changed", Some("bb"), None),
+                    ],
+                },
+                StationVerdictsDto { station: "verify".into(), ticket_rounds: None, files: vec![] },
+            ],
+        };
+        let json = serde_json::json!({
+            "headCommit": "0123456789ab",
+            "stations": [
+                {
+                    "station": "review",
+                    "ticketRounds": 1,
+                    "files": [
+                        { "path": "src/gone.rs", "status": "rechecked", "recorded": "aa" },
+                        { "path": "src/new.rs", "status": "changed", "hash": "bb" },
+                    ],
+                },
+                { "station": "verify", "files": [] },
+            ],
+        });
+        assert_eq!(serde_json::to_value(&request).unwrap(), json);
+        assert_eq!(serde_json::from_value::<CarryStampsRequest>(json).unwrap(), request);
+    }
+
+    #[test]
+    fn a_carry_request_without_a_required_key_does_not_parse() {
+        // 少了站或檔案清單讀成「沒有」，會變成少核對一站。
+        for text in [
+            r#"{"stations":[]}"#,
+            r#"{"headCommit":"0123456"}"#,
+            r#"{"headCommit":"0123456","stations":[{"station":"review"}]}"#,
+            r#"{"headCommit":"0123456","stations":[{"files":[]}]}"#,
+            r#"{"headCommit":"0123456","stations":[{"station":"review","files":[{"path":"a"}]}]}"#,
+        ] {
+            serde_json::from_str::<CarryStampsRequest>(text).expect_err(text);
+        }
+    }
+
+    #[test]
+    fn a_carry_response_has_the_change_and_the_state_and_takes_later_fields() {
+        let response = CarryStampsResponse { change: "demo".into(), state: "carried".into() };
+        assert_eq!(serde_json::to_value(&response).unwrap(), serde_json::json!({ "change": "demo", "state": "carried" }));
+        let later: CarryStampsResponse =
+            serde_json::from_str(r#"{"change":"demo","state":"carried","laterField":1}"#).unwrap();
+        assert_eq!(later, response);
+        let schema = serde_json::to_string(&schemars::schema_for!(CarryStampsRequest)).unwrap();
+        for field in ["headCommit", "ticketRounds", "recorded"] {
+            assert!(schema.contains(field), "the schema has {field}: {schema}");
+        }
     }
 }

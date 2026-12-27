@@ -19,7 +19,7 @@ function render(ui: ReactElement) {
 
 const noop = () => {};
 const pageButtons = () =>
-  screen.queryAllByRole("button", { name: /^第 \d+ 頁$/ }).map((b) => b.textContent);
+  screen.queryAllByRole("button", { name: /^第 \d+ 页$/ }).map((b) => b.textContent);
 
 describe("pageWindow（頁碼視窗）", () => {
   // 總頁數 ≤ 7 全列；否則恆列 1 與 M、中段為 page−1..page+1，與兩端不相鄰處插入 …。
@@ -50,35 +50,35 @@ describe("ListPager（換頁工具列）", () => {
 
   it("左側顯示筆數範圍「第 21–40 筆，共 45 筆」與每頁筆數下拉", () => {
     render(<ListPager page={2} pageCount={3} total={45} pageSize={20} onPage={noop} onPageSize={noop} />);
-    expect(screen.getByText("第 21–40 筆，共 45 筆")).toBeTruthy();
-    const perPage = screen.getByRole("combobox", { name: "每頁 20 個" });
-    expect(perPage.textContent).toContain("每頁 20 個");
+    expect(screen.getByText("第 21–40 条，共 45 条")).toBeTruthy();
+    const perPage = screen.getByRole("combobox", { name: "每页 20 条" });
+    expect(perPage.textContent).toContain("每页 20 条");
   });
 
   it("末頁範圍以總筆數收尾：第 41–45 筆", () => {
     render(<ListPager page={3} pageCount={3} total={45} pageSize={20} onPage={noop} onPageSize={noop} />);
-    expect(screen.getByText("第 41–45 筆，共 45 筆")).toBeTruthy();
+    expect(screen.getByText("第 41–45 条，共 45 条")).toBeTruthy();
   });
 
   it("每頁下拉選 50 呼叫 onPageSize(50)；選項為 20／50／100", async () => {
     const user = userEvent.setup();
     const onPageSize = vi.fn();
     render(<ListPager page={1} pageCount={3} total={45} pageSize={20} onPage={noop} onPageSize={onPageSize} />);
-    await user.click(screen.getByRole("combobox", { name: "每頁 20 個" }));
+    await user.click(screen.getByRole("combobox", { name: "每页 20 条" }));
     const options = await screen.findAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual(["每頁 20 個", "每頁 50 個", "每頁 100 個"]);
-    await user.click(screen.getByRole("option", { name: "每頁 50 個" }));
+    expect(options.map((o) => o.textContent)).toEqual(["每页 20 条", "每页 50 条", "每页 100 条"]);
+    await user.click(screen.getByRole("option", { name: "每页 50 条" }));
     expect(onPageSize).toHaveBeenCalledWith(50);
   });
 
   it("總頁數 > 1 時右側有 ‹ 頁碼 › 與跳頁輸入；作用中頁碼主色淡底、其餘無", () => {
     render(<ListPager page={2} pageCount={3} total={45} pageSize={20} onPage={noop} onPageSize={noop} />);
     expect(pageButtons()).toEqual(["1", "2", "3"]);
-    const active = screen.getByRole("button", { name: "第 2 頁" });
+    const active = screen.getByRole("button", { name: "第 2 页" });
     expect(active.className).toContain("bg-primary/12");
     expect(active.getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("button", { name: "第 1 頁" }).className).not.toContain("bg-primary/12");
-    expect(screen.getByRole("spinbutton", { name: "跳到第幾頁" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "第 1 页" }).className).not.toContain("bg-primary/12");
+    expect(screen.getByRole("spinbutton", { name: "跳转到第几页" })).toBeTruthy();
   });
 
   it("第 1 頁上一頁鈕 disabled、末頁下一頁鈕 disabled；點擊以正確頁碼呼叫 onPage", () => {
@@ -86,13 +86,13 @@ describe("ListPager（換頁工具列）", () => {
     const { rerender } = render(
       <ListPager page={1} pageCount={3} total={45} pageSize={20} onPage={onPage} onPageSize={noop} />,
     );
-    const prev = () => screen.getByRole("button", { name: "上一頁" }) as HTMLButtonElement;
-    const next = () => screen.getByRole("button", { name: "下一頁" }) as HTMLButtonElement;
+    const prev = () => screen.getByRole("button", { name: "上一页" }) as HTMLButtonElement;
+    const next = () => screen.getByRole("button", { name: "下一页" }) as HTMLButtonElement;
     expect(prev().disabled).toBe(true);
     expect(next().disabled).toBe(false);
     fireEvent.click(next());
     expect(onPage).toHaveBeenCalledWith(2);
-    fireEvent.click(screen.getByRole("button", { name: "第 3 頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "第 3 页" }));
     expect(onPage).toHaveBeenCalledWith(3);
     rerender(<ListPager page={3} pageCount={3} total={45} pageSize={20} onPage={onPage} onPageSize={noop} />);
     expect(prev().disabled).toBe(false);
@@ -104,7 +104,7 @@ describe("ListPager（換頁工具列）", () => {
   it("跳頁輸入 9 按 Enter 於 3 頁時呼叫 onPage(3)（越界鉗制）；0 鉗制至 1；非數字不呼叫", () => {
     const onPage = vi.fn();
     render(<ListPager page={1} pageCount={3} total={45} pageSize={20} onPage={onPage} onPageSize={noop} />);
-    const jump = screen.getByRole("spinbutton", { name: "跳到第幾頁" }) as HTMLInputElement;
+    const jump = screen.getByRole("spinbutton", { name: "跳转到第几页" }) as HTMLInputElement;
     fireEvent.change(jump, { target: { value: "9" } });
     fireEvent.keyDown(jump, { key: "Enter" });
     expect(onPage).toHaveBeenLastCalledWith(3);
@@ -129,8 +129,8 @@ describe("ListPager（換頁工具列）", () => {
   it("跳頁輸入只認 Enter：打了數字後焦點移到頁碼鈕時不提交並清空，點頁碼 2 只換到第 2 頁", () => {
     const onPage = vi.fn();
     render(<ListPager page={1} pageCount={3} total={45} pageSize={20} onPage={onPage} onPageSize={noop} />);
-    const jump = screen.getByRole("spinbutton", { name: "跳到第幾頁" }) as HTMLInputElement;
-    const page2 = screen.getByRole("button", { name: "第 2 頁" });
+    const jump = screen.getByRole("spinbutton", { name: "跳转到第几页" }) as HTMLInputElement;
+    const page2 = screen.getByRole("button", { name: "第 2 页" });
     fireEvent.change(jump, { target: { value: "3" } });
     // 滑鼠按下頁碼鈕的那一刻輸入框先失焦（relatedTarget＝頁碼鈕），點擊隨後才到。
     fireEvent.blur(jump, { relatedTarget: page2 });
@@ -142,7 +142,7 @@ describe("ListPager（換頁工具列）", () => {
   it("跳頁輸入失焦時 relatedTarget 為 null 也不提交並清空（WebKit 點按鈕不給焦點、點空白處皆同）", () => {
     const onPage = vi.fn();
     render(<ListPager page={1} pageCount={3} total={45} pageSize={20} onPage={onPage} onPageSize={noop} />);
-    const jump = screen.getByRole("spinbutton", { name: "跳到第幾頁" }) as HTMLInputElement;
+    const jump = screen.getByRole("spinbutton", { name: "跳转到第几页" }) as HTMLInputElement;
     fireEvent.change(jump, { target: { value: "2" } });
     fireEvent.blur(jump);
     expect(onPage).not.toHaveBeenCalled();
@@ -158,13 +158,13 @@ describe("ListPager（換頁工具列）", () => {
 
   it("單頁（總頁數 1）時只有左側：無頁碼鈕、無 « ‹ › »、無跳頁輸入", () => {
     render(<ListPager page={1} pageCount={1} total={13} pageSize={20} onPage={noop} onPageSize={noop} />);
-    expect(screen.getByText("第 1–13 筆，共 13 筆")).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "每頁 20 個" })).toBeTruthy();
+    expect(screen.getByText("第 1–13 条，共 13 条")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "每页 20 条" })).toBeTruthy();
     expect(pageButtons()).toEqual([]);
-    expect(screen.queryByRole("button", { name: "第一頁" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "上一頁" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "下一頁" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "最後一頁" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "第一页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "上一页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "最后一页" })).toBeNull();
     expect(screen.queryByRole("spinbutton")).toBeNull();
   });
 
@@ -173,13 +173,13 @@ describe("ListPager（換頁工具列）", () => {
     const { rerender } = render(
       <ListPager page={1} pageCount={3} total={45} pageSize={20} onPage={noop} onPageSize={noop} />,
     );
-    const first = () => screen.getByRole("button", { name: "第一頁" }) as HTMLButtonElement;
-    const last = () => screen.getByRole("button", { name: "最後一頁" }) as HTMLButtonElement;
+    const first = () => screen.getByRole("button", { name: "第一页" }) as HTMLButtonElement;
+    const last = () => screen.getByRole("button", { name: "最后一页" }) as HTMLButtonElement;
     const nav = screen.getByRole("navigation");
     const order = within(nav)
       .getAllByRole("button")
       .map((b) => b.getAttribute("aria-label"));
-    expect(order).toEqual(["第一頁", "上一頁", "第 1 頁", "第 2 頁", "第 3 頁", "下一頁", "最後一頁"]);
+    expect(order).toEqual(["第一页", "上一页", "第 1 页", "第 2 页", "第 3 页", "下一页", "最后一页"]);
     expect(first().disabled).toBe(true);
     expect(last().disabled).toBe(false);
     rerender(<ListPager page={3} pageCount={3} total={45} pageSize={20} onPage={noop} onPageSize={noop} />);
@@ -190,9 +190,9 @@ describe("ListPager（換頁工具列）", () => {
   it("第 2 頁點 » 呼叫 onPage(3)、點 « 呼叫 onPage(1)", () => {
     const onPage = vi.fn();
     render(<ListPager page={2} pageCount={3} total={45} pageSize={20} onPage={onPage} onPageSize={noop} />);
-    fireEvent.click(screen.getByRole("button", { name: "最後一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "最后一页" }));
     expect(onPage).toHaveBeenLastCalledWith(3);
-    fireEvent.click(screen.getByRole("button", { name: "第一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "第一页" }));
     expect(onPage).toHaveBeenLastCalledWith(1);
   });
 
@@ -202,18 +202,18 @@ describe("ListPager（換頁工具列）", () => {
     render(
       <ListPager compact page={2} pageCount={3} total={45} pageSize={20} onPage={onPage} onPageSize={noop} />,
     );
-    expect(screen.getByText("第 21–40 筆，共 45 筆")).toBeTruthy();
+    expect(screen.getByText("第 21–40 条，共 45 条")).toBeTruthy();
     expect(screen.getByText("2 / 3")).toBeTruthy();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(pageButtons()).toEqual([]);
-    expect(screen.queryByRole("button", { name: "第一頁" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "最後一頁" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "第一页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "最后一页" })).toBeNull();
     expect(screen.queryByRole("spinbutton")).toBeNull();
     const nav = screen.getByRole("navigation");
-    expect(within(nav).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["上一頁", "下一頁"]);
-    fireEvent.click(screen.getByRole("button", { name: "下一頁" }));
+    expect(within(nav).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["上一页", "下一页"]);
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     expect(onPage).toHaveBeenLastCalledWith(3);
-    fireEvent.click(screen.getByRole("button", { name: "上一頁" }));
+    fireEvent.click(screen.getByRole("button", { name: "上一页" }));
     expect(onPage).toHaveBeenLastCalledWith(1);
   });
 
@@ -221,7 +221,7 @@ describe("ListPager（換頁工具列）", () => {
     render(
       <ListPager compact page={1} pageCount={1} total={12} pageSize={20} onPage={noop} onPageSize={noop} />,
     );
-    expect(screen.getByText("第 1–12 筆，共 12 筆")).toBeTruthy();
+    expect(screen.getByText("第 1–12 条，共 12 条")).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.queryByText("1 / 1")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();

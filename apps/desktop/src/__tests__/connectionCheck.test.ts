@@ -85,7 +85,7 @@ describe("checkRemoteConnections", () => {
 
   it("命令回傳的目前狀態寫進 connectionStates（狀態沒變、沒有事件時也補得回來）", async () => {
     const { adapter } = fakeConnections(
-      vi.fn(async (id: string) => ({ connectionId: id, state: "offline" as const, message: "離線" })),
+      vi.fn(async (id: string) => ({ connectionId: id, state: "offline" as const, message: "离线" })),
     );
     const store = storeWith(adapter);
     store.setState({ tabs: [remoteTab("c1", "backend")] });
@@ -97,7 +97,7 @@ describe("checkRemoteConnections", () => {
 
   it("檢查被拒時靜默略過，下一次照常檢查", async () => {
     const { adapter, checkConnection } = fakeConnections(
-      vi.fn().mockRejectedValue("連線不存在——請重新設定 server 連線"),
+      vi.fn().mockRejectedValue("連線不存在——請重新设置 server 連線"),
     );
     const store = storeWith(adapter);
     store.setState({ tabs: [remoteTab("c1", "backend")] });
@@ -148,7 +148,7 @@ describe("applyConnectionStateEvent", () => {
     const store = storeWith(adapter);
     store.setState({ sessions: { [REMOTE_KEY]: fakeRemoteSession(fakeRemoteDs()) } });
 
-    store.getState().applyConnectionStateEvent({ connectionId: "c1", state: "offline", message: "離線" });
+    store.getState().applyConnectionStateEvent({ connectionId: "c1", state: "offline", message: "离线" });
 
     const state = store.getState();
     expect(state.connectionStates.c1?.state).toBe("offline");
@@ -159,7 +159,7 @@ describe("applyConnectionStateEvent", () => {
     const { adapter } = fakeConnections();
     const store = storeWith(adapter);
     store.setState({ sessions: { [REMOTE_KEY]: fakeRemoteSession(fakeRemoteDs()) } });
-    const event = { connectionId: "c1", state: "offline" as const, message: "離線" };
+    const event = { connectionId: "c1", state: "offline" as const, message: "离线" };
     store.getState().applyConnectionStateEvent(event);
     const listener = vi.fn();
     store.subscribe(listener);
@@ -173,7 +173,7 @@ describe("applyConnectionStateEvent", () => {
     const { adapter } = fakeConnections();
     const store = storeWith(adapter);
     store.setState({ tabs: [remoteTab("c1", "backend")] });
-    store.getState().applyConnectionStateEvent({ connectionId: "c1", state: "offline", message: "離線" });
+    store.getState().applyConnectionStateEvent({ connectionId: "c1", state: "offline", message: "离线" });
 
     store.getState().applyConnectionStateEvent(online("c1"));
 
@@ -190,7 +190,7 @@ describe("登出與移除連線清掉 connection 的狀態", () => {
     const { adapter } = fakeConnections();
     const store = storeWith(adapter);
     store.setState({ connections: [connection] });
-    store.getState().applyConnectionStateEvent({ connectionId: "c1", state: "needs-reauth", message: "請重新登入" });
+    store.getState().applyConnectionStateEvent({ connectionId: "c1", state: "needs-reauth", message: "請重新登录" });
 
     await store.getState().logoutConnection("http://server.test");
 
@@ -206,7 +206,7 @@ describe("登出與移除連線清掉 connection 的狀態", () => {
       vi.fn(
         (id: string) =>
           new Promise<{ connectionId: string; state: "offline"; message: string }>(
-            (resolve) => (finish = () => resolve({ connectionId: id, state: "offline", message: "離線" })),
+            (resolve) => (finish = () => resolve({ connectionId: id, state: "offline", message: "离线" })),
           ),
       ),
     );
@@ -225,7 +225,7 @@ describe("登出與移除連線清掉 connection 的狀態", () => {
     const { adapter } = fakeConnections();
     const store = storeWith(adapter);
     store.setState({ connections: [connection] });
-    store.getState().applyConnectionStateEvent({ connectionId: "c1", state: "offline", message: "離線" });
+    store.getState().applyConnectionStateEvent({ connectionId: "c1", state: "offline", message: "离线" });
 
     await store.getState().removeConnection("c1");
 

@@ -974,4 +974,122 @@ artifacts:
             "需求名那一句逐字不變"
         );
     }
+
+    /// 設計範本以 Open Questions 結尾，底下只有一行註解；proposal 與 design 的 instruction
+    /// 寫明二級標題不翻譯，specs 與 tasks 的不寫。兩個內建 schema 都一樣。
+    #[test]
+    fn design_template_ends_with_open_questions_and_headings_stay_english() {
+        const HEADING_RULE: &str = "Keep each \"##\" section heading in English, exactly as given: do not translate it. Write the content under the heading in the artifact language.";
+        const OPEN_QUESTIONS_NOTE: &str = "<!-- One \"- \" list item per question that is still open. When no question is open, write one sentence, not a list item. -->";
+        for name in builtin_names() {
+            let s = builtin(name).expect("登記表內的名稱可解析");
+            let template = s.artifact("design").and_then(|a| a.template.clone()).expect("design 帶 template");
+            let headings: Vec<&str> = template.lines().filter(|l| l.starts_with("## ")).collect();
+            assert_eq!(
+                headings,
+                [
+                    "## Context",
+                    "## Goals / Non-Goals",
+                    "## Decisions",
+                    "## Implementation Contract",
+                    "## Risks / Trade-offs",
+                    "## Open Questions",
+                ],
+                "{name}: 設計範本的二級標題順序"
+            );
+            let (_, last) = template.split_once("## Open Questions").expect("有 Open Questions 段落");
+            let body: Vec<&str> = last.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            assert_eq!(body, [OPEN_QUESTIONS_NOTE], "{name}: Open Questions 底下只有那一行註解");
+
+            let instruction = |id: &str| s.artifact(id).and_then(|a| a.instruction.clone()).unwrap_or_default();
+            for id in ["proposal", "design"] {
+                assert!(instruction(id).contains(HEADING_RULE), "{name}: {id} instruction 須含標題不翻譯的指引");
+            }
+            for id in ["specs", "tasks"] {
+                assert!(!instruction(id).contains(HEADING_RULE), "{name}: {id} instruction 不得含這句指引");
+            }
+            assert!(
+                instruction("design").contains("- **Open Questions**: Outstanding decisions or unknowns to resolve"),
+                "{name}: design instruction 既有的 Open Questions 那一行保留"
+            );
+        }
+    }
+
+    /// 需求「specs 指示說明需求的四條寫法」：specs 指示在格式規定之後、Purpose 段之前有一段
+    /// Writing rules——四條寫法各一行，另寫明適用範圍與精確的名稱照樣寫；既有的格式規定與
+    /// Purpose 段都還在。規格範本的佔位文字提示同一個結構；no-spec-change 沒有 specs，不受影響。
+    #[test]
+    fn specs_instruction_states_the_four_writing_rules() {
+        const RULES: [&str; 4] = [
+            "- One requirement, one thing.",
+            "- Open with the behavior.",
+            "- Conditions as a list, comparisons as a table.",
+            "- No history in the requirement.",
+        ];
+        let instruction = spec_driven()
+            .artifact("specs")
+            .and_then(|a| a.instruction.clone())
+            .expect("specs artifact 帶 instruction");
+        let format = instruction.find("Format requirements:").expect("格式規定還在");
+        let rules = instruction.find("Writing rules").expect("specs instruction 須有 Writing rules 一段");
+        let purpose = instruction.find("Purpose section (new capabilities only)").expect("Purpose 段還在");
+        assert!(format < rules && rules < purpose, "Writing rules 接在格式規定之後、Purpose 段之前");
+        let section = &instruction[rules..purpose];
+        for rule in RULES {
+            assert_eq!(
+                section.lines().filter(|l| l.starts_with(rule)).count(),
+                1,
+                "Writing rules 有一行寫出 {rule}"
+            );
+        }
+        for sentence in [
+            "apply them to every requirement you add, and to the text you add or change in a MODIFIED requirement",
+            "Leave a requirement you are not changing as it is, and do not split an existing requirement only to meet the first rule.",
+            "Keep the exact names: commands, flags, field names, file names and values stay as they are.",
+        ] {
+            assert!(section.contains(sentence), "Writing rules 須寫明：{sentence}");
+        }
+        for kept in [
+            "`### Requirement: <name>`",
+            "Use SHALL/MUST for normative requirements.",
+            "Scenarios MUST use exactly 4 hashtags",
+            "Every requirement MUST have at least one scenario.",
+            "MUST include full updated content",
+            "`<!-- BEFORE: <one-line summary of the old behavior> -->`",
+        ] {
+            assert!(instruction.contains(kept), "既有的格式規定還在：{kept}");
+        }
+
+        const PLACEHOLDER: &str =
+            "<!-- One short sentence that states the behavior. Then the conditions, one per line. -->";
+        assert_eq!(A_SPECS_TMPL.matches(PLACEHOLDER).count(), 1, "範本的需求內文用新的佔位文字");
+        assert!(!A_SPECS_TMPL.contains("<!-- requirement text -->"), "範本不得留舊的佔位文字");
+
+        let nsc = no_spec_change();
+        assert!(!nsc.has_specs(), "no-spec-change 沒有 specs 產出");
+        for art in &nsc.artifacts {
+            let text = art.instruction.as_deref().unwrap_or_default();
+            assert!(!text.contains("Writing rules"), "{}: no-spec-change 不帶寫法指引", art.id);
+        }
+    }
+
+    /// fork spec-driven 寫出的 schema.yaml 與正典逐位元組相同，所以帶著同一段寫法指引。
+    #[test]
+    fn fork_ships_the_writing_rules_byte_for_byte() {
+        let root = std::env::temp_dir().join(format!("speclink-schema-fork-rules-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("openspec")).expect("create spec dir");
+        let ws = Workspace { root: root.clone(), spec_dir_name: "openspec".to_string() };
+
+        let name = super::fork(&ws, None, "spec-driven", Some("my-flow"), false).expect("fork 成功");
+        let forked = std::fs::read(root.join("openspec").join("schemas").join(name).join("schema.yaml"))
+            .expect("fork 寫出 schema.yaml");
+        assert_eq!(forked, SPEC_DRIVEN_SCHEMA_YAML.as_bytes(), "fork 產出與正典逐位元組相同");
+        assert!(
+            String::from_utf8_lossy(&forked).contains("- One requirement, one thing."),
+            "fork 產出帶寫法指引"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

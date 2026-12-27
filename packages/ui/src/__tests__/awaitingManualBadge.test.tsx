@@ -23,7 +23,7 @@ afterEach(() => {
 
 const TOTAL = 10;
 
-/** 一張寫碼進度已知的卡：remaining＝未勾任務數，codeRemaining 由呼叫端給。 */
+/** 一張寫碼進度已知的卡：remaining＝未勾任务数，codeRemaining 由呼叫端給。 */
 function card(remaining: number, codeRemaining: number): ChangeItem {
   return {
     name: "c",
@@ -47,7 +47,7 @@ describe("ChangeCard 待手動章", () => {
     ];
     for (const [codeRemaining, remaining, shown] of rows) {
       render(<ChangeCard change={card(remaining, codeRemaining)} />);
-      const badge = screen.queryByLabelText("待手動");
+      const badge = screen.queryByLabelText("待手动");
       expect(Boolean(badge), `codeRemaining=${codeRemaining} remaining=${remaining}`).toBe(shown);
       cleanup();
     }
@@ -68,13 +68,13 @@ describe("ChangeCard 待手動章", () => {
         }}
       />,
     );
-    expect(screen.queryByLabelText("待手動")).toBeNull();
+    expect(screen.queryByLabelText("待手动")).toBeNull();
   });
 
   // spec「介面狀態語意色分層」Scenario「待手動以暖黃呈現」（desktop-change-doc-views design D14）。
   it("待手動章取手動色、非進行中藍", () => {
     render(<ChangeCard change={card(1, 0)} />);
-    const badge = screen.getByLabelText("待手動");
+    const badge = screen.getByLabelText("待手动");
     expect(badge.className).toContain(SEMANTIC_TONE.manual);
     expect(badge.className).not.toContain(SEMANTIC_TONE.inProgress);
   });
@@ -83,13 +83,13 @@ describe("ChangeCard 待手動章", () => {
     // Scenario「待手動卡片浮現章」：codeTotal=9、codeComplete=9、total=10、complete=9。
     vi.useFakeTimers();
     render(<ChangeCard change={card(1, 0)} />);
-    const badge = screen.getByLabelText("待手動");
+    const badge = screen.getByLabelText("待手动");
     expect(badge.getAttribute("title")).toBeNull();
     fireEvent.pointerMove(badge, { pointerType: "mouse" });
     act(() => {
       vi.advanceTimersByTime(300);
     });
-    expect(document.querySelector("[data-side]")?.textContent).toContain("待手動·剩 1 項");
+    expect(document.querySelector("[data-side]")?.textContent).toContain("待手动·剩 1 项");
   });
 
   it("en 章文案為 Awaiting manual（放寬後不提 test）", () => {
@@ -115,6 +115,6 @@ describe("ChangeCard 待手動章", () => {
     render(
       <ChangeCard change={{ name: "c", status: "in-progress", totalTasks: 10, completedTasks: 9 }} />,
     );
-    expect(screen.queryByLabelText("待手動")).toBeNull();
+    expect(screen.queryByLabelText("待手动")).toBeNull();
   });
 });

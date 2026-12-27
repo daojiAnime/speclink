@@ -53,7 +53,7 @@ const FIVE_ROUNDS = `${ROUNDS}
 const NINE_ROUNDS = Array.from(
   { length: 9 },
   (_, i) =>
-    `### Round ${i + 1} — assumptions (2026-10-0${i + 1})\n\n**Focus**: ${i === 8 ? "結論後補充" : `第 ${i + 1} 輪焦點`}\n**Position**: 定論\n`,
+    `### Round ${i + 1} — assumptions (2026-10-0${i + 1})\n\n**Focus**: ${i === 8 ? "结论後補充" : `第 ${i + 1} 輪焦點`}\n**Position**: 定論\n`,
 ).join("\n");
 
 /** 畫面上由上而下的輪卡。 */
@@ -85,7 +85,7 @@ describe("RoundsDoc", () => {
     const all = cards(container);
     expect(all.map((c) => c.getAttribute("data-round"))).toEqual(["9", "8", "7", "6", "5", "4", "3", "2", "1"]);
     expect(all[0].querySelector("[data-doc-heading]")!.textContent).toBe("Round 9");
-    expect(all[0].querySelector("[data-round-focus]")!.textContent).toBe("結論後補充");
+    expect(all[0].querySelector("[data-round-focus]")!.textContent).toBe("结论後補充");
     expect(toggle(all[0]).getAttribute("aria-expanded")).toBe("true");
     expect(all[8].querySelector("[data-doc-heading]")!.textContent).toBe("Round 1");
     expect(toggle(all[8]).getAttribute("aria-expanded")).toBe("true");
@@ -107,7 +107,7 @@ describe("RoundsDoc", () => {
 
   // 手改記錄：輪次不照順序時仍依輪次號由大到小排。
   it("記錄順序為 Round 1、3、2 時，由上而下 data-round 依序為 3、2、1", () => {
-    const shuffled = [1, 3, 2].map((n) => `### Round ${n} — assumptions (2026-10-0${n})\n\n**Focus**: 第 ${n} 輪\n`).join("\n");
+    const shuffled = [1, 3, 2].map((n) => `### Round ${n} — assumptions (2026-10-0${n})\n\n**Focus**: 第 ${n} 轮\n`).join("\n");
     const { container } = render(<RoundsDoc text={shuffled} />);
     expect(cards(container).map((c) => c.getAttribute("data-round"))).toEqual(["3", "2", "1"]);
   });
@@ -198,9 +198,9 @@ describe("RoundsDoc", () => {
   });
 
   it("零輪時為空態文案", () => {
-    const { container } = render(<RoundsDoc text={"\n<!-- scaffold -->\n"} empty="（尚無討論過程）" />);
+    const { container } = render(<RoundsDoc text={"\n<!-- scaffold -->\n"} empty="（暂无讨论过程）" />);
     expect(container.querySelector("[data-round-timeline]")).toBeNull();
-    expect(container.textContent).toBe("（尚無討論過程）");
+    expect(container.textContent).toBe("（暂无讨论过程）");
   });
 
   it("色點：assumptions 帶 bg-primary、interview 帶 bg-stage-discussion、其他 mode 中性", () => {

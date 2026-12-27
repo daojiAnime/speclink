@@ -277,6 +277,15 @@ fn submodule_dirty_digest(sub_dir: &Path, has_head: bool, status_raw: &[u8]) -> 
     Some(format!("{:x}", hasher.finalize()))
 }
 
+/// The marker of a fenced code block (`` ` `` or `~`) when `line` starts with
+/// three of it, else `None`. The caller decides if leading whitespace counts.
+pub fn fence_marker(line: &str) -> Option<u8> {
+    match line.as_bytes() {
+        [m @ (b'`' | b'~'), b, c, ..] if m == b && m == c => Some(*m),
+        _ => None,
+    }
+}
+
 /// 看板排序鍵（board_rank）的合法值：非空、僅小寫 ASCII 英文字母。
 /// 邊界驗證擋掉會破壞 meta/frontmatter 解析的值（換行注入、YAML 指示字元）。
 pub(crate) fn is_valid_board_rank(s: &str) -> bool {
@@ -339,7 +348,7 @@ fn write_file_with_rename(
 /// wrote through the link; the atomic replacement must land on the same target, or
 /// the link would silently become a regular file and the topology be lost. Bounded
 /// walk; on a cycle the last path wins and gets replaced like any file.
-fn resolve_symlink_target(path: &Path) -> PathBuf {
+pub fn resolve_symlink_target(path: &Path) -> PathBuf {
     let mut target = path.to_path_buf();
     for _ in 0..8 {
         let Ok(link) = std::fs::read_link(&target) else {
@@ -352,6 +361,59 @@ fn resolve_symlink_target(path: &Path) -> PathBuf {
         };
     }
     target
+}
+
+/// Which side of a comparison a line stands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineSide {
+    Both,
+    Old,
+    New,
+}
+
+/// Compare two runs of lines by longest common subsequence: each run of changes lists
+/// its removals before its additions. The table is |old|×|new|. A caller can pass text
+/// of any size, so a pair past [`LCS_CELL_LIMIT`] is not compared line by line: it comes
+/// back as one block, every removal and then every addition (correct, only less fine).
+pub fn compare_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(LineSide, &'a str)> {
+    /// The largest table the line-by-line comparison builds: 4M cells, about
+    /// 32 MB. A 2000-line block against another 2000-line block still fits.
+    const LCS_CELL_LIMIT: usize = 4_000_000;
+    let removed = |line: &&'a str| (LineSide::Old, *line);
+    let added = |line: &&'a str| (LineSide::New, *line);
+    if old.len().saturating_mul(new.len()) > LCS_CELL_LIMIT {
+        return old.iter().map(removed).chain(new.iter().map(added)).collect();
+    }
+    // lcs[i][j]: the common-subsequence length of old[i..] and new[j..].
+    let mut lcs = vec![vec![0usize; new.len() + 1]; old.len() + 1];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            lcs[i][j] = if old[i] == new[j] {
+                lcs[i + 1][j + 1] + 1
+            } else {
+                lcs[i + 1][j].max(lcs[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let mut lines = Vec::new();
+    let mut additions = Vec::new();
+    while i < old.len() || j < new.len() {
+        if i < old.len() && j < new.len() && old[i] == new[j] {
+            lines.append(&mut additions);
+            lines.push((LineSide::Both, old[i]));
+            i += 1;
+            j += 1;
+        } else if j == new.len() || (i < old.len() && lcs[i + 1][j] >= lcs[i][j + 1]) {
+            lines.push(removed(&old[i]));
+            i += 1;
+        } else {
+            additions.push(added(&new[j]));
+            j += 1;
+        }
+    }
+    lines.append(&mut additions);
+    lines
 }
 
 /// Temp path beside `path`: same directory (so the rename stays within one filesystem
@@ -555,17 +617,23 @@ pub(crate) fn offset_stamp_line<'a>(meta: &'a str, key: &str) -> &'a str {
 /// 鏈組裝。
 pub(crate) fn strip_date_prefix(name: &str) -> &str {
     let b = name.as_bytes();
-    let dated = b.len() > 11
-        && b[10] == b'-'
-        && b[..10]
-            .iter()
-            .enumerate()
-            .all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() });
-    if dated {
+    if b.len() > 11 && b[10] == b'-' && starts_with_date(name) {
         &name[11..]
     } else {
         name
     }
+}
+
+/// `YYYY-MM-DD` in the first 10 bytes: digits and two dashes — the shape, not
+/// the calendar. All ASCII, so byte 10 is a character boundary whenever this
+/// holds.
+pub(crate) fn starts_with_date(value: &str) -> bool {
+    let b = value.as_bytes();
+    b.len() >= 10
+        && b[..10]
+            .iter()
+            .enumerate()
+            .all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
 }
 
 /// Render a string as a YAML scalar safe to append to a metadata document.

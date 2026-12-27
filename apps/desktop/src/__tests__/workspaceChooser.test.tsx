@@ -72,9 +72,9 @@ function fakeConnections(over: Partial<ConnectionsAdapter> = {}): ConnectionsAda
   };
 }
 
-/** 走到 checkout 步驟並選好本機資料夾（inspect 完成後顯示工具 checkbox）。 */
+/** 走到 checkout 步骤並選好本地文件夹（inspect 完成後顯示工具 checkbox）。 */
 async function reachCheckoutFolder() {
-  fireEvent.click(screen.getByRole("radio", { name: /選擇本機資料夾/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /选择本地文件夹/ }));
   await waitFor(() =>
     expect(screen.getByRole("checkbox", { name: /claude/i })).toBeTruthy(),
   );
@@ -88,6 +88,7 @@ function fakeWorkspace(over: Partial<WorkspaceAdapter> = {}): WorkspaceAdapter {
     projectStats: vi.fn(),
     watchWorkspace: vi.fn(),
     pickFolder: vi.fn().mockResolvedValue(null),
+    saveRecentProjects: vi.fn().mockResolvedValue(undefined),
     ...over,
   };
 }
@@ -171,11 +172,11 @@ async function renderChooser({
 
 /** 第一步：選取來源卡後按頁尾主要鈕（design D8：點卡只選取）。 */
 function chooseSource(source: "local" | "server") {
-  fireEvent.click(screen.getByRole("button", { name: source === "local" ? /本機資料夾/ : /^Server/ }));
-  fireEvent.click(screen.getByRole("button", { name: source === "local" ? "選擇資料夾…" : "下一步" }));
+  fireEvent.click(screen.getByRole("button", { name: source === "local" ? /本地文件夹/ : /^Server/ }));
+  fireEvent.click(screen.getByRole("button", { name: source === "local" ? "选择文件夹…" : "下一步" }));
 }
 
-/** 最近開啟列的開啟鈕（移除鈕帶 aria-label，開啟鈕沒有）。 */
+/** 最近打开列的開啟鈕（移除鈕帶 aria-label，開啟鈕沒有）。 */
 function recentOpenButton(name: RegExp): HTMLButtonElement {
   const found = screen
     .getAllByRole("button", { name })
@@ -196,7 +197,7 @@ describe("WorkspaceChooser", () => {
   it("對話框標題為「新增專案」（en「New project」），使用者可見文案不出現 Workspace", async () => {
     await renderChooser({ recents: [] });
     const dialog = screen.getByRole("alertdialog");
-    expect(within(dialog).getByRole("heading", { name: "新增專案" })).toBeTruthy();
+    expect(within(dialog).getByRole("heading", { name: "新建项目" })).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/workspace/i);
     expect(APP_MESSAGES.en["chooser.sourceTitle"]).toBe("New project");
     // 說明先講清楚：本機資料夾沒有 speclink/ 時會先問要不要初始化。
@@ -217,7 +218,7 @@ describe("WorkspaceChooser", () => {
 
     fireEvent.click(source);
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    expect(screen.getByText("選擇 Server")).toBeTruthy();
+    expect(screen.getByText("选择 Server")).toBeTruthy();
   });
 
   it("來源→已登入 server→scopes 分組單選→略過 checkout 開啟 spec-only 分頁", async () => {
@@ -225,8 +226,8 @@ describe("WorkspaceChooser", () => {
     const { adapter, onOpenChange } = await renderChooser({ onOpenRemote: open });
 
     await chooseDesktopRepo();
-    fireEvent.click(screen.getByRole("radio", { name: /略過（規格模式）/ }));
-    fireEvent.click(screen.getByRole("button", { name: "開啟專案" }));
+    fireEvent.click(screen.getByRole("radio", { name: /跳过（规范模式）/ }));
+    fireEvent.click(screen.getByRole("button", { name: "打开项目" }));
 
     await waitFor(() =>
       expect(open).toHaveBeenCalledWith("conn_1", "speclink/desktop", undefined),
@@ -240,7 +241,7 @@ describe("WorkspaceChooser", () => {
   it("選擇 checkout 會先走 inspect marker 驗證，拒絕訊息指出 marker 指向且不顯示工具選集", async () => {
     const inspect = vi.fn().mockRejectedValue(
       new Error(
-        "此資料夾的 remote marker 指向 https://other.example.test / api，與所選不一致",
+        "此文件夹的 remote marker 指向 https://other.example.test / api，與所選不一致",
       ),
     );
     const bind = vi.fn();
@@ -250,7 +251,7 @@ describe("WorkspaceChooser", () => {
     await renderChooser({ adapter, workspace, onOpenRemote: open });
 
     await chooseDesktopRepo();
-    fireEvent.click(screen.getByRole("radio", { name: /選擇本機資料夾/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /选择本地文件夹/ }));
 
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(
@@ -303,7 +304,7 @@ describe("WorkspaceChooser", () => {
       ),
     ).toBe("false");
 
-    fireEvent.click(screen.getByRole("button", { name: "開啟專案" }));
+    fireEvent.click(screen.getByRole("button", { name: "打开项目" }));
 
     await waitFor(() =>
       expect(bind).toHaveBeenCalledWith(
@@ -333,13 +334,13 @@ describe("WorkspaceChooser", () => {
     await reachCheckoutFolder();
 
     expect(
-      (screen.getByRole("button", { name: "開啟專案" }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: "打开项目" }) as HTMLButtonElement).disabled,
     ).toBe(true);
     // 勾一個工具後啟用。
     fireEvent.click(screen.getByRole("checkbox", { name: /claude/i }));
     await waitFor(() =>
       expect(
-        (screen.getByRole("button", { name: "開啟專案" }) as HTMLButtonElement).disabled,
+        (screen.getByRole("button", { name: "打开项目" }) as HTMLButtonElement).disabled,
       ).toBe(false),
     );
     expect(bind).not.toHaveBeenCalled();
@@ -349,7 +350,7 @@ describe("WorkspaceChooser", () => {
     const inspect = vi
       .fn()
       .mockResolvedValue({ root: "/work/desktop", tools: ["claude", "codex"] });
-    const bind = vi.fn().mockRejectedValue(new Error("同步技能時發生檔案系統錯誤"));
+    const bind = vi.fn().mockRejectedValue(new Error("同步技能時發生文件系統錯誤"));
     const adapter = fakeConnections({ inspectCheckout: inspect, bindCheckout: bind });
     const workspace = fakeWorkspace({ pickFolder: vi.fn().mockResolvedValue("/work/desktop") });
     const open = vi.fn().mockResolvedValue(undefined);
@@ -357,10 +358,10 @@ describe("WorkspaceChooser", () => {
 
     await chooseDesktopRepo();
     await reachCheckoutFolder();
-    fireEvent.click(screen.getByRole("button", { name: "開啟專案" }));
+    fireEvent.click(screen.getByRole("button", { name: "打开项目" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain("同步技能時發生檔案系統錯誤"),
+      expect(screen.getByRole("alert").textContent).toContain("同步技能時發生文件系統錯誤"),
     );
     expect(open).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
@@ -397,7 +398,7 @@ describe("WorkspaceChooser", () => {
     );
     // 缺選集 → Open 停用，需使用者明示勾選。
     expect(
-      (screen.getByRole("button", { name: "開啟專案" }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: "打开项目" }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(open).not.toHaveBeenCalled();
   });
@@ -419,7 +420,7 @@ describe("WorkspaceChooser", () => {
 
     await chooseDesktopRepo();
     await reachCheckoutFolder();
-    const openButton = screen.getByRole("button", { name: "開啟專案" });
+    const openButton = screen.getByRole("button", { name: "打开项目" });
     fireEvent.click(openButton);
     await waitFor(() => expect((openButton as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(openButton);
@@ -431,16 +432,16 @@ describe("WorkspaceChooser", () => {
 
   it("initialStep: \"server\" 起始於 Server 步驟（空狀態「連線 Server」入口）", async () => {
     await renderChooser({ initialStep: "server" });
-    expect(screen.getByText("選擇 Server")).toBeTruthy();
-    expect(screen.getByText("步驟 2 / 4")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /本機資料夾/ })).toBeNull();
+    expect(screen.getByText("选择 Server")).toBeTruthy();
+    expect(screen.getByText("步骤 2 / 4")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /本地文件夹/ })).toBeNull();
   });
 
   it("第一步未選來源卡時頁尾主要鈕停用；「取消」為 ghost", async () => {
     await renderChooser();
-    const primary = screen.getByRole("button", { name: "選擇來源" }) as HTMLButtonElement;
+    const primary = screen.getByRole("button", { name: "选择来源" }) as HTMLButtonElement;
     expect(primary.disabled).toBe(true);
-    const local = screen.getByRole("button", { name: /本機資料夾/ });
+    const local = screen.getByRole("button", { name: /本地文件夹/ });
     expect(local.getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("button", { name: "取消" }).className).not.toContain("border");
   });
@@ -448,12 +449,12 @@ describe("WorkspaceChooser", () => {
   it("選本機卡：卡片為選取態、主要鈕為「選擇資料夾…」，按下才開資料夾選擇器", async () => {
     const workspace = fakeWorkspace();
     await renderChooser({ workspace });
-    const local = screen.getByRole("button", { name: /本機資料夾/ });
+    const local = screen.getByRole("button", { name: /本地文件夹/ });
     fireEvent.click(local);
     expect(local.getAttribute("aria-pressed")).toBe("true");
     expect(local.className).toContain("border-primary");
     expect(workspace.pickFolder).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "選擇資料夾…" }));
+    fireEvent.click(screen.getByRole("button", { name: "选择文件夹…" }));
     await waitFor(() => expect(workspace.pickFolder).toHaveBeenCalledTimes(1));
   });
 
@@ -461,7 +462,7 @@ describe("WorkspaceChooser", () => {
     await renderChooser();
     fireEvent.click(screen.getByRole("button", { name: /^Server/ }));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    expect(screen.getByText("選擇 Server")).toBeTruthy();
+    expect(screen.getByText("选择 Server")).toBeTruthy();
     const group = screen.getByRole("radiogroup");
     const row = within(group).getByRole("radio", { name: /團隊 Server/ });
     expect(row.getAttribute("aria-checked")).toBe("false");
@@ -470,10 +471,10 @@ describe("WorkspaceChooser", () => {
   it("checkout 步驟的兩個選項是單選列", async () => {
     await renderChooser();
     await chooseDesktopRepo();
-    const skip = await screen.findByRole("radio", { name: /略過/ });
+    const skip = await screen.findByRole("radio", { name: /跳过/ });
     fireEvent.click(skip);
     expect(skip.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("radio", { name: /選擇本機資料夾/ }).getAttribute("aria-checked")).toBe(
+    expect(screen.getByRole("radio", { name: /选择本地文件夹/ }).getAttribute("aria-checked")).toBe(
       "false",
     );
   });
@@ -486,7 +487,7 @@ describe("WorkspaceChooser", () => {
     fireEvent.click(screen.getByRole("radio", { name: /團隊 Server/ }));
 
     expect((await screen.findByTestId("scopes-empty")).textContent).toContain(
-      "此帳號目前沒有任何 Project／Repo membership",
+      "此账号目前没有任何 Project／Repo membership",
     );
     expect((screen.getByRole("button", { name: "下一步" }) as HTMLButtonElement).disabled).toBe(
       true,
@@ -498,19 +499,19 @@ describe("WorkspaceChooser", () => {
     await renderChooser({ connections: [], onAddServer: add });
 
     chooseSource("server");
-    expect(screen.getByText(/目前沒有已登入的 server/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "新增 server" }));
-    fireEvent.change(screen.getByLabelText("伺服器位址（http://…）"), {
+    expect(screen.getByText(/目前没有已登录的 server/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "添加 server" }));
+    fireEvent.change(screen.getByLabelText("服务器地址（http://…）"), {
       target: { value: "https://new.example.test" },
     });
-    fireEvent.change(screen.getByLabelText("顯示名"), { target: { value: "新 Server" } });
-    fireEvent.click(screen.getByRole("button", { name: "新增並登入" }));
+    fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "新 Server" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加并登录" }));
 
     await waitFor(() =>
       expect(add).toHaveBeenCalledWith("https://new.example.test", "新 Server"),
     );
     // add 被呼叫≠完成：status 訊息在 promise resolve 後才渲染，須非同步等。
-    expect((await screen.findByRole("status")).textContent).toContain("連線已新增");
+    expect((await screen.findByRole("status")).textContent).toContain("连接已添加");
   });
 
   it("本機資料夾分流沿用既有開啟流程", async () => {
@@ -526,7 +527,7 @@ describe("WorkspaceChooser", () => {
     const { onOpenChange } = await renderChooser({ workspace, onOpenLocal: local });
 
     chooseSource("local");
-    fireEvent.click(await screen.findByRole("button", { name: "開啟本機" }));
+    fireEvent.click(await screen.findByRole("button", { name: "打开本地" }));
 
     await waitFor(() => expect(local).toHaveBeenCalledWith("/work/local"));
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -548,7 +549,7 @@ describe("WorkspaceChooser", () => {
     });
 
     chooseSource("local");
-    fireEvent.click(await screen.findByRole("button", { name: "遷移到 Server…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "迁移到 Server…" }));
 
     await waitFor(() => expect(migrate).toHaveBeenCalledWith("/work/local"));
     expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -564,7 +565,7 @@ describe("開啟專案畫面停用態", () => {
       recents: [{ locator: { kind: "local", root: "/work/speclink" }, name: "speclink" }],
     });
     fireEvent.click(screen.getByRole("button", { name: /\/work\/speclink/ }));
-    const card = screen.getByRole("button", { name: /本機資料夾/ }) as HTMLButtonElement;
+    const card = screen.getByRole("button", { name: /本地文件夹/ }) as HTMLButtonElement;
     await waitFor(() => expect(card.disabled).toBe(true));
     expectHoverOnlyWhenEnabled(card);
     expect(card.className).toContain("cursor-default");
@@ -576,8 +577,8 @@ describe("開啟專案畫面停用態", () => {
     await renderChooser({ adapter, workspace });
     await chooseDesktopRepo();
     await reachCheckoutFolder();
-    fireEvent.click(screen.getByRole("button", { name: "開啟專案" }));
-    const row = screen.getByRole("radio", { name: /選擇本機資料夾/ }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("button", { name: "打开项目" }));
+    const row = screen.getByRole("radio", { name: /选择本地文件夹/ }) as HTMLButtonElement;
     await waitFor(() => expect(row.disabled).toBe(true));
     // 已選中的單選列本來就沒有 hover；只確認沒有未受 enabled: 約束的 hover token。
     expect(hoverClasses(row).filter((c) => !c.startsWith("enabled:"))).toEqual([]);
@@ -604,23 +605,23 @@ describe("remote marker 與本機 openspec 並存", () => {
       { wrapper: zhWrapper },
     );
 
-    expect(screen.getByText(/備份後棄用本機內容.*不會上傳或合併/)).toBeTruthy();
+    expect(screen.getByText(/改名备份后弃用本地内容.*不会上传或合并/)).toBeTruthy();
     // 三個出口是平等的選擇，不是狀態：語彙統一為中性卡，顏色不暗示「哪個比較對」。
-    for (const name of [/^繼續本機/, /^以 Server 為準/, /^遷移本機內容/]) {
+    for (const name of [/^继续本地/, /^以 Server 为准/, /^迁移本地内容/]) {
       const cls = screen.getByRole("button", { name }).className;
       expect(cls).toContain("border-border");
       expect(cls).not.toContain("status-warning");
       expect(cls).not.toContain("bg-primary");
     }
-    fireEvent.click(screen.getByRole("button", { name: /^繼續本機/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^以 Server 為準/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^继续本地/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^以 Server 为准/ }));
     await waitFor(() => expect(useServer).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(
-        (screen.getByRole("button", { name: /^遷移本機內容/ }) as HTMLButtonElement).disabled,
+        (screen.getByRole("button", { name: /^迁移本地内容/ }) as HTMLButtonElement).disabled,
       ).toBe(false),
     );
-    fireEvent.click(screen.getByRole("button", { name: /^遷移本機內容/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^迁移本地内容/ }));
 
     await waitFor(() => expect(continueLocal).toHaveBeenCalledTimes(1));
     expect(migrateLocal).toHaveBeenCalledTimes(1);
@@ -637,7 +638,7 @@ describe("remote marker 與本機 openspec 並存", () => {
       />,
       { wrapper: zhWrapper },
     );
-    const names = [/^繼續本機/, /^以 Server 為準/, /^遷移本機內容/];
+    const names = [/^继续本地/, /^以 Server 为准/, /^迁移本地内容/];
     fireEvent.click(screen.getByRole("button", { name: names[1] }));
     for (const name of names) {
       const card = screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -707,6 +708,23 @@ describe("WorkspaceChooser 登入回饋", () => {
     };
   }
 
+  // 規格 desktop-connections「存取金鑰輸入的說明帶出伺服器位址」，情境「只宣告存取金鑰的
+  // server 同樣顯示位址」：選擇器的新增並登入區。
+  it("PAT 輸入的說明帶出這次連線使用的伺服器位址", async () => {
+    renderWithStore(storeAdapter({ loginStart: async () => ({ status: "patRequired" }) }));
+    chooseSource("server");
+    fireEvent.click(screen.getByRole("button", { name: "添加 server" }));
+    fireEvent.change(screen.getByLabelText("服务器地址（http://…）"), {
+      target: { value: "https://host.example.com/team" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "添加并登录" }));
+
+    const box = await screen.findByTestId("pat-input-https://host.example.com/team");
+    expect(box.textContent).toContain(
+      "https://host.example.com/team 不提供浏览器登录或设备登录——请粘贴访问密钥登录。地址有误时，请移除此连接后重新添加。",
+    );
+  });
+
   function ChooserHarness({ useStore }: { useStore: UseBoundStore<StoreApi<AppState>> }) {
     const s = useStore();
     return (
@@ -738,14 +756,14 @@ describe("WorkspaceChooser 登入回饋", () => {
     return useStore;
   }
 
-  /** 走到 server 步驟並送出新增並登入。 */
+  /** 走到 server 步骤並送出添加并登录。 */
   function addAndLogin() {
     chooseSource("server");
-    fireEvent.click(screen.getByRole("button", { name: "新增 server" }));
-    fireEvent.change(screen.getByLabelText("伺服器位址（http://…）"), {
+    fireEvent.click(screen.getByRole("button", { name: "添加 server" }));
+    fireEvent.change(screen.getByLabelText("服务器地址（http://…）"), {
       target: { value: "http://localhost:8080" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "新增並登入" }));
+    fireEvent.click(screen.getByRole("button", { name: "添加并登录" }));
   }
 
   it("新增並登入後選擇器內就地顯示等待授權面", async () => {
@@ -756,7 +774,7 @@ describe("WorkspaceChooser 登入回饋", () => {
     expect(waiting.textContent).toContain("ABCD-EFGH");
     expect(waiting.textContent).toContain("http://localhost:8080/activate");
     expect(waiting.textContent).toMatch(/\d+:\d{2}/);
-    expect(screen.getByRole("button", { name: "取消登入" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "取消登录" })).toBeTruthy();
   });
 
   it("取消即呼叫取消、面消失且停留在 server 步驟", async () => {
@@ -765,13 +783,13 @@ describe("WorkspaceChooser 登入回饋", () => {
     addAndLogin();
     await screen.findByTestId("awaiting-approval-http://localhost:8080");
 
-    fireEvent.click(screen.getByRole("button", { name: "取消登入" }));
+    fireEvent.click(screen.getByRole("button", { name: "取消登录" }));
     await waitFor(() =>
       expect(screen.queryByTestId("awaiting-approval-http://localhost:8080")).toBeNull(),
     );
     expect(login.loginCancel).toHaveBeenCalledWith("http://localhost:8080");
     // 仍在 server 步驟（新增 server 的開關還在）。
-    expect(screen.getByRole("button", { name: "新增 server" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "添加 server" })).toBeTruthy();
   });
 
   it("新增並登入宣告瀏覽器登入的 server 時就地顯示等待瀏覽器登入面，完成後出現在已登入清單", async () => {
@@ -804,7 +822,7 @@ describe("WorkspaceChooser 登入回饋", () => {
 
     const patInput = await screen.findByPlaceholderText("spk_pat_…");
     fireEvent.change(patInput, { target: { value: "spk_pat_good" } });
-    fireEvent.click(screen.getByRole("button", { name: "以 PAT 登入" }));
+    fireEvent.click(screen.getByRole("button", { name: "使用 PAT 登录" }));
     // 登入完成：連線出現在已登入清單（ChoiceCard 標題）。
     await waitFor(() => expect(screen.getByText(/Momo/)).toBeTruthy());
   });
@@ -828,19 +846,19 @@ describe("最近開啟清單（spec 需求「最近開啟清單」；design D3 �
 
   it("recents 為空時第一步沒有「最近開啟」區段", () => {
     renderChooser();
-    expect(screen.queryByText("最近開啟")).toBeNull();
-    expect(screen.getByRole("button", { name: /本機資料夾/ })).toBeTruthy();
+    expect(screen.queryByText("最近打开")).toBeNull();
+    expect(screen.getByRole("button", { name: /本地文件夹/ })).toBeTruthy();
   });
 
   it("本機列顯示名稱與路徑、remote 列顯示連線名稱與顯示名", async () => {
     await renderChooser({ recents: [LOCAL_RECENT, REMOTE_RECENT] });
-    expect(screen.getByText("最近開啟")).toBeTruthy();
+    expect(screen.getByText("最近打开")).toBeTruthy();
     const local = screen.getByRole("button", { name: /\/work\/speclink/ });
     expect(local.textContent).toContain("speclink");
     const remote = screen.getByRole("button", { name: /團隊 Server/ });
     expect(remote.textContent).toContain("Speclink/Desktop");
     // 既有兩張來源卡仍在，且可及性名稱不變。
-    expect(screen.getByRole("button", { name: /本機資料夾/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /本地文件夹/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Server/ })).toBeTruthy();
   });
 
@@ -859,7 +877,7 @@ describe("最近開啟清單（spec 需求「最近開啟清單」；design D3 �
     expect(workspace.openProject).toHaveBeenCalledWith("/work/speclink");
     expect(onOpenChange).toHaveBeenCalledWith(false);
     // 不走首次選資料夾的「開啟本機／遷移」子畫面。
-    expect(screen.queryByRole("button", { name: "開啟本機" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开本地" })).toBeNull();
   });
 
   it("探測拋錯時該列轉錯誤態並顯示原因，不開啟（spec Scenario 本機資料夾已消失時轉錯誤態）", async () => {
@@ -880,7 +898,7 @@ describe("最近開啟清單（spec 需求「最近開啟清單」；design D3 �
     expect(
       (screen.getByRole("button", { name: /\/work\/speclink/ }) as HTMLButtonElement).disabled,
     ).toBe(false);
-    expect(screen.getByRole("button", { name: "自最近開啟移除 speclink" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "从最近打开移除 speclink" })).toBeTruthy();
   });
 
   it("點 remote 列以原 connection、projectId/repoId 與 checkoutRoot 開啟（spec Scenario 點 remote 條目以原綁定開啟）", async () => {
@@ -904,18 +922,18 @@ describe("最近開啟清單（spec 需求「最近開啟清單」；design D3 �
       locator: { ...REMOTE_RECENT.locator, connectionId: "conn_gone" } as RecentEntry["locator"],
     };
     const { onRemoveRecent, onOpenRemote } = await renderChooser({ recents: [gone] });
-    await waitFor(() => expect(screen.getByText("連線已移除")).toBeTruthy());
-    const row = screen.getByRole("button", { name: /連線已移除/ }) as HTMLButtonElement;
+    await waitFor(() => expect(screen.getByText("连接已移除")).toBeTruthy());
+    const row = screen.getByRole("button", { name: /连接已移除/ }) as HTMLButtonElement;
     expect(row.disabled).toBe(true);
     fireEvent.click(row);
     expect(onOpenRemote).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "自最近開啟移除 Speclink/Desktop" }));
+    fireEvent.click(screen.getByRole("button", { name: "从最近打开移除 Speclink/Desktop" }));
     expect(onRemoveRecent).toHaveBeenCalledWith("remote:conn_gone/prj_1/repo_1");
   });
 
   it("移除鈕以 locator key 呼叫 onRemoveRecent（spec Scenario 移除條目後重啟不再出現）", async () => {
     const { onRemoveRecent, onOpenLocal } = await renderChooser({ recents: [LOCAL_RECENT] });
-    fireEvent.click(screen.getByRole("button", { name: "自最近開啟移除 speclink" }));
+    fireEvent.click(screen.getByRole("button", { name: "从最近打开移除 speclink" }));
     expect(onRemoveRecent).toHaveBeenCalledWith("local:/work/speclink");
     expect(onOpenLocal).not.toHaveBeenCalled();
   });
@@ -946,25 +964,25 @@ describe("最近開啟清單的補強（review／verify 第 1 輪 WARNING）", (
     // 探測成功即交給既有 openProjectAt——init 確認框由它負責，chooser 不自行寫入。
     await waitFor(() => expect(onOpenLocal).toHaveBeenCalledWith("/work/speclink"));
     expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(screen.queryByRole("button", { name: "開啟本機" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开本地" })).toBeNull();
   });
 
   it("連線已登出時該列以錯誤態呈現且停用開啟", async () => {
     const loggedOut: ConnectionView = { ...CONNECTION, loggedIn: false };
     await renderChooser({ recents: [REMOTE], connections: [loggedOut] });
-    await waitFor(() => expect(screen.getByText("連線已登出")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("连接已退出登录")).toBeTruthy());
     expect(
-      (screen.getByRole("button", { name: /連線已登出/ }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: /连接已退出登录/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 
   it("點 remote 列先驗證 checkout 綁定，失敗即轉錯誤態不開啟", async () => {
-    const inspect = vi.fn().mockRejectedValue(new Error("找不到 checkout 資料夾 /work/desktop"));
+    const inspect = vi.fn().mockRejectedValue(new Error("找不到 checkout 文件夹 /work/desktop"));
     const adapter = fakeConnections({ inspectCheckout: inspect });
     const { onOpenRemote } = await renderChooser({ adapter, recents: [REMOTE] });
     fireEvent.click(screen.getByRole("button", { name: /團隊 Server/ }));
     await waitFor(() =>
-      expect(screen.getByText(/找不到 checkout 資料夾/)).toBeTruthy(),
+      expect(screen.getByText(/找不到 checkout 文件夹/)).toBeTruthy(),
     );
     expect(inspect).toHaveBeenCalledWith(
       "/work/desktop",
@@ -1006,16 +1024,16 @@ describe("連線清單載入結果決定錯誤態（review 第 2 輪 WARNING）"
     const onRefreshConnections = vi.fn().mockResolvedValue(false);
     await renderChooser({ recents: [REMOTE_ROW], connections: [], onRefreshConnections });
     await waitFor(() => expect(onRefreshConnections).toHaveBeenCalled());
-    expect(screen.queryByText("連線已移除")).toBeNull();
+    expect(screen.queryByText("连接已移除")).toBeNull();
     expect(recentOpenButton(/Speclink\/Desktop/).disabled).toBe(false);
   });
 
   it("讀取成功且清單真的空時才判成已移除", async () => {
     const onRefreshConnections = vi.fn().mockResolvedValue(true);
     await renderChooser({ recents: [REMOTE_ROW], connections: [], onRefreshConnections });
-    await waitFor(() => expect(screen.getByText("連線已移除")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("连接已移除")).toBeTruthy());
     expect(
-      (screen.getByRole("button", { name: /連線已移除/ }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: /连接已移除/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
 
@@ -1030,13 +1048,13 @@ describe("連線清單載入結果決定錯誤態（review 第 2 輪 WARNING）"
       onRefreshConnections: vi.fn().mockReturnValue(pending),
     });
     // renderChooser 的 act 沖洗不會讓一個尚未 resolve 的 promise 落定。
-    expect(screen.queryByText("連線已移除")).toBeNull();
+    expect(screen.queryByText("连接已移除")).toBeNull();
     expect(recentOpenButton(/Speclink\/Desktop/).disabled).toBe(false);
     await act(async () => {
       release(true);
     });
     // 讀取成功且清單真的空——此時才判定。
-    await waitFor(() => expect(screen.getByText("連線已移除")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("连接已移除")).toBeTruthy());
   });
 
   it("清單未就緒時規格模式的 remote 列照樣開得起來", async () => {
@@ -1055,7 +1073,7 @@ describe("連線清單載入結果決定錯誤態（review 第 2 輪 WARNING）"
     await waitFor(() =>
       expect(onOpenRemote).toHaveBeenCalledWith("conn_1", "prj_1/repo_1", undefined),
     );
-    expect(screen.queryByText("連線已移除")).toBeNull();
+    expect(screen.queryByText("连接已移除")).toBeNull();
   });
 
   it("清單未就緒時點 checkout 綁定的 remote 列不留下帶 Error 前綴的訊息", async () => {
@@ -1070,7 +1088,7 @@ describe("連線清單載入結果決定錯誤態（review 第 2 輪 WARNING）"
       onOpenRemote,
     });
     fireEvent.click(recentOpenButton(/Speclink\/Desktop/));
-    await waitFor(() => expect(screen.getByText("連線已移除")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("连接已移除")).toBeTruthy());
     expect(screen.queryByText(/^Error: /)).toBeNull();
     expect(adapter.inspectCheckout).not.toHaveBeenCalled();
     expect(onOpenRemote).not.toHaveBeenCalled();

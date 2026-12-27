@@ -59,6 +59,145 @@ fn list_carries_the_detail_keys_only_when_the_command_asks_for_them() {
     assert_eq!(branch_of(false), None);
 }
 
+// --- list --specs --json --detail（spec-list-detail-fields）---
+
+const AUTH_SPEC: &str = "# auth\n\n## Purpose\n\n登入與工作階段的行為契約。\n\n## Requirements\n\n### Requirement: 登入\n\nx\n\n<!-- @trace\nsource: add-login\nupdated: 2026-08-22\n-->\n\n---\n### Requirement: 單一登入\n\ny\n\n<!-- @trace\nsource: add-sso\nupdated: 2026-11-20T10:00:00+08:00\n-->\n";
+const SEARCH_SPEC: &str = "# search\n\n## Requirements\n\n### Requirement: a\n\n### Requirement: b\n\n### Requirement: c\n";
+
+fn specs_store() -> TestStore {
+    let store = TestStore::default();
+    store.canonical.borrow_mut().insert("auth".to_string(), AUTH_SPEC.to_string());
+    store.canonical.borrow_mut().insert("search".to_string(), SEARCH_SPEC.to_string());
+    store
+}
+
+fn list_specs(store: &TestStore, detail: bool) -> serde_json::Value {
+    let cmd = Command::List {
+        sort: "name".to_string(),
+        specs: true,
+        changes: false,
+        worktrees: Default::default(),
+        detail,
+        archived: false,
+    };
+    let (outcome, events) = execute(store, &ExecutionContext::default(), cmd).expect("list executes");
+    assert!(events.is_empty(), "queries never produce events");
+    let CommandOutcome::List(ListOutcome::Sections { changes, specs }) = outcome else {
+        panic!("expected a list outcome, got {outcome:?}");
+    };
+    assert!(changes.is_none(), "--specs alone has no changes section");
+    specs.expect("specs section present")
+}
+
+#[test]
+fn list_specs_detail_gives_every_item_the_summary_keys() {
+    // spec verb-contract「正式規格清單的詳細輸出」：`requirementCount` 一定出現，
+    // 其餘三個鍵有值才出現，鍵名 camelCase。
+    assert_eq!(
+        list_specs(&specs_store(), true),
+        serde_json::json!([
+            {
+                "id": "auth",
+                "lastChange": "add-sso",
+                "lastChangeDate": "2026-11-20",
+                "path": "specs/auth",
+                "purposeExcerpt": "登入與工作階段的行為契約。",
+                "requirementCount": 2,
+            },
+            { "id": "search", "path": "specs/search", "requirementCount": 3 },
+        ])
+    );
+}
+
+#[test]
+fn list_specs_detail_off_gives_only_the_id_and_the_path() {
+    assert_eq!(
+        list_specs(&specs_store(), false),
+        serde_json::json!([{ "id": "auth", "path": "specs/auth" }, { "id": "search", "path": "specs/search" }])
+    );
+}
+
+#[test]
+fn list_specs_detail_of_a_store_with_no_canonical_spec_is_an_empty_array() {
+    assert_eq!(list_specs(&TestStore::default(), true), serde_json::json!([]));
+}
+
+#[test]
+fn list_specs_detail_with_changes_gives_both_sections_their_detail() {
+    // spec verb-contract Scenario「與 --changes 並用時兩個區段都有詳細輸出」；
+    // audit 5.2：`--sort` 的值只排 changes，`specs` 一律依名稱。
+    let store = specs_store();
+    store.metas.borrow_mut().insert("demo".to_string(), "schema: spec-driven\nbranch: speclink/demo\n".to_string());
+    let sections = |sort: &str, changes: bool| {
+        let cmd = Command::List {
+            sort: sort.to_string(),
+            specs: true,
+            changes,
+            worktrees: Default::default(),
+            detail: true,
+            archived: false,
+        };
+        match execute(&store, &ExecutionContext::default(), cmd).expect("list executes").0 {
+            CommandOutcome::List(ListOutcome::Sections { changes, specs }) => (changes, specs.expect("specs section")),
+            other => panic!("expected a list outcome, got {other:?}"),
+        }
+    };
+    let (changes, specs) = sections("name", true);
+    let changes = changes.expect("changes section");
+    assert_eq!(changes[0].branch.as_deref(), Some("speclink/demo"));
+    // The changes section is the one of `list --json --detail`, whole.
+    let alone = Command::List {
+        sort: "name".to_string(),
+        specs: false,
+        changes: false,
+        worktrees: Default::default(),
+        detail: true,
+        archived: false,
+    };
+    let CommandOutcome::List(ListOutcome::Sections { changes: Some(without_specs), specs: None }) =
+        execute(&store, &ExecutionContext::default(), alone).expect("list executes").0
+    else {
+        panic!("expected a list outcome with the changes section only");
+    };
+    assert_eq!(serde_json::to_value(&changes).unwrap(), serde_json::to_value(&without_specs).unwrap());
+    assert_eq!(specs, list_specs(&specs_store(), true), "the specs of --specs alone");
+    for sort in ["modified", "created", "no-such-sort"] {
+        assert_eq!(sections(sort, false).1, specs, "{sort}");
+    }
+}
+
+#[test]
+fn list_specs_detail_of_a_spec_that_does_not_read_has_a_zero_count_and_no_other_key() {
+    // spec verb-contract：規格文件讀不到時 `requirementCount` 是 0，其他三個鍵不出現，清單照常輸出。
+    let store = specs_store();
+    *store.unreadable_canonical.borrow_mut() = Some("auth".to_string());
+    assert_eq!(
+        list_specs(&store, true),
+        serde_json::json!([
+            { "id": "auth", "path": "specs/auth", "requirementCount": 0 },
+            { "id": "search", "path": "specs/search", "requirementCount": 3 },
+        ])
+    );
+}
+
+#[test]
+fn list_specs_detail_hints_every_spec_in_one_prefetch() {
+    // design D4：一次批次讀取的提示，每個能力一個 `DocRef::CanonicalSpec`。
+    let store = specs_store();
+    list_specs(&store, true);
+    assert_eq!(
+        *store.prefetches.borrow(),
+        [vec![
+            format!("{:?}", crate::store::DocRef::CanonicalSpec { capability: "auth" }),
+            format!("{:?}", crate::store::DocRef::CanonicalSpec { capability: "search" }),
+        ]]
+    );
+    // Without `detail` no text is read, so there is no hint.
+    let store = specs_store();
+    list_specs(&store, false);
+    assert!(store.prefetches.borrow().is_empty());
+}
+
 // --- list --archived（archived-list-and-detail-reads）---
 
 const STAMPS: &str = "reviewed_at: 2026-11-20\nreviewed_tasks_total: 3\nreviewed_scope:\n  - path: src/a.rs\n    hash: 0f9c\nverified_at: 2026-11-21\nverified_tasks_total: 3\nverified_scope:\n  - path: src/a.rs\n    hash: 0f9c\n";
@@ -212,6 +351,80 @@ fn an_archived_name_without_a_date_has_an_empty_date_and_its_whole_name() {
 #[test]
 fn a_project_with_nothing_archived_lists_an_empty_archive() {
     assert_eq!(archived_items(&TestStore::with_meta("demo", META)), Vec::<serde_json::Value>::new());
+}
+
+// --- list --archived 的說明那一行（archived-list-why-excerpt）---
+
+#[test]
+fn an_archived_item_with_why_content_carries_the_why_excerpt() {
+    // spec verb-contract Scenario「有 Why 內容的項目帶出說明」。
+    let store = archived_store();
+    store.put_archived_artifact(
+        "2026-11-22-add-two",
+        "proposal.md",
+        "## Why\n\n看板搜尋列缺席，跨卡找東西只能逐欄翻。\n\n## What Changes\n\n- 加搜尋列。\n",
+    );
+    let before = archived_items(&archived_store());
+    let mut items = archived_items(&store);
+    assert_eq!(items[0]["whyExcerpt"], serde_json::json!("看板搜尋列缺席，跨卡找東西只能逐欄翻。"));
+    // The keys the item had are the same, and an item with no proposal has no key.
+    items[0].as_object_mut().unwrap().remove("whyExcerpt");
+    assert_eq!(items, before);
+}
+
+#[test]
+fn an_archived_item_whose_metadata_does_not_parse_still_carries_the_why_excerpt() {
+    // spec verb-contract Scenario「metadata 無法解析時照樣帶出」。
+    let store = TestStore::default();
+    store.archived_metas.borrow_mut().insert("2026-11-01-broken".to_string(), "schema: [unclosed\n".to_string());
+    store.put_archived_artifact("2026-11-01-broken", "proposal.md", "## Why\n\n修正登入重複送出。\n");
+    let items = archived_items(&store);
+    assert_eq!(
+        items[0],
+        serde_json::json!({
+            "datedName": "2026-11-01-broken",
+            "date": "2026-11-01",
+            "name": "broken",
+            "reviewOutcome": "none",
+            "verifyOutcome": "none",
+            "whyExcerpt": "修正登入重複送出。",
+        })
+    );
+}
+
+#[test]
+fn an_archived_change_keeps_the_why_excerpt_it_had_before_the_archive() {
+    // spec verb-contract Scenario「封存前後的值相同」。
+    let store = TestStore::with_meta("demo", META);
+    store.put_artifact("demo", "proposal.md", "## Why\n\nDemo 需要一行說明。\n\n## What Changes\n");
+    store.put_artifact("demo", "tasks.md", "- [x] 1.1 done\n");
+    let detail = Command::List {
+        sort: "name".to_string(),
+        specs: false,
+        changes: false,
+        worktrees: Default::default(),
+        detail: true,
+        archived: false,
+    };
+    let CommandOutcome::List(ListOutcome::Sections { changes, .. }) = ok(&store, detail).0 else {
+        panic!("expected a list outcome");
+    };
+    let before = changes.expect("changes section present")[0].why_excerpt.clone();
+    assert_eq!(before.as_deref(), Some("Demo 需要一行說明。"));
+    ok(
+        &store,
+        Command::Archive {
+            change: Some("demo".to_string()),
+            skip_specs: false,
+            no_validate: false,
+            mark_tasks_complete: false,
+            carry_review: false,
+            carry_verify: false,
+        },
+    );
+    let items = archived_items(&store);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["whyExcerpt"], serde_json::json!(before));
 }
 
 #[test]
@@ -1102,6 +1315,33 @@ fn task_undone_reports_task_uncompleted() {
     assert_eq!(kinds(&events), ["task-uncompleted"]);
 }
 
+#[test]
+fn a_task_flip_refuses_a_change_name_that_is_a_path() {
+    // A folder with a tasks.md outside the active changes (an archived change,
+    // a neighbour of the project) is no change, and stays as it is.
+    const TASKS: &str = "- [ ] 1.1 a\n- [x] 1.2 b\n";
+    for name in ["../../outside", "archive/2026-01-01-old", "a\\b", "c:d"] {
+        let store = TestStore::with_meta(name, META);
+        store.put_artifact(name, "tasks.md", TASKS);
+        for flip in [
+            Command::TaskDone {
+                task_id: "1".to_string(),
+                change: Some(name.to_string()),
+                touched_files: Some(vec!["a.rs".to_string()]),
+                head_commit: None,
+            },
+            Command::TaskUndone { task_id: "2".to_string(), change: Some(name.to_string()) },
+        ] {
+            let ctx = ExecutionContext { workspace: Some(ghost_ws()), ..Default::default() };
+            let error = execute(&store, &ctx, flip).expect_err(name);
+            assert_eq!(error.message, format!("invalid change name: {name}"));
+        }
+        assert_eq!(store.read_artifact(name, "tasks.md").as_deref(), Some(TASKS));
+        assert_eq!(store.meta(name), META);
+        assert!(store.evidence.borrow().is_empty(), "{name}: no evidence record");
+    }
+}
+
 // --- 蓋章時機（spec task-identity: 產出全檔蓋章、task done 單行補章）---
 
 #[test]
@@ -1973,6 +2213,234 @@ fn show_on_a_corrupt_meta_carries_no_station_status() {
     assert!(change.branch.is_none() && change.landed.is_none());
 }
 
+// --- show 讀取已封存的變更（show-task-counts-and-archived） ---
+
+/// The metadata of the archived add-demo: a stamp, a free field, the archive time and who archived it.
+const ARCHIVED_META: &str = "schema: spec-driven\ncreated: 2026-11-01\ncreated_by: Ann <ann@example.com>\nfrom_discussion: two\n\
+fields:\n  archive-reason: \"程式碼在另一個 repo\"\narchived_at: 2026-11-30T10:20:00+08:00\narchived_by: Ann <ann@example.com>\n";
+
+/// `store` with one archived change under `dated` and its documents.
+fn put_archived(store: &TestStore, dated: &str, meta: &str, docs: &[(&str, &str)]) {
+    store.archived_metas.borrow_mut().insert(dated.to_string(), meta.to_string());
+    for (doc, text) in docs {
+        store.put_archived_artifact(dated, doc, text);
+    }
+}
+
+fn show_of(store: &TestStore, item: &str, item_type: Option<&str>) -> Result<ShowOutcome, CommandError> {
+    let cmd = Command::Show { item: Some(item.to_string()), item_type: item_type.map(str::to_string) };
+    execute(store, &ExecutionContext::default(), cmd).map(|(outcome, events)| {
+        assert!(events.is_empty(), "show is a query");
+        match outcome {
+            CommandOutcome::Show(shown) => shown,
+            other => panic!("expected a show outcome, got {other:?}"),
+        }
+    })
+}
+
+/// What `show` resolved the name to: the active change, the spec, or the
+/// archived name.
+#[derive(Debug, PartialEq)]
+enum Resolved {
+    Active(String),
+    Spec(String),
+    Archived(String),
+    NotFound(String),
+}
+
+fn resolved_by(store: &TestStore, item: &str, item_type: Option<&str>) -> Resolved {
+    match show_of(store, item, item_type) {
+        Ok(ShowOutcome::Spec { name, .. }) => Resolved::Spec(name),
+        Ok(ShowOutcome::Change(c)) => match c.archived {
+            Some(archived) => Resolved::Archived(archived.dated_name),
+            None => Resolved::Active(c.name),
+        },
+        Err(e) => {
+            assert_eq!(e.code, ErrorCode::NotFound, "{}", e.message);
+            Resolved::NotFound(e.message)
+        }
+    }
+}
+
+#[test]
+fn show_resolves_a_name_by_the_rows_of_the_example_table() {
+    // spec verb-contract Example「名稱解析的順序」，一列一個斷言。
+    let store_of = |active: bool, spec: bool, archived: bool| {
+        let store = TestStore::default();
+        if active {
+            store.metas.borrow_mut().insert("demo".to_string(), META.to_string());
+        }
+        if spec {
+            store.canonical.borrow_mut().insert("demo".to_string(), "# demo\n".to_string());
+        }
+        if archived {
+            put_archived(&store, "2026-11-01-demo", META, &[]);
+        }
+        store
+    };
+    let rows: [((bool, bool, bool), Option<&str>, Resolved); 6] = [
+        ((true, false, true), None, Resolved::Active("demo".into())),
+        ((false, true, true), None, Resolved::Spec("demo".into())),
+        ((false, true, true), Some("change"), Resolved::Archived("2026-11-01-demo".into())),
+        ((false, false, true), None, Resolved::Archived("2026-11-01-demo".into())),
+        ((false, true, true), Some("spec"), Resolved::Spec("demo".into())),
+        ((false, false, false), None, Resolved::NotFound("Item 'demo' not found as a change or spec.".into())),
+    ];
+    for (i, ((active, spec, archived), item_type, expected)) in rows.into_iter().enumerate() {
+        assert_eq!(resolved_by(&store_of(active, spec, archived), "demo", item_type), expected, "row {}", i + 1);
+    }
+}
+
+#[test]
+fn show_reads_an_archived_change_by_its_archived_name_and_by_its_own_name() {
+    let store = TestStore::default();
+    put_archived(&store, "2026-11-30-add-demo", ARCHIVED_META, &[]);
+    for item in ["2026-11-30-add-demo", "add-demo"] {
+        let Ok(ShowOutcome::Change(c)) = show_of(&store, item, None) else { panic!("{item}: expected a change") };
+        assert_eq!(c.archived.as_ref().map(|a| a.dated_name.as_str()), Some("2026-11-30-add-demo"), "{item}");
+        assert_eq!(c.name, "add-demo", "{item}: the change's own name, without the date");
+    }
+}
+
+#[test]
+fn archived_show_reads_the_archive_that_an_active_change_of_the_name_hides_from_show() {
+    // spec server-verb-api「已封存變更的單筆讀取端點」：只用已封存的名稱解析，同名的
+    // 進行中變更不擋住它；`show` 自己照舊先讀進行中的那一份。
+    let store = TestStore::with_meta("add-demo", META);
+    put_archived(&store, "2026-11-01-add-demo", META, &[]);
+    put_archived(&store, "2026-11-30-add-demo", ARCHIVED_META, &[]);
+    assert_eq!(resolved_by(&store, "add-demo", None), Resolved::Active("add-demo".into()));
+    for item in ["add-demo", "2026-11-30-add-demo"] {
+        let c = archived_show(&store, item).unwrap_or_else(|| panic!("{item}: expected an archived change"));
+        assert_eq!(c.archived.map(|a| a.dated_name).as_deref(), Some("2026-11-30-add-demo"), "{item}");
+        assert_eq!(c.name, "add-demo", "{item}");
+    }
+    // 沒有封存的名稱：進行中的變更也不算。
+    assert!(archived_show(&store, "ghost").is_none());
+    assert!(archived_show(&TestStore::with_meta("demo", META), "demo").is_none());
+}
+
+#[test]
+fn show_of_a_name_with_several_archives_reads_the_newest() {
+    // spec Scenario「以原本的名稱讀最新的一筆」。
+    let store = TestStore::default();
+    put_archived(&store, "2026-11-01-add-demo", META, &[]);
+    put_archived(&store, "2026-11-30-add-demo", META, &[]);
+    assert_eq!(resolved_by(&store, "add-demo", None), Resolved::Archived("2026-11-30-add-demo".into()));
+    assert_eq!(resolved_by(&store, "2026-11-01-add-demo", None), Resolved::Archived("2026-11-01-add-demo".into()));
+}
+
+#[test]
+fn show_of_a_name_that_is_not_one_path_segment_never_reads_the_archive() {
+    let store = TestStore::default();
+    put_archived(&store, "2026-11-01-demo", META, &[]);
+    for item in ["archive/2026-11-01-demo", "x/demo", "..", "archive"] {
+        assert_eq!(
+            resolved_by(&store, item, None),
+            Resolved::NotFound(format!("Item '{item}' not found as a change or spec.")),
+            "{item}"
+        );
+        assert_eq!(resolved_by(&store, item, Some("change")), Resolved::NotFound(format!("Change '{item}' not found.")), "{item}");
+    }
+}
+
+#[test]
+fn show_keeps_its_three_not_found_messages_word_for_word() {
+    // spec Scenario「找不到時訊息不變」，與 --item-type 的兩個值。
+    let store = TestStore::default();
+    put_archived(&store, "2026-11-01-other", META, &[]);
+    assert_eq!(resolved_by(&store, "ghost", None), Resolved::NotFound("Item 'ghost' not found as a change or spec.".into()));
+    assert_eq!(resolved_by(&store, "ghost", Some("change")), Resolved::NotFound("Change 'ghost' not found.".into()));
+    assert_eq!(resolved_by(&store, "ghost", Some("spec")), Resolved::NotFound("Spec 'ghost' not found.".into()));
+    // An archived change is never read as a spec.
+    assert_eq!(resolved_by(&store, "other", Some("spec")), Resolved::NotFound("Spec 'other' not found.".into()));
+}
+
+#[test]
+fn show_of_an_archived_change_carries_its_documents_and_records() {
+    // spec Scenario「以封存名稱讀已封存的變更」。
+    let store = TestStore::default();
+    put_archived(
+        &store,
+        "2026-11-30-add-demo",
+        ARCHIVED_META,
+        &[
+            ("proposal.md", "## Why\n\nA reason.\n"),
+            ("tasks.md", "- [x] 1.1 a\n- [x] 1.2 b\n- [ ] 1.3 c\n"),
+            ("specs/auth/spec.md", "## ADDED Requirements\n"),
+        ],
+    );
+    let Ok(ShowOutcome::Change(c)) = show_of(&store, "2026-11-30-add-demo", None) else { panic!("expected a change") };
+    let archived = ArchivedRecord {
+        dated_name: "2026-11-30-add-demo".to_string(),
+        at: "2026-11-30T10:20:00+08:00".to_string(),
+        by: Some("Ann <ann@example.com>".to_string()),
+    };
+    assert_eq!(c.archived, Some(archived));
+    assert_eq!((c.schema.as_deref(), c.created.as_deref()), (Some("spec-driven"), Some("2026-11-01")));
+    assert_eq!(c.proposal.as_deref(), Some("## Why\n\nA reason.\n"));
+    assert_eq!(c.tasks.as_deref(), Some("- [x] 1.1 a\n- [x] 1.2 b\n- [ ] 1.3 c\n"));
+    assert_eq!(c.design, None);
+    assert_eq!(c.delta_capabilities, ["auth"]);
+    assert_eq!(c.from_discussions, ["two"]);
+    assert_eq!(c.fields.get("archive-reason").map(String::as_str), Some("程式碼在另一個 repo"));
+    assert_eq!(c.created_by.as_deref(), Some("Ann <ann@example.com>"));
+    assert!(c.meta_readable);
+    // Without the two archive records: the date of the archived name, and nobody.
+    let store = TestStore::default();
+    put_archived(&store, "2026-11-30-add-demo", META, &[]);
+    let Ok(ShowOutcome::Change(c)) = show_of(&store, "add-demo", None) else { panic!("expected a change") };
+    let archived = c.archived.expect("an archive record");
+    assert_eq!((archived.at.as_str(), archived.by), ("2026-11-30", None));
+    // An older archive under its bare name has no date either: the empty date of the archived list.
+    let store = TestStore::default();
+    put_archived(&store, "add-demo", META, &[]);
+    let Ok(ShowOutcome::Change(c)) = show_of(&store, "add-demo", None) else { panic!("expected a change") };
+    let archived = c.archived.expect("an archive record");
+    assert_eq!((archived.dated_name.as_str(), archived.at.as_str()), ("add-demo", ""));
+    // An active change has no archive record.
+    let active = shown(&TestStore::with_meta("demo", META), "demo");
+    assert_eq!(active.archived, None);
+}
+
+#[test]
+fn show_of_an_archived_change_gives_each_station_its_archived_outcome() {
+    // spec Scenario「已封存變更的關卡照封存時的結局」：審查有章、驗證帶著工單；另一筆兩者皆無。
+    use crate::station::StationProgress;
+    let store = TestStore::default();
+    put_archived(
+        &store,
+        "2026-11-30-add-demo",
+        &format!("{ARCHIVED_META}{STAMPS}"),
+        &[(crate::station::VERIFY_DOC, "# Verify — add-demo\n\n## Round 1\n\n**Scope**: src/a.rs\n")],
+    );
+    put_archived(&store, "2026-11-01-plain", META, &[]);
+    let Ok(ShowOutcome::Change(c)) = show_of(&store, "add-demo", None) else { panic!("expected a change") };
+    let review = c.review.expect("a review status");
+    assert_eq!(review.progress, StationProgress::Stamped);
+    assert_eq!((review.stamped_at.as_deref(), review.tasks_total), (Some("2026-11-20"), Some(3)));
+    assert_eq!(review.scope.len(), 1);
+    let verify = c.verify.expect("a verify status");
+    assert_eq!(verify.progress, StationProgress::NotPassed);
+    assert_eq!((verify.stamped_at, verify.rounds), (None, Some(1)));
+    let Ok(ShowOutcome::Change(plain)) = show_of(&store, "plain", None) else { panic!("expected a change") };
+    for station in [plain.review, plain.verify] {
+        assert!(!station.expect("a status").is_recorded());
+    }
+}
+
+#[test]
+fn show_of_an_archived_change_whose_metadata_does_not_parse_still_reads() {
+    // design 失敗模式：照進行中變更的既有處理，指令不失敗。
+    let store = TestStore::default();
+    put_archived(&store, "2026-11-30-add-demo", BAD_META, &[("tasks.md", "- [x] 1.1 a\n")]);
+    let Ok(ShowOutcome::Change(c)) = show_of(&store, "add-demo", None) else { panic!("expected a change") };
+    assert!(!c.meta_readable);
+    assert!(c.review.is_none() && c.verify.is_none());
+    assert_eq!(c.tasks.as_deref(), Some("- [x] 1.1 a\n"));
+    assert_eq!(c.archived.map(|a| a.dated_name).as_deref(), Some("2026-11-30-add-demo"));
+}
+
 // --- in-progress remove:退回動詞的 outcome、事件與守門錯誤分類 ---
 
 /// 帶開工戳記、無任何工作痕跡的 meta。
@@ -2169,6 +2637,38 @@ fn change_schema_guards_are_refused_and_unknown_change_is_not_found() {
 }
 
 #[test]
+fn an_archive_merges_the_fields_of_the_execution_context() {
+    // 設計「欄位經執行脈絡交給引擎」：欄位由宿主放進執行脈絡，封存把它寫進已封存的 metadata。
+    let store = TestStore::with_meta("demo", META);
+    store.put_artifact("demo", "tasks.md", "- [x] 1.1 done\n");
+    let archive_fields = crate::fields::Fields::from([("host.archive-basis".to_string(), "commit".to_string())]);
+    let ctx = ExecutionContext { workspace: Some(ghost_ws()), archive_fields: archive_fields.clone(), ..Default::default() };
+    execute(&store, &ctx, archive_cmd("demo")).expect("archived");
+    let archived = store.archived_metas.borrow();
+    let meta = archived.values().next().expect("one archived change");
+    assert_eq!(crate::fields::read(&crate::keylines::KeyLines::whole(meta)), archive_fields, "{meta}");
+}
+
+#[test]
+fn a_command_that_is_not_an_archive_ignores_the_archive_fields_of_the_context() {
+    let store = TestStore::default();
+    let archive_fields = crate::fields::Fields::from([("host.seen".to_string(), "1".to_string())]);
+    let ctx = ExecutionContext { workspace: Some(ghost_ws()), archive_fields, ..Default::default() };
+    let new_change = Command::NewChange {
+        name: "add-x".to_string(),
+        description: None,
+        schema: None,
+        agent: None,
+        from_discussion: None,
+        last: false,
+        fields: Default::default(),
+    };
+    execute(&store, &ctx, new_change).expect("created");
+    let meta = store.read_change_meta("add-x").expect("the new change's metadata");
+    assert!(!meta.contains("host.seen"), "{meta}");
+}
+
+#[test]
 fn archive_reports_change_archived() {
     let store = TestStore::with_meta("demo", META);
     store.put_artifact("demo", "tasks.md", "- [x] 1.1 done\n");
@@ -2235,6 +2735,50 @@ fn archive_of_incomplete_change_is_refused() {
     assert_eq!(err.code, ErrorCode::Refused);
     assert!(err.message.contains("1/3"), "evidence rides the message: {}", err.message);
     assert!(store.change_exists("demo"), "nothing moved on refusal");
+}
+
+#[test]
+fn an_archive_the_documents_stop_is_an_error_with_a_type_of_its_own() {
+    // remote-archive-flags D5：HTTP 入口靠來源的型別改回 409，命令層的碼維持
+    // error，host.dispatch 的呼叫端看到的才不變。
+    const DONE: &str = "- [x] 1.1 done\n";
+    const EMPTY_DELTA: &str = "## MODIFIED Requirements\n";
+    // (the delta, skip the structural check, the dated name is taken, how the message starts)
+    let cases = [
+        (Some(EMPTY_DELTA), false, false, "Validation failed:\n"),
+        (Some(EMPTY_DELTA), true, false, "Failed to parse delta spec: "),
+        (None, false, true, "Archived change '"),
+    ];
+    for (delta, no_validate, taken, starts) in cases {
+        let store = TestStore::with_meta("demo", META);
+        store.put_artifact("demo", "tasks.md", DONE);
+        if let Some(delta) = delta {
+            store.put_artifact("demo", "specs/auth/spec.md", delta);
+        }
+        // Tomorrow's name too, for a midnight between here and the archive.
+        for days in 0..if taken { 2 } else { 0 } {
+            let date = (chrono::Local::now() + chrono::Duration::days(days)).format("%Y-%m-%d");
+            store.archived_metas.borrow_mut().insert(format!("{date}-demo"), META.to_string());
+        }
+        let err = execute(
+            &store,
+            &ExecutionContext::default(),
+            Command::Archive {
+                change: Some("demo".to_string()),
+                skip_specs: false,
+                no_validate,
+                mark_tasks_complete: false,
+                carry_review: false,
+                carry_verify: false,
+            },
+        )
+        .expect_err("the documents stop the archive");
+        assert_eq!(err.code, ErrorCode::Error, "{}", err.message);
+        assert!(err.message.starts_with(starts), "{}", err.message);
+        let source = err.source.as_ref().expect("the original error rides along");
+        assert!(source.is::<crate::archive::NotArchivable>(), "{source:?}");
+        assert!(store.change_exists("demo"), "nothing moved on refusal");
+    }
 }
 
 #[test]
@@ -2725,6 +3269,115 @@ fn the_archived_refusals_point_at_discuss_restore() {
     assert_eq!(store.archived_discussions.borrow().get("demo-topic").map(String::as_str), Some(ARCHIVED_DEMO));
 }
 
+// --- discuss set-cut（discuss-set-cut D1、D3）---
+
+/// 討論 talk-a：已轉出到 b，結論有 cut 1 與 cut 3。
+const SET_CUT_DEMO: &str = "---\nslug: talk-a\nstatus: promoted\npromoted_to: b\ncreated: 2026-11-10\n---\n\n# Discussion: talk\n\n## Context\n\n背景\n\n## Rounds\n\n## Conclusion\n\n**Decision**: 分刀。\n\n- **cut 1 `a`**: 一\n- **cut 3 `name-a`**: 第三刀\n";
+
+fn set_cut(
+    store: &TestStore,
+    slug: &str,
+    cut: &str,
+    changes: &[&str],
+) -> Result<(CommandOutcome, Vec<DomainEvent>), CommandError> {
+    let changes = changes.iter().map(|c| c.to_string()).collect();
+    execute(store, &ExecutionContext::default(), Command::DiscussSetCut { slug: slug.into(), cut: cut.into(), changes })
+}
+
+#[test]
+fn discuss_set_cut_reports_the_cut_and_emits_one_event() {
+    // discussion-docs「以 set-cut 動詞改寫結論一刀的變更名稱」：先宣告名單再逐一建立。
+    let store = TestStore::with_live_discussion("talk-a", SET_CUT_DEMO);
+
+    let (outcome, events) = set_cut(&store, "talk-a", "cut3", &["b", "c", "d"]).expect("the cut is set");
+
+    match outcome {
+        CommandOutcome::DiscussSetCut(o) => {
+            assert_eq!(o.slug, "talk-a");
+            assert_eq!(o.cut, "cut 3", "the number as the conclusion writes it");
+            assert_eq!(o.changes, ["b", "c", "d"]);
+            assert_eq!(o.previous_changes, ["name-a"]);
+            assert_eq!(o.unpromoted, ["c", "d"]);
+            assert!(o.changed);
+        }
+        other => panic!("unexpected outcome {other:?}"),
+    }
+    assert_eq!(kinds(&events), ["discussion-cut-set"]);
+    assert!(matches!(&events[0], DomainEvent::DiscussionCutSet { slug, cut, .. } if slug == "talk-a" && cut == "cut 3"));
+    assert_eq!(store.discussion("talk-a"), SET_CUT_DEMO.replace("**cut 3 `name-a`**", "**cut 3 `b` `c` `d`**"));
+    assert_eq!(*store.discussion_writes.borrow(), 1);
+    assert_eq!(*store.meta_writes.borrow(), 0, "no change metadata is written");
+}
+
+#[test]
+fn discuss_set_cut_with_the_same_list_writes_and_emits_nothing() {
+    let store = TestStore::with_live_discussion("talk-a", SET_CUT_DEMO);
+
+    let (outcome, events) = set_cut(&store, "talk-a", "cut 3", &["name-a"]).expect("nothing to change is a success");
+
+    match outcome {
+        CommandOutcome::DiscussSetCut(o) => {
+            assert!(!o.changed);
+            assert_eq!(o.changes, ["name-a"]);
+            assert_eq!(o.previous_changes, ["name-a"]);
+        }
+        other => panic!("unexpected outcome {other:?}"),
+    }
+    assert!(events.is_empty(), "no event when nothing was written");
+    assert_eq!(*store.discussion_writes.borrow(), 0, "zero writes");
+    assert_eq!(store.discussion("talk-a"), SET_CUT_DEMO);
+}
+
+#[test]
+fn discuss_set_cut_refusals_carry_their_own_codes() {
+    // D3：每一種拒絕各自的代碼，全部零寫入。
+    let store = TestStore::with_live_discussion("talk-a", SET_CUT_DEMO);
+    let mut live = store.discussions.borrow_mut();
+    live.insert("open-talk".into(), SET_CUT_DEMO.replace("**Decision**: 分刀。\n\n- **cut 1 `a`**: 一\n- **cut 3 `name-a`**: 第三刀\n", "<!-- Written by `speclink discuss conclude` -->\n"));
+    live.insert("no-cut".into(), SET_CUT_DEMO.replace("- **cut 1 `a`**: 一\n- **cut 3 `name-a`**: 第三刀\n", "- 一般細節\n"));
+    live.insert("twin".into(), SET_CUT_DEMO.replace("cut 1 `a`", "Cut 3 `a`"));
+    live.insert("copy".into(), format!("{SET_CUT_DEMO}\n**Rationale**: 理由。\n\n- **cut 3 `name-a`**: 第三刀\n"));
+    live.insert("label-cut".into(), SET_CUT_DEMO.replace("**Decision**: 分刀。\n\n- **cut 1 `a`**: 一\n", "**Decision**: - **cut 1 `a`**: 一\n"));
+    drop(live);
+    store.archived_discussions.borrow_mut().insert("old-talk".into(), SET_CUT_DEMO.replace("talk-a", "old-talk"));
+    let before = store.discussions.borrow().clone();
+    let rows: &[(&str, &str, &[&str], ErrorCode, &str)] = &[
+        ("a/b", "cut 3", &["b"], ErrorCode::InvalidArgv, "one name"),
+        ("..", "cut 3", &["b"], ErrorCode::InvalidArgv, "one name"),
+        ("talk-a", "cut 3", &["Add X"], ErrorCode::InvalidArgv, "Add X"),
+        ("talk-a", "cut 3", &[], ErrorCode::InvalidArgv, "no change name"),
+        ("ghost", "cut 3", &["b"], ErrorCode::NotFound, "discussion 'ghost' not found"),
+        (
+            "old-talk",
+            "cut 1",
+            &["b"],
+            ErrorCode::Refused,
+            "discussion 'old-talk' is archived — run `speclink discuss restore old-talk` to change its cuts",
+        ),
+        ("open-talk", "cut 1", &["b"], ErrorCode::NotFound, "no cuts"),
+        ("no-cut", "cut 1", &["b"], ErrorCode::NotFound, "no cuts"),
+        ("talk-a", "cut 9", &["b"], ErrorCode::NotFound, "its cuts: cut 1, cut 3"),
+        ("twin", "cut 3", &["b"], ErrorCode::Refused, "more than one cut numbered"),
+        // 同一行在結論裡出現兩次、刀不在 `- ` 起頭的一行：都是 refused，訊息各說各的原因。
+        ("copy", "cut 3", &["b"], ErrorCode::Refused, "appears more than once"),
+        ("label-cut", "cut 1", &["b"], ErrorCode::Refused, "cannot be rewritten in place"),
+    ];
+    for (slug, cut, changes, code, needle) in rows {
+        let err = set_cut(&store, slug, cut, changes).expect_err("refused");
+        assert_eq!(err.code, *code, "{slug} {cut} {changes:?}: {}", err.message);
+        assert!(err.message.contains(needle), "{slug} {cut} {changes:?}: {}", err.message);
+    }
+    assert_eq!(*store.discussion_writes.borrow(), 0, "zero writes");
+    assert_eq!(*store.discussions.borrow(), before);
+}
+
+#[test]
+fn discuss_set_cut_shows_a_hook_its_three_params() {
+    let cmd = Command::DiscussSetCut { slug: "talk-a".into(), cut: "cut 3".into(), changes: vec!["b".into(), "c".into()] };
+    assert_eq!(cmd.name(), "discuss-set-cut");
+    assert_eq!(cmd.params(), serde_json::json!({ "slug": "talk-a", "cut": "cut 3", "changes": ["b", "c"] }));
+}
+
 #[test]
 fn discuss_discard_reports_discussion_discarded() {
     let store = TestStore::with_live_discussion(
@@ -3128,6 +3781,7 @@ fn event_kind_table_matches_the_spec_coverage_table() {
         ),
         (DomainEvent::DiscussionArchived { slug: s("d"), occurred_at: at }, "discussion-archived"),
         (DomainEvent::DiscussionRestored { slug: s("d"), occurred_at: at }, "discussion-restored"),
+        (DomainEvent::DiscussionCutSet { slug: s("d"), cut: s("cut 1"), occurred_at: at }, "discussion-cut-set"),
         (DomainEvent::LanguageReplaced { occurred_at: at }, "language-replaced"),
         (DomainEvent::WorkflowConfigChanged { keys: vec![s("tdd")], occurred_at: at }, "workflow-config-changed"),
         (
@@ -3150,8 +3804,12 @@ fn event_kind_table_matches_the_spec_coverage_table() {
             DomainEvent::ChangeLanded { change: s("c"), commit: s("0123456"), branch: None, occurred_at: at },
             "change-landed",
         ),
+        (
+            DomainEvent::StampsCarried { change: s("c"), commit: s("0123456"), stations: vec![crate::station::StationId::Review], occurred_at: at },
+            "stamps-carried",
+        ),
     ];
-    assert_eq!(table.len(), 37, "the coverage table has all 37 event kinds");
+    assert_eq!(table.len(), 39, "the coverage table has all 39 event kinds");
     for (event, kind) in &table {
         assert_eq!(event.kind(), *kind, "for {event:?}");
     }
@@ -3216,6 +3874,7 @@ fn command_inputs_carry_no_actor_or_policy_fields() {
         Command::DiscussSeal { slug: _, change: _, last: _ } => {}
         Command::DiscussArchive { slug: _ } => {}
         Command::DiscussRestore { slug: _ } => {}
+        Command::DiscussSetCut { slug: _, cut: _, changes: _ } => {}
         Command::DiscussDiscard { slug: _, force: _ } => {}
         Command::ReviewAddRound { change: _, content: _ } => {}
         Command::ReviewShow { change: _ } => {}
@@ -3234,6 +3893,7 @@ fn command_inputs_carry_no_actor_or_policy_fields() {
             missing: _,
         } => {}
         Command::VerifyDiscard { change: _ } => {}
+        Command::StampCarry { change: _, head_commit: _, stations: _ } => {}
         Command::WorkflowConfigShow => {}
         Command::WorkflowConfigEdit { edit: _, dry_run: _ } => {}
         Command::WorkflowConfigReplace { content: _ } => {}
@@ -3352,5 +4012,271 @@ fn discussion_created_by_follows_context_actor_only() {
             "the discussion creator stamp follows the context actor"
         ),
         other => panic!("expected a discuss-new outcome, got {other:?}"),
+    }
+}
+
+// === 沿用章的引擎命令（spec command-runtime「沿用章的引擎命令」；remote-stale-stamp-guard D5、D7） ===
+
+mod stamp_carry {
+    use super::*;
+    use crate::station::{content_fingerprint, CarryFile, CarryState, CarryStatus, StationId, REVIEW_DOC, VERIFY_DOC};
+
+    const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+    const APP: &str = "app.txt";
+    const KEPT: &str = "src/kept.rs";
+
+    fn old() -> String {
+        content_fingerprint("stamped")
+    }
+
+    fn new() -> String {
+        content_fingerprint("merged")
+    }
+
+    /// 兩站都有章，涵蓋 `app.txt` 與 `src/kept.rs`，指紋都是 [`old`]。
+    fn stamped() -> TestStore {
+        let hash = old();
+        let block = |p: &str| {
+            format!(
+                "{p}_at: 2026-12-20T10:00:00+08:00\n{p}_by: R <r@example.com>\n{p}_tasks_total: 1\n{p}_rounds: 2\n\
+                 {p}_scope:\n  - path: {APP}\n    hash: {hash}\n  - path: {KEPT}\n    hash: {hash}\n"
+            )
+        };
+        let store = TestStore::with_meta("demo", &format!("{META}{}{}", block("reviewed"), block("verified")));
+        store.put_artifact("demo", "tasks.md", "- [x] 1 a\n");
+        store
+    }
+
+    /// [`stamped`] 而驗證站沒有章。
+    fn review_stamped() -> TestStore {
+        let store = stamped();
+        let review_only = store.meta("demo").split("verified_at").next().unwrap().to_string();
+        store.metas.borrow_mut().insert("demo".to_string(), review_only);
+        store
+    }
+
+    fn add_round(store: &TestStore, doc: &str, scope: &str) {
+        let st = if doc == REVIEW_DOC { &REVIEW } else { &VERIFY };
+        crate::station::add_round(st, store, "demo", &format!("**Scope**: {scope}\n")).expect("a recheck round");
+    }
+
+    fn file(path: &str, status: CarryStatus, hash: Option<String>, recorded: Option<String>) -> CarryFile {
+        CarryFile { path: path.to_string(), status, hash, recorded }
+    }
+
+    /// 一站的判定：`app.txt` 是 `app`，`src/kept.rs` 沒有變。
+    fn station(id: StationId, app: CarryFile) -> StampVerdicts {
+        let kept = file(KEPT, CarryStatus::Unchanged, Some(old()), Some(old()));
+        StampVerdicts { station: id, ticket_rounds: None, files: vec![app, kept] }
+    }
+
+    fn same_edit() -> CarryFile {
+        file(APP, CarryStatus::SameEdit, Some(new()), Some(old()))
+    }
+
+    fn both(app: CarryFile) -> Vec<StampVerdicts> {
+        vec![station(StationId::Review, app.clone()), station(StationId::Verify, app)]
+    }
+
+    fn cmd(stations: Vec<StampVerdicts>) -> Command {
+        Command::StampCarry { change: "demo".to_string(), head_commit: HEAD.to_string(), stations }
+    }
+
+    fn state_of(outcome: CommandOutcome) -> CarryState {
+        StampCarryOutcome::try_from(outcome).expect("a stamp-carry outcome").state
+    }
+
+    /// 儲存裡會被沿用改到的全部文件，與寫入的次數。
+    fn snapshot(store: &TestStore) -> (String, Option<String>, Option<String>, u32, u32) {
+        (
+            store.meta("demo"),
+            store.read_artifact("demo", REVIEW_DOC),
+            store.read_artifact("demo", VERIFY_DOC),
+            *store.meta_writes.borrow(),
+            *store.artifact_writes.borrow(),
+        )
+    }
+
+    /// 拒絕的訊息：代碼是 `code`，什麼都沒寫。拒絕沒有事件：`execute` 的錯誤不帶事件。
+    fn refused(store: &TestStore, cmd: Command, code: ErrorCode, what: &str) -> String {
+        let before = snapshot(store);
+        let err = execute(store, &ExecutionContext::default(), cmd).expect_err(what);
+        assert_eq!(err.code, code, "{what}: {}", err.message);
+        assert_eq!(snapshot(store), before, "{what}: nothing was written");
+        err.message
+    }
+
+    #[test]
+    fn a_carry_updates_both_stamps_and_reports_one_event() {
+        // Scenario「沿用回報一筆事件」。
+        let store = stamped();
+        let (outcome, events) = ok(&store, cmd(both(same_edit())));
+        assert_eq!(state_of(outcome), CarryState::Carried);
+        match &events[..] {
+            [DomainEvent::StampsCarried { change, commit, stations, .. }] => {
+                assert_eq!((change.as_str(), commit.as_str()), ("demo", HEAD));
+                assert_eq!(stations, &[StationId::Review, StationId::Verify]);
+            }
+            other => panic!("expected one stamps-carried event, got {other:?}"),
+        }
+        let meta = crate::model::ChangeMeta::from_text(Some(&store.meta("demo"))).expect("meta parses");
+        for st in [&REVIEW, &VERIFY] {
+            let stamp = meta.stamp(st);
+            let scope: Vec<_> = stamp.scope.iter().map(|e| (e.path.as_str(), e.hash.clone())).collect();
+            assert_eq!(scope, [(APP, new()), (KEPT, old())], "{}", st.noun);
+            assert_eq!(stamp.commit, Some(HEAD), "{}", st.noun);
+            assert!(stamp.carried_at.is_some(), "{}", st.noun);
+            // 當初那次檢查的事實不變。
+            assert_eq!((stamp.by, stamp.tasks_total, stamp.rounds), (Some("R <r@example.com>"), Some(1), Some(2)));
+        }
+    }
+
+    #[test]
+    fn a_recheck_ticket_is_consumed_and_only_the_stamped_station_is_named() {
+        let store = review_stamped();
+        add_round(&store, REVIEW_DOC, &format!("{APP}, src/fix.rs"));
+        let mut review = station(StationId::Review, file(APP, CarryStatus::Rechecked, Some(new()), Some(old())));
+        review.ticket_rounds = Some(1);
+        // 檔案的順序不影響寫下的章：一律照路徑排。
+        review.files.insert(0, file("src/fix.rs", CarryStatus::Rechecked, Some(new()), None));
+        let (outcome, events) = ok(&store, cmd(vec![review]));
+        assert_eq!(state_of(outcome), CarryState::Carried);
+        assert!(!store.artifact_exists("demo", REVIEW_DOC), "the ticket is consumed");
+        assert!(matches!(&events[..], [DomainEvent::StampsCarried { stations, .. }] if *stations == [StationId::Review]));
+        let meta = crate::model::ChangeMeta::from_text(Some(&store.meta("demo"))).expect("meta parses");
+        let paths: Vec<_> = meta.reviewed_scope.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(paths, [APP, "src/fix.rs", KEPT]);
+        assert_eq!(meta.reviewed_rounds, Some(3));
+    }
+
+    #[test]
+    fn nothing_to_carry_and_a_file_to_recheck_write_nothing_and_report_no_event() {
+        let unchanged = file(APP, CarryStatus::Unchanged, Some(old()), Some(old()));
+        let changed = file(APP, CarryStatus::Changed, Some(new()), Some(old()));
+        // 合併後才多出來的檔：章與工單都沒有涵蓋它。
+        let mut outside = both(changed.clone());
+        outside[1].files.push(file("src/y.rs", CarryStatus::Changed, Some(new()), None));
+        for (stations, state) in [
+            (both(unchanged), CarryState::Unchanged),
+            (both(changed), CarryState::NeedsRecheck),
+            (outside, CarryState::NeedsRecheck),
+        ] {
+            let store = stamped();
+            let before = snapshot(&store);
+            let (outcome, events) = ok(&store, cmd(stations));
+            assert_eq!(state_of(outcome), state);
+            assert!(events.is_empty(), "{state:?}: {events:?}");
+            assert_eq!(snapshot(&store), before, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn what_the_local_command_refuses_is_refused_with_the_same_message() {
+        type Break = fn(&TestStore);
+        let breaks: [(&str, Break); 5] = [
+            ("no stamp", |store| {
+                store.metas.borrow_mut().insert("demo".to_string(), META.to_string());
+            }),
+            ("an open code task", |store| store.put_artifact("demo", "tasks.md", "- [ ] 1 a\n")),
+            ("another task count", |store| store.put_artifact("demo", "tasks.md", "- [x] 1 a\n- [x] 2 b\n")),
+            ("a must-fix finding", |store| {
+                add_round(store, VERIFY_DOC, &format!("{APP}\n\n- [WARNING] {APP} — fragile"));
+            }),
+            ("a ticket that does not parse", |store| store.put_artifact("demo", REVIEW_DOC, "# Review — demo\n")),
+        ];
+        for (what, break_it) in breaks {
+            let store = stamped();
+            break_it(&store);
+            let local = crate::station::carry_gate(&store, "demo").err().expect(what).to_string();
+            assert_eq!(refused(&store, cmd(both(same_edit())), ErrorCode::Refused, what), local, "{what}");
+        }
+        let ghost = Command::StampCarry { change: "ghost".into(), head_commit: HEAD.into(), stations: both(same_edit()) };
+        assert!(refused(&stamped(), ghost, ErrorCode::NotFound, "no such change").contains("ghost"));
+    }
+
+    #[test]
+    fn verdicts_of_other_stamps_or_another_ticket_are_refused_with_zero_writes() {
+        // Scenario「判定對不上目前的章」與 D5 的 409 各列。每一則都請呼叫端重跑。
+        let stale = file(APP, CarryStatus::SameEdit, Some(new()), Some(content_fingerprint("an older stamp")));
+        let unseen = file(APP, CarryStatus::SameEdit, Some(new()), Some(old()));
+        let mut missing_file = both(same_edit());
+        missing_file[0].files.pop();
+        let mut extra_file = both(same_edit());
+        extra_file[1].files.push(file("src/y.rs", CarryStatus::SameEdit, Some(new()), Some(old())));
+        // 章裡沒有 src/y.rs，判定卻看到它的指紋：判定之後章被重蓋過。
+        let mut dropped_file = both(file(APP, CarryStatus::Changed, Some(new()), Some(old())));
+        dropped_file[0].files.push(file("src/y.rs", CarryStatus::Changed, Some(new()), Some(old())));
+        let mut seen_ticket = both(same_edit());
+        seen_ticket[0].ticket_rounds = Some(1);
+        let cases = [
+            ("a station is missing", vec![station(StationId::Review, same_edit())], "verify"),
+            ("no station at all", vec![], "review"),
+            ("another fingerprint", both(stale), APP),
+            ("a covered file has no verdict", missing_file, KEPT),
+            ("a file nothing covers", extra_file, "src/y.rs"),
+            ("a file the stamp dropped", dropped_file, "src/y.rs"),
+            ("a ticket that is gone", seen_ticket, "ticket"),
+        ];
+        for (what, stations, named) in cases {
+            let message = refused(&stamped(), cmd(stations), ErrorCode::Refused, what);
+            assert!(message.contains(named), "{what}: {message}");
+            assert!(message.contains("nothing was carried over"), "{what}: {message}");
+            assert!(message.contains("speclink review carry"), "{what}: {message}");
+        }
+        // 只有一站有章時，多送一站。
+        let store = review_stamped();
+        refused(&store, cmd(both(same_edit())), ErrorCode::Refused, "one station too many");
+        // 判定之後別人開了工單，或同一張工單多了一輪：範圍一樣也不能消耗它。
+        let store = stamped();
+        add_round(&store, VERIFY_DOC, APP);
+        refused(&store, cmd(both(unseen)), ErrorCode::Refused, "a ticket nobody read");
+        add_round(&store, VERIFY_DOC, APP);
+        let mut one_round = both(same_edit());
+        one_round[1].ticket_rounds = Some(1);
+        let message = refused(&store, cmd(one_round), ErrorCode::Refused, "another round");
+        assert!(message.contains("2 round(s)"), "{message}");
+    }
+
+    #[test]
+    fn verdicts_that_contradict_themselves_are_invalid_argv_with_zero_writes() {
+        // D5 的 400 各列。
+        let hash = |text: &str| Some(text.to_string());
+        let mut twice = both(same_edit());
+        twice[0].files.push(same_edit());
+        let station_twice = [both(same_edit()), both(same_edit())].concat();
+        let cases = [
+            ("unchanged with another fingerprint", both(file(APP, CarryStatus::Unchanged, Some(new()), Some(old())))),
+            ("unchanged and gone", both(file(APP, CarryStatus::Unchanged, None, Some(old())))),
+            ("the same edit and gone", both(file(APP, CarryStatus::SameEdit, None, Some(old())))),
+            ("rechecked with no ticket", both(file(APP, CarryStatus::Rechecked, Some(new()), Some(old())))),
+            ("one path twice", twice),
+            ("one station twice", station_twice),
+            ("a short fingerprint", both(file(APP, CarryStatus::SameEdit, hash("abc123"), Some(old())))),
+            ("an upper-case fingerprint", both(file(APP, CarryStatus::SameEdit, Some(new().to_uppercase()), Some(old())))),
+            ("a fingerprint with a newline", both(file(APP, CarryStatus::Changed, Some(format!("{}\n", new())), Some(old())))),
+        ];
+        for (what, stations) in cases {
+            refused(&stamped(), cmd(stations), ErrorCode::InvalidArgv, what);
+        }
+        // 不在工單裡的檔說自己複查過：工單在，但沒有看過它。
+        let store = stamped();
+        add_round(&store, REVIEW_DOC, KEPT);
+        let mut claimed = both(same_edit());
+        claimed[0] = station(StationId::Review, file(APP, CarryStatus::Rechecked, Some(new()), Some(old())));
+        claimed[0].ticket_rounds = Some(1);
+        let message = refused(&store, cmd(claimed), ErrorCode::InvalidArgv, "a recheck nobody did");
+        assert!(message.contains(APP), "{message}");
+
+        for commit in ["", "abc12", "not-a-commit", "0123456789\nowner: me"] {
+            let bad = Command::StampCarry { change: "demo".into(), head_commit: commit.into(), stations: both(same_edit()) };
+            refused(&stamped(), bad, ErrorCode::InvalidArgv, commit);
+        }
+    }
+
+    #[test]
+    fn a_metadata_that_does_not_parse_is_invalid_config() {
+        let store = stamped();
+        store.metas.borrow_mut().insert("demo".to_string(), "schema: [\n".to_string());
+        refused(&store, cmd(both(same_edit())), ErrorCode::InvalidConfig, "a corrupt metadata");
     }
 }

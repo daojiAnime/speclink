@@ -17,7 +17,7 @@ import { changeList, sharedBoardRequirement } from "./helpers/changeList";
 import { fakeRemoteDs, fakeRemoteSession, REMOTE_KEY } from "./helpers/remoteFixtures";
 
 // reader 寫入面的角色停用說明（server-reader-write-guard D5）。
-const ROLE = "你的角色為檢視者，只能查看";
+const ROLE = "你的角色为查看者，只能查看";
 
 // Tauri 事件層 mock（App 的 session 事件訂閱走它）。
 vi.mock("@tauri-apps/api/event", () => ({
@@ -43,6 +43,7 @@ function fakeWorkspace() {
     projectStats: vi.fn().mockResolvedValue({ pendingWrapUp: 0 }),
     watchWorkspace: vi.fn().mockResolvedValue(undefined),
     pickFolder: vi.fn().mockResolvedValue(null),
+    saveRecentProjects: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -105,12 +106,12 @@ function renderLocalApp(ds: SpeclinkDataSource) {
   );
 }
 
-/** 展開詳情頁的「⋯」選單，回傳「刪除」項。 */
+/** 展開詳情頁的「⋯」選單，回傳「删除」項。 */
 async function openDeleteItem(): Promise<HTMLElement> {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   // 變更層動作經插槽進主區標題列（desktop-detail-doc-tree design D3）。
-  await user.click(within(screen.getByTestId("main-titlebar")).getByRole("button", { name: "更多動作" }));
-  return screen.findByRole("menuitem", { name: /刪除/ });
+  await user.click(within(screen.getByTestId("main-titlebar")).getByRole("button", { name: "更多操作" }));
+  return screen.findByRole("menuitem", { name: /删除/ });
 }
 
 /** 收起「⋯」選單（Esc 先給選單，詳情頁維持開啟）。 */
@@ -134,7 +135,7 @@ describe("remote 分頁的 capability 停用", () => {
     const ds = fakeRemoteDs();
     renderRemoteApp(ds);
     await waitFor(() => expect(screen.getByText("remote-change")).toBeTruthy());
-    const input = screen.getByPlaceholderText("搜尋看板卡片…") as HTMLInputElement;
+    const input = screen.getByPlaceholderText("搜索看板卡片…") as HTMLInputElement;
     expect(input.disabled).toBe(false);
     fireEvent.change(input, { target: { value: "needle" } });
     await waitFor(() => expect(ds.searchWorkspace).toHaveBeenCalledWith("needle"));
@@ -144,7 +145,7 @@ describe("remote 分頁的 capability 停用", () => {
     const ds = fakeRemoteDs();
     renderRemoteApp(ds);
     await waitFor(() => expect(screen.getByText("remote-change")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "已封存" }));
+    fireEvent.click(screen.getByRole("button", { name: "已归档" }));
     await waitFor(() => expect(screen.getByText("remote-old")).toBeTruthy());
     expect(screen.queryByTestId("archived-unavailable")).toBeNull();
     expect(ds.listArchived).toHaveBeenCalled();
@@ -154,8 +155,8 @@ describe("remote 分頁的 capability 停用", () => {
     const ds = fakeRemoteDs();
     renderRemoteApp(ds);
     await waitFor(() => expect(screen.getByText("remote-change")).toBeTruthy());
-    const aside = screen.getByRole("navigation", { name: "專案導覽" });
-    fireEvent.click(within(aside).getByRole("button", { name: "規格" }));
+    const aside = screen.getByRole("navigation", { name: "项目导航" });
+    fireEvent.click(within(aside).getByRole("button", { name: "规范" }));
     await waitFor(() => expect(screen.getByText("auth")).toBeTruthy());
     fireEvent.click(screen.getByText("auth"));
     await waitFor(() => expect(screen.getByText("Remote canonical truth.")).toBeTruthy());
@@ -169,7 +170,7 @@ describe("remote 分頁的 capability 停用", () => {
     const analyze = (await screen.findByRole("button", { name: /分析/ })) as HTMLButtonElement;
     expect(analyze.disabled).toBe(true);
     expect(analyze.title).toContain("validate/analyze");
-    const archive = within(screen.getByTestId("main-titlebar")).getByRole("button", { name: "封存" }) as HTMLButtonElement;
+    const archive = within(screen.getByTestId("main-titlebar")).getByRole("button", { name: "归档" }) as HTMLButtonElement;
     expect(archive.disabled).toBe(false);
     // 刪除在「⋯」選單：停用時項目下方灰字為能力缺口原因。
     const del = await openDeleteItem();
@@ -211,7 +212,7 @@ describe("remote 分頁的 capability 停用", () => {
     fireEvent.click(screen.getByText("remote-change"));
     await waitFor(() => expect(ds.changeMeta).toHaveBeenCalledWith("remote-change"));
     // 抽屜正常開啟（封存鈕在）且建立者列缺席。
-    await screen.findByRole("button", { name: "封存" });
+    await screen.findByRole("button", { name: "归档" });
     expect(screen.queryByText("Remote Creator")).toBeNull();
   });
 
@@ -220,22 +221,22 @@ describe("remote 分頁的 capability 停用", () => {
     renderRemoteApp(ds);
     await screen.findByText("remote-change");
     fireEvent.click(screen.getByText("remote-change"));
-    fireEvent.click(await screen.findByRole("button", { name: "封存" }));
+    fireEvent.click(await screen.findByRole("button", { name: "归档" }));
 
     let dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/server 上的 scope：Demo\/backend/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(ds.runVerb).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "封存" }));
+    fireEvent.click(screen.getByRole("button", { name: "归档" }));
     dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "封存" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "归档" }));
     await waitFor(() => expect(ds.runVerb).toHaveBeenCalledWith("archive", "remote-change"));
   });
 
   // --- spec desktop-app「remote 專案的審查與驗證標示」（station-status-and-landing D7）---
 
-  /** remote 清單：四個已就緒的變更，審查站各一種狀態；`verified` 另帶驗證站的章。 */
+  /** remote 清單：四個已就绪的變更，审查站各一種狀態；`verified` 另帶验证站的章。 */
   function stationDs(over: Partial<SpeclinkDataSource> = {}) {
     const ready = { status: "in-progress", totalTasks: 2, completedTasks: 2 } as const;
     return fakeRemoteDs({
@@ -259,12 +260,12 @@ describe("remote 分頁的 capability 停用", () => {
   it("remote 卡片依關卡資料顯示既有的標示，沒有資料時沒有標示", async () => {
     renderRemoteApp(stationDs());
     await screen.findByText("under-review");
-    expect(within(cardOf("under-review")).getByLabelText("審查中")).toBeTruthy();
-    expect(within(cardOf("reviewed-change")).getByLabelText("已審查")).toBeTruthy();
-    expect(within(cardOf("reviewed-change")).getByLabelText("已驗證")).toBeTruthy();
-    expect(within(cardOf("changed-since")).getByLabelText("已審查·其後有變動")).toBeTruthy();
+    expect(within(cardOf("under-review")).getByLabelText("审查中")).toBeTruthy();
+    expect(within(cardOf("reviewed-change")).getByLabelText("已审查")).toBeTruthy();
+    expect(within(cardOf("reviewed-change")).getByLabelText("已验证")).toBeTruthy();
+    expect(within(cardOf("changed-since")).getByLabelText("已审查·其后有变动")).toBeTruthy();
     const plain = cardOf("no-station-data");
-    for (const label of ["審查中", "已審查", "已審查·其後有變動", "驗證中", "已驗證"]) {
+    for (const label of ["审查中", "已审查", "已审查·其后有变动", "验证中", "已验证"]) {
       expect(within(plain).queryByLabelText(label), label).toBeNull();
     }
   });
@@ -274,15 +275,15 @@ describe("remote 分頁的 capability 停用", () => {
     const ds = stationDs({ archiveCarry });
     renderRemoteApp(ds);
     fireEvent.click(await screen.findByText("under-review"));
-    fireEvent.click(await screen.findByRole("button", { name: "封存" }));
+    fireEvent.click(await screen.findByRole("button", { name: "归档" }));
 
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("此變更審查中")).toBeTruthy();
-    for (const option of ["前往完成蓋章", "放棄審查", "照樣帶走"]) {
+    expect(within(dialog).getByText("此变更审查中")).toBeTruthy();
+    for (const option of ["前往完成盖章", "放弃审查", "照常带走"]) {
       expect(within(dialog).getByRole("button", { name: option })).toBeTruthy();
     }
     expect(archiveCarry).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "照樣帶走" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "照常带走" }));
     await waitFor(() => expect(archiveCarry).toHaveBeenCalledWith("under-review", true, false));
     expect(ds.runVerb).not.toHaveBeenCalled();
   });
@@ -292,11 +293,11 @@ describe("remote 分頁的 capability 停用", () => {
     const ds = stationDs({ archiveCarry });
     renderRemoteApp(ds);
     fireEvent.click(await screen.findByText("no-station-data"));
-    fireEvent.click(await screen.findByRole("button", { name: "封存" }));
+    fireEvent.click(await screen.findByRole("button", { name: "归档" }));
 
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).queryByRole("button", { name: "照樣帶走" })).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "封存" }));
+    expect(within(dialog).queryByRole("button", { name: "照常带走" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "归档" }));
     await waitFor(() => expect(ds.runVerb).toHaveBeenCalledWith("archive", "no-station-data"));
     expect(archiveCarry).not.toHaveBeenCalled();
   });
@@ -331,7 +332,7 @@ describe("reader 的停用說明依連線狀態（server-reader-write-guard D5�
     setDepends: false,
     claim: false,
   };
-  const OFFLINE = "目前為 stale 唯讀狀態——恢復連線後才能寫入";
+  const OFFLINE = "当前为 stale 只读状态——恢复连接后才能写入";
 
   it("online 時寫入面說明指出角色，離線後改為離線版說明，恢復連線後回到角色說明", async () => {
     let pushState: ((event: RemoteConnectionStateEvent) => void) | undefined;
@@ -347,8 +348,8 @@ describe("reader 的停用說明依連線狀態（server-reader-write-guard D5�
     expect(screen.getByText(ROLE), "看板排序說明").toBeTruthy();
 
     fireEvent.click(screen.getByText("remote-change"));
-    const archive = (await screen.findByRole("button", { name: "封存" })) as HTMLButtonElement;
-    const claim = screen.getByRole("button", { name: /認領/ }) as HTMLButtonElement;
+    const archive = (await screen.findByRole("button", { name: "归档" })) as HTMLButtonElement;
+    const claim = screen.getByRole("button", { name: /认领/ }) as HTMLButtonElement;
     for (const button of [archive, claim]) {
       expect(button.disabled).toBe(true);
       expect(button.title).toBe(ROLE);
@@ -361,7 +362,7 @@ describe("reader 的停用說明依連線狀態（server-reader-write-guard D5�
       return reason;
     };
     expect(await deleteReason()).toBe(ROLE);
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     expect(await screen.findByTestId("tasks-unavailable")).toHaveProperty("textContent", ROLE);
 
     await waitFor(() => expect(pushState).toBeDefined());
@@ -387,9 +388,9 @@ describe("reader 的停用說明依連線狀態（server-reader-write-guard D5�
     renderRemoteApp(fakeRemoteDs({ claim: vi.fn() } as never), editorCaps);
     await waitFor(() => expect(screen.getByText("remote-change")).toBeTruthy());
     fireEvent.click(screen.getByText("remote-change"));
-    const archive = (await screen.findByRole("button", { name: "封存" })) as HTMLButtonElement;
+    const archive = (await screen.findByRole("button", { name: "归档" })) as HTMLButtonElement;
     expect(archive.disabled).toBe(false);
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /任務/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /任务/ }));
     await screen.findAllByRole("checkbox");
     expect(screen.queryByTestId("tasks-unavailable")).toBeNull();
     expect(screen.queryByText(ROLE)).toBeNull();
@@ -428,7 +429,7 @@ describe("排程分頁的前置編輯依 role（add-change-plan-remote D7）", (
     const cards = () => within(screen.getByTestId("board-cards"));
     await waitFor(() => expect(cards().getByText("remote-change")).toBeTruthy());
     fireEvent.click(cards().getByText("remote-change"));
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /排程/ }));
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /排期/ }));
     // 狀態卡的排程列也寫「第 2 波」——以排程分頁的波次卡為準。
     await waitFor(() =>
       expect(document.querySelector('[data-plan-section="wave"]')?.textContent).toContain("第 2 波"),
@@ -439,7 +440,7 @@ describe("排程分頁的前置編輯依 role（add-change-plan-remote D7）", (
     const ds = plannedDs();
     renderRemoteApp(ds, { setDepends: true });
     await openPlanTab();
-    expect(screen.getByRole("combobox", { name: "新增前置" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "添加前置" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "移除前置 base-change" }));
     await waitFor(() =>
       expect(ds.setDepends).toHaveBeenCalledWith("remote-change", ["base-change"], true),
@@ -456,11 +457,11 @@ describe("排程分頁的前置編輯依 role（add-change-plan-remote D7）", (
     expect(cards.map((c) => c.dataset.planSection)).toEqual(["wave", "depends", "overlaps", "archive"]);
     const depends = section("depends");
     expect(within(depends).getByText("base-change")).toBeTruthy();
-    expect(within(depends).getByText("等 1 項")).toBeTruthy();
+    expect(within(depends).getByText("等 1 项")).toBeTruthy();
     expect(within(depends).queryByRole("button", { name: /移除前置/ })).toBeNull();
-    expect(within(depends).queryByRole("combobox", { name: "新增前置" })).toBeNull();
+    expect(within(depends).queryByRole("combobox", { name: "添加前置" })).toBeNull();
     expect(within(section("overlaps")).getByText("other-change")).toBeTruthy();
-    expect(within(section("overlaps")).getByText("desktop-app › 看板與任務")).toBeTruthy();
+    expect(within(section("overlaps")).getByText("desktop-app › 看板與任务")).toBeTruthy();
     expect(within(section("archive")).getByText("other-change")).toBeTruthy();
   });
 });
@@ -471,7 +472,7 @@ describe("認領面依 capability 與模式呈現（remote-claim-ownership）", 
     renderRemoteApp(fakeRemoteDs({ claim } as never));
     await waitFor(() => expect(screen.getByText("remote-change")).toBeTruthy());
     fireEvent.click(screen.getByText("remote-change"));
-    const button = (await screen.findByRole("button", { name: /認領/ })) as HTMLButtonElement;
+    const button = (await screen.findByRole("button", { name: /认领/ })) as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     await waitFor(() => expect(claim).toHaveBeenCalledWith("remote-change"));
@@ -485,7 +486,7 @@ describe("認領面依 capability 與模式呈現（remote-claim-ownership）", 
     );
     await waitFor(() => expect(screen.getByText("remote-change")).toBeTruthy());
     fireEvent.click(screen.getByText("remote-change"));
-    const button = (await screen.findByRole("button", { name: /認領/ })) as HTMLButtonElement;
+    const button = (await screen.findByRole("button", { name: /认领/ })) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.title).toBe(ROLE);
     fireEvent.click(button);
@@ -508,18 +509,18 @@ describe("本地分頁不受影響（迴歸）", () => {
     } as never);
     renderLocalApp(ds);
     await waitFor(() => expect(screen.getByText("local-change")).toBeTruthy());
-    const input = screen.getByPlaceholderText("搜尋看板卡片…") as HTMLInputElement;
+    const input = screen.getByPlaceholderText("搜索看板卡片…") as HTMLInputElement;
     expect(input.disabled).toBe(false);
 
     fireEvent.click(screen.getByText("local-change"));
     const analyze = (await screen.findByRole("button", { name: /分析/ })) as HTMLButtonElement;
     expect(analyze.disabled).toBe(false);
     // claim 是 RemoteOnly 動詞——本地分頁連停用的入口都不長出來。
-    expect(screen.queryByRole("button", { name: /認領/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /认领/ })).toBeNull();
     const del = await openDeleteItem();
     expect(del.getAttribute("aria-disabled")).toBeNull();
     expect(menuReason(del)).toBe("");
-    expect(screen.queryByRole("button", { name: /認領/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /认领/ })).toBeNull();
     // 本地照常打 listArchived（capability 全真）。
     expect(ds.listArchived).toHaveBeenCalled();
   });

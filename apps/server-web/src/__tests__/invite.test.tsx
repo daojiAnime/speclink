@@ -42,15 +42,15 @@ beforeEach(() => {
 describe("邀請接受流程", () => {
   it("有效邀請顯示 email 與設定密碼表單", async () => {
     renderAt("/invite/tok123", makeClient());
-    expect(await screen.findByRole("heading", { level: 1, name: "接受邀請" })).toBeTruthy();
-    expect(screen.getByText("為 invitee@example.com 設定登入密碼；建立後會直接登入。")).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "接受邀请" })).toBeTruthy();
+    expect(screen.getByText("为 invitee@example.com 设置登录密码；创建后会直接登录。")).toBeTruthy();
     // 密碼欄上方兩列唯讀資訊：電子郵件與伺服器。
-    const info = screen.getByText("伺服器").closest("dl") as HTMLElement;
-    expect(within(info).getByText("電子郵件")).toBeTruthy();
+    const info = screen.getByText("服务器").closest("dl") as HTMLElement;
+    expect(within(info).getByText("电子邮箱")).toBeTruthy();
     expect(within(info).getByText("invitee@example.com")).toBeTruthy();
     expect(within(info).getByText(window.location.host)).toBeTruthy();
-    expect(screen.getByLabelText(/密碼|password/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /建立帳號|接受邀請|設定密碼/ })).toBeTruthy();
+    expect(screen.getByLabelText(/密码|password/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /创建账号|接受邀请|設定密码/ })).toBeTruthy();
   });
 
   it("提交密碼呼叫 acceptInvitation 並帶 token 與密碼", async () => {
@@ -58,8 +58,8 @@ describe("邀請接受流程", () => {
     const client = makeClient({ acceptInvitation });
     renderAt("/invite/tok123", client);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText(/密碼|password/i), "hunter2password");
-    await user.click(screen.getByRole("button", { name: /建立帳號|接受邀請|設定密碼/ }));
+    await user.type(await screen.findByLabelText(/密码|password/i), "hunter2password");
+    await user.click(screen.getByRole("button", { name: /创建账号|接受邀请|設定密码/ }));
     await waitFor(() => expect(acceptInvitation).toHaveBeenCalledOnce());
     expect(acceptInvitation).toHaveBeenCalledWith(
       "tok123",
@@ -70,12 +70,12 @@ describe("邀請接受流程", () => {
   it("無效邀請顯示邀請無效，且無設定密碼表單", async () => {
     const client = makeClient({
       getInvitation: vi.fn(async () => {
-        throw new WebApiError(404, "invalid_invitation", "邀請無效");
+        throw new WebApiError(404, "invalid_invitation", "邀请无效");
       }),
     });
     renderAt("/invite/bad", client);
     const notice = await screen.findByRole("alert");
-    expect(within(notice).getByRole("heading", { level: 1, name: "邀請無效" })).toBeTruthy();
+    expect(within(notice).getByRole("heading", { level: 1, name: "邀请无效" })).toBeTruthy();
     expect(notice.querySelector("svg")?.getAttribute("class")).toContain("text-status-warning");
     expect(document.querySelectorAll("input")).toHaveLength(0);
   });
@@ -83,14 +83,14 @@ describe("邀請接受流程", () => {
   it("接受失敗的欄位錯誤以 role=alert 宣告", async () => {
     const client = makeClient({
       acceptInvitation: vi.fn(async () => {
-        throw new WebApiError(400, "validation_error", "密碼太短", { password: "密碼至少 8 碼" });
+        throw new WebApiError(400, "validation_error", "密码太短", { password: "密码至少 8 碼" });
       }),
     });
     renderAt("/invite/tok123", client);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText(/密碼|password/i), "x");
-    await user.click(screen.getByRole("button", { name: /建立帳號|接受邀請|設定密碼/ }));
+    await user.type(await screen.findByLabelText(/密码|password/i), "x");
+    await user.click(screen.getByRole("button", { name: /创建账号|接受邀请|設定密码/ }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("密碼至少 8 碼");
+    expect(alert.textContent).toContain("密码至少 8 碼");
   });
 });

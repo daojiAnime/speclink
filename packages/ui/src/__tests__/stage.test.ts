@@ -47,10 +47,10 @@ describe("changeStage（標記驅動）", () => {
 describe("changeStage（清單帶的階段）", () => {
   it.each([
     // [stage, totalTasks, completedTasks, startedAt, expected]
-    ["ready", 3, 1, undefined, "ready"], // stage 為 ready、任務 1/3——以清單的值為準
-    [undefined, 3, 3, undefined, "ready"], // 沒有 stage、任務 3/3——自己算
-    [undefined, 3, 0, "2026-11-24", "in-progress"], // 沒有 stage、任務 0/3、有 startedAt
-    ["paused", 3, 0, undefined, "proposed"], // 不認得的值、任務 0/3、沒有 startedAt——自己算
+    ["ready", 3, 1, undefined, "ready"], // stage 為 ready、任务 1/3——以清單的值為準
+    [undefined, 3, 3, undefined, "ready"], // 沒有 stage、任务 3/3——自己算
+    [undefined, 3, 0, "2026-11-24", "in-progress"], // 沒有 stage、任务 0/3、有 startedAt
+    ["paused", 3, 0, undefined, "proposed"], // 不認得的值、任务 0/3、沒有 startedAt——自己算
   ] as const)("stage=%s total=%i done=%i started=%s → %s", (stage, total, done, startedAt, expected) => {
     expect(changeStage({ ...ci(total, done, startedAt), stage })).toBe(expected);
   });
@@ -204,7 +204,7 @@ describe("planRequirementOverlap / planArchiveAfter（排程新欄位讀取入�
   const row = {
     change: "add-b",
     capability: "desktop-app",
-    requirement: "看板與任務",
+    requirement: "看板與任务",
     ownOperation: "MODIFIED",
     otherOperation: "MODIFIED",
     conflict: false,

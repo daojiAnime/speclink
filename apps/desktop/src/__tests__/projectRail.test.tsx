@@ -101,8 +101,8 @@ describe("ProjectRail", () => {
   });
 
   it("CJK 顯示名取第一個字", () => {
-    renderRail({ tabs: [{ locator: local("/w/規格"), name: "規格中心" }], activeKey: null });
-    expect(screen.getByRole("tab").textContent).toBe("規");
+    renderRail({ tabs: [{ locator: local("/w/规范"), name: "规范中心" }], activeKey: null });
+    expect(screen.getByRole("tab").textContent).toBe("规");
   });
 
   it("點背景方塊以其 locator key 呼叫 onActivate；點作用中方塊不動作", () => {
@@ -118,7 +118,7 @@ describe("ProjectRail", () => {
     const { actions } = renderRail({ onActivate });
     fireEvent.contextMenu(square(KEY_BETA));
     expect(screen.getAllByRole("menuitem")).toHaveLength(6);
-    fireEvent.click(screen.getByRole("menuitem", { name: /^關閉專案/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^关闭项目/ }));
     expect(actions.close).toHaveBeenCalledWith(KEY_BETA);
     expect(onActivate).not.toHaveBeenCalled();
   });
@@ -199,7 +199,7 @@ describe("ProjectRail", () => {
     fireEvent.focus(screen.getByRole("tab"));
     const tip = await screen.findByRole("tooltip");
     expect(tip.textContent).toContain("Demo/backend");
-    expect(tip.textContent).toContain("已連接 checkout：/work/backend");
+    expect(tip.textContent).toContain("已连接 checkout：/work/backend");
   });
 
   it("remote 無 checkout：tooltip 顯示連線名稱加 Project/Repo", async () => {
@@ -253,7 +253,7 @@ describe("ProjectRail", () => {
     expect(onActivate).toHaveBeenCalledWith("remote:c1/demo/backend");
     fireEvent.focus(tab);
     const tip = await screen.findByRole("tooltip");
-    expect(tip.textContent).toContain("無法連線");
+    expect(tip.textContent).toContain("无法连接");
     expect(tip.textContent).not.toContain("technical detail");
   });
 
@@ -306,13 +306,13 @@ describe("ProjectRail", () => {
     const dot = denied.querySelector("[data-tab-dot]") as HTMLElement;
     expect(dot.className).toContain("bg-destructive");
     expect(dot.className).not.toContain("status-warning");
-    expect(denied.getAttribute("aria-label")).toContain("存取遭拒");
+    expect(denied.getAttribute("aria-label")).toContain("访问被拒");
     // 同一連線的另一個分頁沒有點。
     expect(square("remote:c1/demo/web").querySelector("[data-tab-dot]")).toBeNull();
     fireEvent.click(denied);
     expect(onActivate).toHaveBeenCalledWith("remote:c1/demo/api");
     fireEvent.focus(denied);
-    expect((await screen.findByRole("tooltip")).textContent).toContain("存取遭拒");
+    expect((await screen.findByRole("tooltip")).textContent).toContain("访问被拒");
   });
 
   it("remote 同時離線與存取被拒：照優先序呈現離線的琥珀點", () => {
@@ -345,7 +345,7 @@ describe("ProjectRail", () => {
       expect(tile.querySelector("[data-tab-dot]")?.getAttribute("data-tab-dot")).toBe("warning");
       fireEvent.focus(tile);
       const tip = (await screen.findByRole("tooltip")).textContent ?? "";
-      expect(tip).toContain("離線");
+      expect(tip).toContain("离线");
       expect(tip).not.toContain("最後資料");
     });
 
@@ -354,7 +354,7 @@ describe("ProjectRail", () => {
       const tile = square(key);
       expect(tile.querySelector("[data-tab-dot]")?.getAttribute("data-tab-dot")).toBe("warning");
       fireEvent.focus(tile);
-      expect((await screen.findByRole("tooltip")).textContent).toContain("需要登入");
+      expect((await screen.findByRole("tooltip")).textContent).toContain("需要登录");
     });
 
     it("有 session 的離線分頁：提示照舊為「離線，顯示最後資料」", async () => {
@@ -365,7 +365,7 @@ describe("ProjectRail", () => {
         connectionStates: states("offline"),
       });
       fireEvent.focus(square(key));
-      expect((await screen.findByRole("tooltip")).textContent).toContain("離線，顯示最後資料");
+      expect((await screen.findByRole("tooltip")).textContent).toContain("离线，显示最后数据");
     });
 
     it("connection 為 online：沒有點", () => {
@@ -399,10 +399,10 @@ describe("ProjectRail", () => {
     // 與 remote 離線點同一顆、同色；無狀況的方塊無點。
     expect(square(KEY_BETA).querySelector("[data-tab-dot]")?.className).toContain("bg-status-warning");
     expect(square(KEY_ALPHA).querySelector("[data-tab-dot]")).toBeNull();
-    expect(square(KEY_BETA).getAttribute("aria-label")).toContain("技能檔需要處理");
+    expect(square(KEY_BETA).getAttribute("aria-label")).toContain("技能文件需要处理");
     fireEvent.focus(square(KEY_BETA));
     const tip = await screen.findByRole("tooltip");
-    expect(tip.textContent).toContain("技能檔需要處理");
+    expect(tip.textContent).toContain("技能文件需要处理");
     // 文案不含版號：背景分頁的點是上次看過時的狀態。
     expect(tip.textContent).not.toContain("v1.3.0");
   });

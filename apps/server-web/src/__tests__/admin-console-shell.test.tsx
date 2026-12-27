@@ -23,7 +23,7 @@ const MEMBER_SESSION = {
 
 const ANONYMOUS = { authenticated: false, user: null, home: "/login" };
 
-const DESTINATIONS = ["總覽", "使用者", "專案與儲存庫", "憑證", "系統", "稽核紀錄"];
+const DESTINATIONS = ["概览", "用户", "项目与仓库", "凭据", "系统", "审计日志"];
 
 const ACCOUNT = {
   user: { id: "u1", email: "member@example.com", display: "Member", admin: false },
@@ -42,7 +42,7 @@ function member() {
 }
 
 function breadcrumbs() {
-  return screen.getByRole("navigation", { name: "頁面路徑" });
+  return screen.getByRole("navigation", { name: "页面路径" });
 }
 
 const classes = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
@@ -81,50 +81,50 @@ describe("依角色裁切的主控台殼", () => {
 
   it("側欄恰有六個目的地，不含資料操作與帳號", async () => {
     renderAt("/admin", client());
-    const nav = await screen.findByRole("navigation", { name: "管理導覽" });
+    const nav = await screen.findByRole("navigation", { name: "管理导航" });
     const links = within(nav).getAllByRole("link");
     expect(links.map((l) => l.textContent?.trim())).toEqual(DESTINATIONS);
     expect(within(nav).queryByText("資料操作")).toBeNull();
-    expect(within(nav).queryByText("帳號")).toBeNull();
+    expect(within(nav).queryByText("账号")).toBeNull();
   });
 
   // design D4／D10：導覽項是共用 NavItem——作用中為主色淡底主色字（不再實心主色），側欄淡灰底。
   it("作用中目的地為主色淡底主色字，其餘不是；側欄底色為 bg-sidebar", async () => {
     renderAt("/admin", client());
-    const nav = await screen.findByRole("navigation", { name: "管理導覽" });
+    const nav = await screen.findByRole("navigation", { name: "管理导航" });
     expect(nav.closest("aside")?.className).toContain("bg-sidebar");
-    const overview = within(nav).getByRole("link", { name: "總覽" });
+    const overview = within(nav).getByRole("link", { name: "概览" });
     expect(overview.getAttribute("aria-current")).toBe("page");
     expect(overview.className).toContain("text-primary");
     expect(overview.className).toContain("bg-primary/12");
     expect(overview.className).not.toContain("text-primary-foreground");
-    const users = within(nav).getByRole("link", { name: "使用者" });
+    const users = within(nav).getByRole("link", { name: "用户" });
     expect(users.className).not.toContain("text-primary");
     expect(users.getAttribute("aria-current")).toBeNull();
   });
 
   it("管理員於 /account 仍見完整側欄且無項目高亮，麵包屑為「帳號」", async () => {
     renderAt("/account", client());
-    const nav = await screen.findByRole("navigation", { name: "管理導覽" });
+    const nav = await screen.findByRole("navigation", { name: "管理导航" });
     for (const dest of DESTINATIONS) {
       expect(within(nav).getByText(dest), `sidebar has ${dest}`).toBeTruthy();
     }
     expect(within(nav).queryByRole("link", { current: "page" })).toBeNull();
-    expect(breadcrumbs().textContent).toBe("帳號");
+    expect(breadcrumbs().textContent).toBe("账号");
   });
 
   it("一般成員於 /account 有側欄，只有作用中的「帳號」一項", async () => {
     renderAt("/account", member());
-    const nav = await screen.findByRole("navigation", { name: "導覽" });
+    const nav = await screen.findByRole("navigation", { name: "导航" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((l) => l.textContent?.trim())).toEqual(["帳號"]);
+    expect(links.map((l) => l.textContent?.trim())).toEqual(["账号"]);
     expect(links[0].getAttribute("aria-current")).toBe("page");
     expect(links[0].getAttribute("href")).toBe("/account");
-    expect(screen.queryByRole("navigation", { name: "管理導覽" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "管理导航" })).toBeNull();
     for (const dest of DESTINATIONS) {
       expect(screen.queryByRole("link", { name: dest }), `no admin dest ${dest}`).toBeNull();
     }
-    expect(breadcrumbs().textContent).toBe("帳號");
+    expect(breadcrumbs().textContent).toBe("账号");
   });
 
   // spec「管理殼版面數值與 Desktop 一致」「只有主內容區捲動」：殼本身滿版不捲，側欄與頂列
@@ -149,34 +149,34 @@ describe("主區頂列的麵包屑", () => {
   it("/admin/users 為「後台 / 使用者」，點「後台」回總覽", async () => {
     const user = userEvent.setup();
     renderAt("/admin/users", client());
-    await screen.findByRole("heading", { level: 1, name: "使用者" });
-    expect(breadcrumbs().textContent).toBe("後台/使用者");
+    await screen.findByRole("heading", { level: 1, name: "用户" });
+    expect(breadcrumbs().textContent).toBe("后台/用户");
 
-    await user.click(within(breadcrumbs()).getByRole("button", { name: "後台" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "總覽" })).toBeTruthy();
-    expect(breadcrumbs().textContent).toBe("後台/總覽");
+    await user.click(within(breadcrumbs()).getByRole("button", { name: "后台" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "概览" })).toBeTruthy();
+    expect(breadcrumbs().textContent).toBe("后台/概览");
   });
 
   // 路由比對不分大小寫：麵包屑與側欄高亮用同一套比對，手打大寫網址也標得出位置。
   it("網址大小寫不同時麵包屑照樣標出目的地", async () => {
     renderAt("/Admin/Users", client());
-    await screen.findByRole("heading", { level: 1, name: "使用者" });
-    expect(breadcrumbs().textContent).toBe("後台/使用者");
+    await screen.findByRole("heading", { level: 1, name: "用户" });
+    expect(breadcrumbs().textContent).toBe("后台/用户");
   });
 
   // server-web-detail-pages design D2：詳情頁為三段，目的地可點回列表、名稱不可點。
   it("/admin/registry/demo 為「後台 / 專案與儲存庫 / Demo」，側欄「專案與儲存庫」作用中", async () => {
     renderAt("/admin/registry/demo", client());
     await screen.findByRole("heading", { level: 1, name: "Demo" });
-    expect(breadcrumbs().textContent).toBe("後台/專案與儲存庫/Demo");
-    expect(within(breadcrumbs()).getByRole("button", { name: "專案與儲存庫" })).toBeTruthy();
-    const nav = screen.getByRole("navigation", { name: "管理導覽" });
-    expect(within(nav).getByRole("link", { name: "專案與儲存庫" }).getAttribute("aria-current")).toBe("page");
+    expect(breadcrumbs().textContent).toBe("后台/项目与仓库/Demo");
+    expect(within(breadcrumbs()).getByRole("button", { name: "项目与仓库" })).toBeTruthy();
+    const nav = screen.getByRole("navigation", { name: "管理导航" });
+    expect(within(nav).getByRole("link", { name: "项目与仓库" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("未列在目的地表內的 /admin/* 路徑只顯示「後台」", () => {
     renderShellAt("/admin/unknown");
-    expect(breadcrumbs().textContent).toBe("後台");
+    expect(breadcrumbs().textContent).toBe("后台");
   });
 });
 
@@ -185,19 +185,19 @@ describe("側欄底部的帳號選單", () => {
     const user = userEvent.setup();
     renderAt("/admin", client());
     const sidebar = await screen.findByRole("complementary");
-    const trigger = within(sidebar).getByRole("button", { name: "帳號選單：Admin" });
+    const trigger = within(sidebar).getByRole("button", { name: "账号菜单：Admin" });
     expect(trigger.textContent).toContain("Admin");
     expect(trigger.textContent).toContain("admin@example.com");
 
     await user.click(trigger);
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("admin@example.com · 管理員")).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: "帳號" })).toBeTruthy();
-    expect(within(menu).getByRole("menuitem", { name: "登出" })).toBeTruthy();
+    expect(within(menu).getByText("admin@example.com · 管理员")).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "账号" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "退出登录" })).toBeTruthy();
     const radios = within(menu).getAllByRole("menuitemradio");
-    expect(radios.map((r) => r.textContent?.trim())).toEqual(["繁體中文", "English", "跟隨系統"]);
+    expect(radios.map((r) => r.textContent?.trim())).toEqual(["简体中文", "English", "跟随系统"]);
     // 未明示偏好時標示「跟隨系統」為目前選擇。
-    expect(within(menu).getByRole("menuitemradio", { name: "跟隨系統" }).getAttribute("aria-checked")).toBe(
+    expect(within(menu).getByRole("menuitemradio", { name: "跟随系统" }).getAttribute("aria-checked")).toBe(
       "true",
     );
   });
@@ -205,18 +205,18 @@ describe("側欄底部的帳號選單", () => {
   it("一般成員的選單標頭為「email · 成員」", async () => {
     const user = userEvent.setup();
     renderAt("/account", member());
-    await user.click(await screen.findByRole("button", { name: "帳號選單：Member" }));
+    await user.click(await screen.findByRole("button", { name: "账号菜单：Member" }));
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("member@example.com · 成員")).toBeTruthy();
+    expect(within(menu).getByText("member@example.com · 成员")).toBeTruthy();
   });
 
   it("管理員選「帳號」前往帳號頁", async () => {
     const user = userEvent.setup();
     renderAt("/admin", client());
-    await user.click(await screen.findByRole("button", { name: "帳號選單：Admin" }));
-    await user.click(await screen.findByRole("menuitem", { name: "帳號" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "帳號" })).toBeTruthy();
-    expect(breadcrumbs().textContent).toBe("帳號");
+    await user.click(await screen.findByRole("button", { name: "账号菜单：Admin" }));
+    await user.click(await screen.findByRole("menuitem", { name: "账号" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "账号" })).toBeTruthy();
+    expect(breadcrumbs().textContent).toBe("账号");
   });
 
   it("選「登出」撤銷 session 並呈現登入頁", async () => {
@@ -225,9 +225,9 @@ describe("側欄底部的帳號選單", () => {
       getSession: vi.fn().mockResolvedValueOnce(ADMIN_SESSION).mockResolvedValue(ANONYMOUS),
     });
     renderAt("/admin", c);
-    await user.click(await screen.findByRole("button", { name: "帳號選單：Admin" }));
-    await user.click(await screen.findByRole("menuitem", { name: "登出" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "登入" })).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "账号菜单：Admin" }));
+    await user.click(await screen.findByRole("menuitem", { name: "退出登录" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "登录" })).toBeTruthy();
     expect(c.logout).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("complementary")).toBeNull();
   });
@@ -237,26 +237,26 @@ describe("側欄底部的帳號選單", () => {
     // session 保持登入，才看得出畫面是被 destination 帶走，而不是被登入守門彈回登入頁。
     const c = client({ logout: vi.fn(async () => ({ destination: "/account" })) });
     renderAt("/admin", c);
-    await user.click(await screen.findByRole("button", { name: "帳號選單：Admin" }));
-    await user.click(await screen.findByRole("menuitem", { name: "登出" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "帳號" })).toBeTruthy();
-    expect(breadcrumbs().textContent).toBe("帳號");
+    await user.click(await screen.findByRole("button", { name: "账号菜单：Admin" }));
+    await user.click(await screen.findByRole("menuitem", { name: "退出登录" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "账号" })).toBeTruthy();
+    expect(breadcrumbs().textContent).toBe("账号");
   });
 
   it("登出請求失敗時仍呈現登入頁", async () => {
     const user = userEvent.setup();
     const c = client({ logout: vi.fn(async () => Promise.reject(new Error("network"))) });
     renderAt("/admin", c);
-    await user.click(await screen.findByRole("button", { name: "帳號選單：Admin" }));
-    await user.click(await screen.findByRole("menuitem", { name: "登出" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "登入" })).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "账号菜单：Admin" }));
+    await user.click(await screen.findByRole("menuitem", { name: "退出登录" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "登录" })).toBeTruthy();
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
   it("顯示名稱為空時，頭像字與名稱退回電子郵件", async () => {
     const session = { ...ADMIN_SESSION, user: { ...ADMIN_SESSION.user, display: "" } };
     renderAt("/admin", client({ getSession: vi.fn(async () => session) }));
-    const trigger = await screen.findByRole("button", { name: "帳號選單：admin@example.com" });
+    const trigger = await screen.findByRole("button", { name: "账号菜单：admin@example.com" });
     // 頭像字＋名稱列＋email 列：名稱列也是 email。
     expect(trigger.textContent).toBe("a" + "admin@example.com" + "admin@example.com");
   });
@@ -267,7 +267,7 @@ describe("窄螢幕導覽", () => {
     setViewport(true);
     const user = userEvent.setup();
     renderAt("/admin", client());
-    const trigger = await screen.findByRole("button", { name: "開啟導覽" });
+    const trigger = await screen.findByRole("button", { name: "打开导航" });
     expect(screen.queryByRole("complementary")).toBeNull();
 
     await user.click(trigger);
@@ -276,7 +276,7 @@ describe("窄螢幕導覽", () => {
     expect(within(dialog).getAllByAltText("Speclink")[0].getAttribute("src")).toContain("logo-horizontal");
     const links = within(dialog).getAllByRole("link");
     expect(links.map((l) => l.textContent?.trim())).toEqual(DESTINATIONS);
-    expect(within(dialog).getByRole("button", { name: "帳號選單：Admin" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "账号菜单：Admin" })).toBeTruthy();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -287,12 +287,12 @@ describe("窄螢幕導覽", () => {
     setViewport(true);
     const user = userEvent.setup();
     renderAt("/account", member());
-    await user.click(await screen.findByRole("button", { name: "開啟導覽" }));
+    await user.click(await screen.findByRole("button", { name: "打开导航" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getAllByAltText("Speclink").length).toBeGreaterThan(0);
     const links = within(dialog).getAllByRole("link");
-    expect(links.map((l) => l.textContent?.trim())).toEqual(["帳號"]);
-    expect(within(dialog).getByRole("button", { name: "帳號選單：Member" })).toBeTruthy();
+    expect(links.map((l) => l.textContent?.trim())).toEqual(["账号"]);
+    expect(within(dialog).getByRole("button", { name: "账号菜单：Member" })).toBeTruthy();
   });
 });
 
@@ -300,13 +300,13 @@ describe("窄螢幕導覽", () => {
 // 每頁標題用共用 PageHeader，且是該頁唯一的第一層標題。
 describe("頁標題區", () => {
   it.each([
-    ["/admin", "總覽", "這台 server 的使用者、專案與憑證概況；點數字前往對應頁。"],
-    ["/admin/users", "使用者", "能登入這台 server 的帳號。"],
-    ["/admin/registry", "專案與儲存庫", "遠端工作流程的範圍：專案與其底下的儲存庫。"],
-    ["/admin/credentials", "憑證", "所有使用者的存取金鑰與裝置登入；撤銷後立即失效。"],
-    ["/admin/system", "系統", "執行環境、儲存狀態與匯出。"],
-    ["/admin/audit", "稽核紀錄", "每一筆管理動作的紀錄；只能檢視，不能修改。"],
-    ["/account", "帳號", "Member（member@example.com）——你的專案、存取金鑰與登入紀錄。"],
+    ["/admin", "概览", "这台 server 的用户、项目与凭据概况；点击数字前往对应页。"],
+    ["/admin/users", "用户", "可登录这台 server 的账号。"],
+    ["/admin/registry", "项目与仓库", "远程工作流的范围：项目与其底下的仓库。"],
+    ["/admin/credentials", "凭据", "所有用户的访问密钥与设备登录；撤销后立即失效。"],
+    ["/admin/system", "系统", "运行环境、存储状态与导出。"],
+    ["/admin/audit", "审计日志", "每一笔管理操作的记录；只可查看，不能修改。"],
+    ["/account", "账号", "Member（member@example.com）——你的项目、访问密钥与登录记录。"],
   ])("%s 恰有一個 h1「%s」，位於共用頁標題區且附說明", async (route, title, description) => {
     renderAt(route, client());
     const heading = await screen.findByRole("heading", { level: 1, name: title });
@@ -319,18 +319,18 @@ describe("頁標題區", () => {
   it("帳號頁的顯示名稱為空時，說明退回電子郵件", async () => {
     const account = { ...ACCOUNT, user: { ...ACCOUNT.user, display: "" } };
     renderAt("/account", client({ getAccount: vi.fn(async () => account) }));
-    const heading = await screen.findByRole("heading", { level: 1, name: "帳號" });
+    const heading = await screen.findByRole("heading", { level: 1, name: "账号" });
     const header = heading.closest("[data-page-header]") as HTMLElement;
     expect(
-      within(header).getByText("member@example.com（member@example.com）——你的專案、存取金鑰與登入紀錄。"),
+      within(header).getByText("member@example.com（member@example.com）——你的项目、访问密钥与登录记录。"),
     ).toBeTruthy();
   });
 
   it("使用者頁的「邀請使用者」在標題區的動作槽並保留導覽標記", async () => {
     renderAt("/admin/users", client());
-    const heading = await screen.findByRole("heading", { level: 1, name: "使用者" });
+    const heading = await screen.findByRole("heading", { level: 1, name: "用户" });
     const header = heading.closest("[data-page-header]") as HTMLElement;
-    const invite = within(header).getByRole("button", { name: "邀請使用者" });
+    const invite = within(header).getByRole("button", { name: "邀请用户" });
     expect(invite.getAttribute("data-tour")).toBe("list-primary");
   });
 });

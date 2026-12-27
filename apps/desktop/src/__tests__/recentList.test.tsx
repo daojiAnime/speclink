@@ -50,7 +50,7 @@ describe("RecentList", () => {
   it("dialog：小標「最近開啟」與計數，列放在細框卡內", () => {
     renderList();
     const section = document.querySelector('[data-recent-list="dialog"]') as HTMLElement;
-    expect(section.textContent).toContain("最近開啟");
+    expect(section.textContent).toContain("最近打开");
     expect(section.textContent).toContain("2");
     const box = section.querySelector("[data-recent-rows]") as HTMLElement;
     expect(box.className).toContain("rounded-xl");
@@ -68,10 +68,10 @@ describe("RecentList", () => {
     renderList();
     const local = screen.getByRole("button", { name: /\/work\/speclink/ });
     expect(local.textContent).toContain("speclink");
-    expect(local.textContent).not.toContain("遠端");
+    expect(local.textContent).not.toContain("远程");
     const remote = screen.getByRole("button", { name: /團隊 Server/ });
     expect(remote.textContent).toContain("Speclink/Desktop");
-    expect(remote.textContent).toContain("遠端");
+    expect(remote.textContent).toContain("远程");
   });
 
   it("點列以該條目呼叫 onOpen", () => {
@@ -86,7 +86,7 @@ describe("RecentList", () => {
     expect(row.disabled).toBe(false);
     fireEvent.click(row);
     expect(onOpen).toHaveBeenCalledWith(LOCAL);
-    fireEvent.click(screen.getByRole("button", { name: "自最近開啟移除 speclink" }));
+    fireEvent.click(screen.getByRole("button", { name: "从最近打开移除 speclink" }));
     expect(onRemove).toHaveBeenCalledWith(LOCAL);
   });
 
@@ -103,10 +103,10 @@ describe("RecentList", () => {
       />,
       { wrapper: zhWrapper },
     );
-    expect(screen.getByText("連線已移除")).toBeTruthy();
+    expect(screen.getByText("连接已移除")).toBeTruthy();
     unmount();
     renderList({ entries: [REMOTE], connections: [], connectionsReady: false });
-    expect(screen.queryByText("連線已移除")).toBeNull();
+    expect(screen.queryByText("连接已移除")).toBeNull();
   });
 
   it("開啟進行中（busy）：列外層無 hover 底色、列按鈕停用游標為箭頭（design D4）", () => {
@@ -125,6 +125,6 @@ describe("RecentList", () => {
   it("無條目時不渲染任何區段", () => {
     renderList({ entries: [] });
     expect(document.querySelector("[data-recent-list]")).toBeNull();
-    expect(screen.queryByText("最近開啟")).toBeNull();
+    expect(screen.queryByText("最近打开")).toBeNull();
   });
 });

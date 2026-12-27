@@ -50,7 +50,7 @@ describe("主題化提示統一延遲", () => {
 // 會被換成 http location，fileURLToPath 失敗——見 theme.test.ts 的同款註記）。
 const REPO_ROOT = resolve(dirname(expect.getState().testPath ?? ""), "../../../..");
 const SCAN_ROOTS = ["packages/ui/src", "apps/desktop/src", "apps/server-web/src"];
-/** 唯一得持有延遲值的檔案：共用元件層自己。 */
+/** 唯一得持有延遲值的文件：共用元件層自己。 */
 const DELAY_OWNER = "packages/ui/src/components/ui/tooltip.tsx";
 
 const scannedSources = () => {

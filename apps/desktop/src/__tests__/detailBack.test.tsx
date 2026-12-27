@@ -22,9 +22,9 @@ afterEach(cleanup);
 describe("DetailBack", () => {
   it("名稱為「返回<頁名>」、提示標示 Esc 與返回快捷鍵，點擊呼叫 onBack", () => {
     const onBack = vi.fn();
-    render(<DetailBack page="規格" keys="⌘[" onBack={onBack} />);
-    const btn = screen.getByRole("button", { name: "返回規格" });
-    expect(btn.getAttribute("title")).toBe("返回規格（Esc 或 ⌘[）");
+    render(<DetailBack page="规范" keys="⌘[" onBack={onBack} />);
+    const btn = screen.getByRole("button", { name: "返回规范" });
+    expect(btn.getAttribute("title")).toBe("返回规范（Esc 或 ⌘[）");
     expect(btn.querySelector(".lucide-arrow-left")).toBeTruthy();
     fireEvent.click(btn);
     expect(onBack).toHaveBeenCalledTimes(1);

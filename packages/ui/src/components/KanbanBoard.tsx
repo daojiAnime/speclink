@@ -11,15 +11,16 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Archive, CircleCheckBig, Hammer, Lightbulb } from "lucide-react";
+import { Archive } from "lucide-react";
 
-import type { ArchivedItem, CardKind, ChangeItem, DiscussionLists, SearchHit } from "../adapter";
+import type { ArchivedItem, CardKind, ChangeItem, DiscussionItem, DiscussionLists, SearchHit } from "../adapter";
 import {
   archiveZoneVisible,
   cardDndId,
   parseCardDndId,
   invalidDropTargets,
   resolveCardDrop,
+  SORTABLE_CARD,
   type ColumnCards,
 } from "../boardDnd";
 import { useI18n } from "../i18n";
@@ -33,7 +34,7 @@ import {
   matchesQuery,
   type BoardFilters,
 } from "../search";
-import { changeStage, STAGE_BADGE, STAGE_BAR, STAGE_ICON, STAGES, type Stage } from "../stage";
+import { changeStage, STAGE_BADGE, STAGE_BAR, STAGE_GLYPH, STAGE_ICON, STAGES, type Stage } from "../stage";
 import { BoardColumn, type ColumnTone } from "./BoardColumn";
 import { BoardSearchBar } from "./BoardSearchBar";
 import { PageHeader } from "./ui/page-header";
@@ -55,19 +56,19 @@ export const DRAG_ACTIVATION_DISTANCE = 8;
  *  欄頂色相條與卡片進度條同用 bar（純 bg-stage-*）。 */
 const STAGE_STYLE: Record<Stage, ColumnTone> = {
   proposed: {
-    icon: Lightbulb,
+    icon: STAGE_GLYPH.proposed,
     badge: STAGE_BADGE.proposed,
     bar: STAGE_BAR.proposed,
     iconCls: STAGE_ICON.proposed,
   },
   "in-progress": {
-    icon: Hammer,
+    icon: STAGE_GLYPH["in-progress"],
     badge: STAGE_BADGE["in-progress"],
     bar: STAGE_BAR["in-progress"],
     iconCls: STAGE_ICON["in-progress"],
   },
   ready: {
-    icon: CircleCheckBig,
+    icon: STAGE_GLYPH.ready,
     badge: STAGE_BADGE.ready,
     bar: STAGE_BAR.ready,
     iconCls: STAGE_ICON.ready,
@@ -77,7 +78,7 @@ const STAGE_STYLE: Record<Stage, ColumnTone> = {
 interface KanbanBoardBaseProps {
   changes: ChangeItem[];
   onOpenChange?: (name: string) => void;
-  /** 封存請求：ready 卡的封存鈕與拖曳落點皆經此觸發（app 端接確認流程）。 */
+  /** 封存請求：ready 卡的封存鈕與拖曳落點皆經此觸發（app 端接確認流程）；未提供時兩者都不出現。 */
   onArchive?: (name: string) => void;
   /** 退回提案中請求：派生進行中卡的退回鈕經此觸發（app 端接確認流程）。 */
   onRevert?: (name: string) => void;
@@ -86,8 +87,13 @@ interface KanbanBoardBaseProps {
   /** 已封存 change 清單（衍生樹細列的已封存態派生）。 */
   archivedChanges?: ArchivedItem[];
   onOpenDiscussion?: (slug: string) => void;
-  /** concluded 討論卡的歸檔動詞（app 端接確認流程）。轉為變更已自 GUI 撤除。 */
+  /** concluded 討論卡的歸檔動詞（app 端接確認流程）；未提供時沒有封存鈕。轉為變更已自 GUI 撤除。 */
   onArchiveDiscussion?: (slug: string) => void;
+  /** 變更卡與討論卡最下面由宿主提供的內容；在裡面按下與點擊不會拖曳或打開卡片。 */
+  renderChangeFooter?: (change: ChangeItem) => ReactNode;
+  renderDiscussionFooter?: (discussion: DiscussionItem) => ReactNode;
+  /** 各欄標題上的動作：階段欄在計數左邊，討論欄在計數右邊；沒有給的欄不變。 */
+  columnActions?: Partial<Record<Stage | "discussions", ReactNode>>;
   /** 看板搜尋字串（選配，與 onQuery 成對提供時渲染搜尋輸入並過濾卡片）。 */
   query?: string;
   onQuery?: (q: string) => void;
@@ -121,9 +127,14 @@ interface KanbanBoardBaseProps {
    * 缺席＝搜尋列照舊單獨一列。 */
   title?: string;
   description?: string;
+  /** 緊接在頁標題後面的內容，要有 title 才有位置（Speclink Herd 的看法切換）。有它時依賴成環的說明排在標題列
+   * 下面，切換看法時標題才不會移動。 */
+  titleExtra?: ReactNode;
   /** 頁首的「看板｜路線圖」切換（宿主給 BoardViewSwitch）：放在頁首最右端、搜尋列之後——
    * 路線圖的頁首只有這個切換，兩種檢視的切換才停在同一個位置。 */
   viewSwitch?: ReactNode;
+  /** 頁首右側、搜尋列左邊的動作（名稱與 RoadmapView 相同）；沒有給時頁首不變。 */
+  headerAction?: ReactNode;
   /** 看板目前呈現順序（含搜尋與篩選；design D2）——詳情頁 ‹ n／m › 與 ⌥↑／⌥↓ 的序列。
    * 變更依欄序（提案中 → 進行中 → 已就緒）再依欄內順序；討論為上區全卡依序、其後接
    * 欄底「已轉出」細列（不論收合）。順序改變時才回報。 */
@@ -170,11 +181,13 @@ function SortableCard({
   hit?: SearchHit;
   /** 拖動中此卡為不合法落點（會跨越宣告依賴）：降透明度並標 data-drop-invalid。 */
   invalidTarget?: boolean;
+  footer?: ReactNode;
 } & Pick<KanbanBoardProps, "onOpenChange" | "onArchive" | "onRevert">) {
   const { t } = useI18n();
   // 拖曳時原卡片留在原位變淡；移動的視覺由 DragOverlay 呈現（不受欄位 overflow 裁切）。
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: cardDndId("change", change.name),
+    attributes: SORTABLE_CARD,
   });
   return (
     <div
@@ -197,6 +210,7 @@ function SortableCard({
         onOpen={rest.onOpenChange}
         onArchive={rest.onArchive}
         onRevert={rest.onRevert}
+        footer={rest.footer}
       />
     </div>
   );
@@ -226,6 +240,9 @@ export function KanbanBoard({
   archivedChanges,
   onOpenDiscussion,
   onArchiveDiscussion,
+  renderChangeFooter,
+  renderDiscussionFooter,
+  columnActions,
   query,
   onQuery,
   fulltextHits,
@@ -239,7 +256,9 @@ export function KanbanBoard({
   loadFailed,
   title,
   description,
+  titleExtra,
   viewSwitch,
+  headerAction,
   onVisibleOrderChange,
   ...promotedExpansion
 }: KanbanBoardProps) {
@@ -468,9 +487,11 @@ export function KanbanBoard({
     </BoardSearchBar>
   );
 
+  const cycleNote = planError && <PlanCycleNote planError={planError} />;
   const headerActions =
-    viewSwitch || searchBar ? (
+    headerAction || viewSwitch || searchBar ? (
       <>
+        {headerAction}
         {searchBar}
         {viewSwitch}
       </>
@@ -495,12 +516,13 @@ export function KanbanBoard({
           {reorderUnavailableReason}
         </div>
       )}
-      {planError && <PlanCycleNote planError={planError} />}
+      {!titleExtra && cycleNote}
       {title ? (
-        <PageHeader title={title} description={description} actions={headerActions} />
+        <PageHeader title={title} description={description} extra={titleExtra} actions={headerActions} />
       ) : (
         headerActions
       )}
+      {titleExtra && cycleNote}
       {/* relative wrapper 供封存落點浮層錨定於「可視」右緣（design D8）——浮層
           在捲動容器之外、不進 flex 流，欄寬零變動且不隨水平捲動漂移。 */}
       <div className="relative flex-1 min-h-0">
@@ -520,6 +542,8 @@ export function KanbanBoard({
             archived={archivedChanges ?? []}
             onOpenDiscussion={onOpenDiscussion}
             onArchiveDiscussion={onArchiveDiscussion}
+            action={columnActions?.discussions}
+            renderDiscussionFooter={renderDiscussionFooter}
             sortable={!!onReorder}
             highlight={q}
             fulltextHits={fulltextHits}
@@ -535,6 +559,7 @@ export function KanbanBoard({
             title={t(`stage.${stage}`)}
             tone={STAGE_STYLE[stage]}
             count={loading || failed ? null : byStage[stage].length}
+            action={columnActions?.[stage]}
             // 空欄（過濾後零卡且非載入中／失敗）：置中灰字；搜尋無命中時同樣顯示。
             empty={
               !loading && !failed && byStage[stage].length === 0
@@ -562,6 +587,7 @@ export function KanbanBoard({
                     onOpenChange={onOpenChange}
                     onArchive={onArchive}
                     onRevert={onRevert}
+                    footer={renderChangeFooter?.(c)}
                   />
                 ))}
               </SortableContext>
@@ -576,26 +602,32 @@ export function KanbanBoard({
                   onOpen={onOpenChange}
                   onArchive={onArchive}
                   onRevert={onRevert}
+                  footer={renderChangeFooter?.(c)}
                 />
               ))
             )}
           </BoardColumn>
         ))}
       </div>
-      {/* 僅拖曳已就緒變更卡時浮現（archiveZoneVisible）：非就緒卡＝純排序、
+      {/* 僅能封存、且拖曳已就緒變更卡時浮現（archiveZoneVisible）：非就緒卡＝純排序、
           討論卡不可封存，皆不得造成佈局變動。 */}
-      {dragging && archiveZoneVisible(activeId, readyIds) && <ArchiveDropZone />}
+      {onArchive && dragging && archiveZoneVisible(activeId, readyIds) && <ArchiveDropZone />}
       </div>
       </div>
-      {/* 拖曳浮動複本：渲染在最上層，不受欄位 overflow 裁切 */}
+      {/* 拖曳浮動複本：渲染在最上層，不受欄位 overflow 裁切。封存鈕和原卡一樣有或沒有，高度才不會變。 */}
       <DragOverlay dropAnimation={null}>
         {activeChange ? (
           <div className="rounded-xl shadow-lg rotate-2 cursor-grabbing">
-            <ChangeCard change={activeChange} barClass={STAGE_STYLE[changeStage(activeChange)].bar} floating />
+            <ChangeCard
+              change={activeChange}
+              barClass={STAGE_STYLE[changeStage(activeChange)].bar}
+              onArchive={onArchive}
+              floating
+            />
           </div>
         ) : activeDiscussion ? (
           <div className="rounded-xl shadow-lg rotate-2 cursor-grabbing">
-            <DiscussionCard d={activeDiscussion} floating />
+            <DiscussionCard d={activeDiscussion} onArchiveDiscussion={onArchiveDiscussion} floating />
           </div>
         ) : null}
       </DragOverlay>

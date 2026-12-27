@@ -25,7 +25,7 @@ const DESIGN_MD = [
   "",
   "**Non-Goals:**",
   "",
-  ...["一", "二", "三"].map((n) => `- 非目標${n}`),
+  ...["一", "二", "三"].map((n) => `- 非目标${n}`),
   "",
   "## Decisions",
   "",
@@ -62,7 +62,7 @@ describe("DesignDoc", () => {
     for (const title of DECISION_TITLES) expect(tocTitles).toContain(title);
     const head = decisionCard(container, "D1");
     expect(head.textContent).toContain("D1");
-    expect(head.textContent).toContain("2 點");
+    expect(head.textContent).toContain("2 点");
     expect(screen.queryByText("決策 1 的第一點")).toBeNull();
     expect(head.className).toContain("cursor-(--cursor-interaction)");
     expect(head.className).toContain("hover:bg-foreground/5");
@@ -101,7 +101,7 @@ describe("DesignDoc", () => {
       "",
       "### D7 `RequirementBlock` 共用",
       "",
-      "- 點",
+      "- 点",
       "",
       "## Risks / Trade-offs",
       "",
@@ -126,13 +126,13 @@ describe("DesignDoc", () => {
       <DesignDoc content={"## Implementation Contract\n\n- **Behavior**：\n- **Failure modes**：降級\n"} jump={null} onJumped={() => {}} />,
     );
     expect(Array.from(container.querySelectorAll("dt")).map((d) => d.textContent)).toEqual(["Behavior", "Failure modes"]);
-    expect(container.textContent).not.toContain("（無內容）");
+    expect(container.textContent).not.toContain("（无内容）");
   });
 
   it("目標與非目標兩欄各自列點數，背景為細線列、契約為鍵值列", () => {
     const { container } = render(<DesignDoc content={DESIGN_MD} jump={null} onJumped={() => {}} />);
     const cols = container.querySelectorAll("[data-goals-column]");
-    expect(Array.from(cols).map((c) => c.firstElementChild!.textContent)).toEqual(["目標 5", "非目標 3"]);
+    expect(Array.from(cols).map((c) => c.firstElementChild!.textContent)).toEqual(["目标 5", "非目标 3"]);
     expect(cols[0].querySelectorAll("li")).toHaveLength(5);
     expect(cols[1].querySelectorAll("li")).toHaveLength(3);
     expect(container.querySelectorAll('[data-section="sections.context"] [data-row-list] li')).toHaveLength(2);

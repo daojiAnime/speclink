@@ -19,6 +19,7 @@ const SKILL_PAIR = {
   improve: "project",
   audit: "project",
   trace: "project",
+  lookup: "project",
   manual: "project",
   baseline: "project",
   config: "project",

@@ -123,11 +123,28 @@
 
 三個 hook 各管一件事：
 
-- **`UserPromptSubmit`**：訊息開頭是 `/speclink-…` 時記下技能和第一個參數（`--from-discussion` 後面的 slug 也算）。
-- **`PostToolUse`**：模型自己叫用技能時，記下技能和參數。agent 跑了會動到變更或討論的 speclink 指令時，記下名稱。所以指令沒帶名稱、用一般句子下指令、提案新建的變更、討論新建的 slug 都認得出來。指令帶路徑（`~/.local/bin/speclink`）或先存進變數（`S=…; $S discuss …`）也認得。`show`、`status` 這類查詢不算，可能只是提到。它在背景跑，不會拖慢指令。從討論建立變更（`new change … --from-discussion`）時，討論標籤會留著。
-- **`SessionStart`**：`/clear` 和 `/resume` 換了對話，清掉舊的標籤。
+- **`UserPromptSubmit`**：訊息開頭是 `/speclink-…` 時記下技能，以及第一個參數寫的變更或討論。哪些字算名稱見下面。
+- **`PostToolUse`**：模型自己叫用技能時，記下技能和參數。叫用 discuss 或 propose 而參數沒寫出名稱時只記下技能，因為 agent 可能剛標好名稱。agent 跑了會動到變更或討論的 speclink 指令時，記下名稱。所以指令沒帶名稱、用一般句子下指令、提案新建的變更、討論新建的 slug 都認得出來。指令帶路徑（`~/.local/bin/speclink`）或先存進變數（`S=…; $S discuss …`）也認得。`show`、`status` 這類查詢不算，可能只是提到。它在背景跑，不會拖慢指令。從討論建立變更（`new change … --from-discussion`）時，討論標籤會留著，指令裡的討論名稱是變數或中文時也一樣。
+- **`SessionStart`**：`/clear` 和 `/resume` 換了對話，清掉舊的標籤。在 Speclink Herd 按「重新打開」不算：接回的是同一段對話，標籤留著。
 
-它們不會輸出任何東西，也不會擋住訊息。不在 Herdr 裡時什麼都不做。`--resume` 接回的對話要等下一個指令才認得出來。
+名稱的寫法是小寫英數，以單一連字號分隔，和 speclink 建立變更與討論時收的相同，例如 `export-plan`。變更的技能（例如 `/speclink-ingest plan.md`）第一個參數不是這種寫法時，只記下技能，原本的變更不變。
+
+`/speclink-discuss` 或 `/speclink-propose --from-discussion` 後面的字這樣判斷：
+
+| 後面的字 | 記下什麼 |
+| --- | --- |
+| 只有一段，而且是名稱的寫法 | 技能和討論名稱 |
+| 第一段是名稱的寫法、後面還有別的字，而且專案裡有同名、還沒封存的討論 | 技能和討論名稱 |
+| 第一段有中文等非英文的字，而且專案裡有同名、還沒封存的討論 | 技能和討論名稱 |
+| 其他，例如網址、檔案路徑、一句題目 | 只有技能 |
+
+第二、三列要查專案時，hook 會跑一次 `speclink discuss list --json`，最多等 2 秒；查不到就當成沒有這場討論。
+
+送出 `/speclink-…` 指令，或以 `/clear`、`/resume` 換了對話時，hook 也會清掉 `speclink-herd.task`。那是 agent 自己寫的一句在做什麼，Speclink Herd 拿來當左欄的名稱；換了工作就不算數。其他訊息不會清掉它。
+
+hook 用的是安裝時複製的檔案。這個 repo 裡的改了之後，要重新安裝面板才會換成新的，見「更新 mod」。
+
+它們不會輸出任何東西，也不會擋住訊息。不在 Herdr 裡時什麼都不做。在 Speclink Herd 以外用 `--resume` 接回的對話，要等下一個指令才認得出來。
 
 **Codex：** 在 `~/.codex/hooks.json` 加上這段，路徑換成你的絕對路徑。開 Codex 時它會問要不要信任這個 hook，選信任才會生效。它認得訊息開頭的 `$speclink-…`。
 
@@ -183,7 +200,33 @@ Claude Code 本身不認得 `hc`。你在 Herdr 裡對它說「開工下一波�
 node scripts/herdr/install-skill.mjs
 ```
 
-腳本把 `integrations/herdr/skills/herdr-speclink` 複製到 `~/.claude/skills/`，新開的 session 就會載入。再跑一次就是更新。之後可以對 agent 說「開工下一波」「用新分頁對 add-auth 跑 quality」，它會一個變更開一個分頁，不替那些分頁回答問題。工作屬於別的專案時，分頁開在那個專案的 space。你也可以叫它等結果，例如「開工後等它們做完再告訴我」。這個技能只給 Claude Code 用，而且只在 Herdr 的終端機裡有作用。
+腳本把 `integrations/herdr/skills/` 裡的兩個技能複製到 `~/.claude/skills/`（設了 `CLAUDE_CONFIG_DIR` 時是它底下的 `skills/`），新開的 session 就會載入。再跑一次就是更新：
+
+| 技能 | 做什麼 | 開了之後 |
+| --- | --- | --- |
+| `herdr-speclink` | 開分頁派工 | 你自己看每個分頁，回答它的問題，決定下一步 |
+| `herdr-speclink-lead` | 一個 agent 統籌一批變更，做到封存並提交 | 它回答其他 agent 對流程的問題、決定順序，只在幾種情況找你 |
+
+**`herdr-speclink`**：可以對 agent 說「開工下一波」「用新分頁對 add-auth 跑 quality」，它會一個變更開一個分頁，不替那些分頁回答問題。工作屬於別的專案時，分頁開在那個專案的 space。你也可以叫它等結果，例如「開工後等它們做完再告訴我」。這個技能只給 Claude Code 用，而且只在 Herdr 的終端機裡有作用。
+
+**`herdr-speclink-lead`**：在 Herdr 或 Speclink Herd 的終端機打開 Claude Code，輸入這一句。範圍可以是整個專案、幾場討論或幾個變更，沒寫就是整個專案：
+
+```
+/goal 用 herdr-speclink-lead 技能，全部做到封存並提交
+```
+
+也可以從 Speclink Herd 開始：在專案的「變更」頁按「全部做到封存」。它開一個新的 Claude Code，把統籌整個專案的那一句放進輸入框，你看過、改好範圍再按 Enter。還沒有這個技能時會先問要不要加入。由它加入的技能，之後有新版時會自動更新，在設定的「Herdr 用法」可以看差異、還原或移除；用安裝腳本裝的不會自動更新，要重跑腳本，或在同一個地方按「換成新的」。
+
+- **每個變更一個 agent**，照 `speclink plan` 的順序開工。專案開了 worktree 流程時，同一波各自在自己的 worktree 同時做；主資料夾一次只給一個變更。
+- **每個變更最多停兩次**，等統籌者看過才往下：在 worktree 做完並提交之後（接著合併、實測手動任務、跑品質關卡），以及兩站都沒有必修之後（接著蓋章、封存、提交）。直接在主資料夾做的只停第二次。
+- **啟動就是核可手動任務（`[M]`）由 agent 實測**，通過就自己打勾，並寫下怎麼測的。測不到的不會打勾，會照實寫明。
+- **只有這幾種情況會找你**：權限視窗、信任資料夾或系統授權；要花錢；要求互相矛盾，或要刪掉說好的內容；標了 `**Waits for**` 的刀；agent 測不到的手動任務；主資料夾有別的還沒提交的檔案擋住合併（改到既有的檔案、已經 `git add`，或和要合併的檔案占同一個位置）；同一個變更的 agent 連續兩次出錯；前一個統籌者留下、停著的 agent 要不要接手。權限視窗一律由你自己按。專案的資料夾還沒有信任過時，它會在開工前先說，等你按過一次才開其他 agent。
+- **提案提交之後才會開工**：還沒提交的當成你還在寫，它不會動，也不會帶進別人的提交，其他變更照常合併。途中隨時可以再加；要它現在就做還沒提交的那一個，在指令裡寫出名稱。
+- **你自己開的分頁它不碰**：分頁只是寫完提案、忘了關，那個變更照常開工；其他情況都當成有人在做，不會再開一個，結束時列出是哪個終端機。
+- **一律不推送**，也不發版、不安裝。每個變更都只提交在這台電腦上。
+- **用量比較大**：每個變更一個 agent，品質關卡還會再開子 agent。想省的話把範圍寫小，例如只寫一場討論。
+
+等待的時候可以隨時對統籌者說話，例如「先不要做 add-chart」。剩下的事都要等你或別人時，`/goal` 會再問它幾次才顯示暫停（Goal paused），那不是出錯；處理好之後對它說一句，它就接著做。
 
 自己寫腳本開 agent 時，貼上這些標籤，面板就認得：
 
@@ -277,7 +320,7 @@ Logo 送 `speclink://project` 網址：桌面 app 切到這個 space 的專案�
 
 ## 需求
 
-- Herdr 0.1.17 以上（以 0.1.18 測試）。指令面板的項目和「視窗看不到時不更新」要 0.1.18，在 0.1.17 上沒有這兩項，其他照常。終端機的 Cmd+點要 0.1.17 才有，面板取消用不到的資料夾監看要 0.1.16。`dock-panel.mjs` 要改的程式行也跟著 Herdr 的版本走，在 0.1.12 上會停下來。
+- Herdr 0.1.19 以上（以 0.1.20 測試）。`dock-panel.mjs` 接的是 0.1.19 新外觀的側欄，在更舊的版本上會在動手前停下來。只用 `⌘⇧S` 彈出面板、不停靠的話，0.1.17 以上就可以：指令面板的項目和「視窗看不到時不更新」要 0.1.18，終端機的 Cmd+點要 0.1.17。
 - `speclink` CLI 在 PATH 上，版本要有 `plan --json` 的 `unpromotedCuts`。面板讀 `speclink list`、`speclink plan`、`speclink discuss list`、`speclink workflow-config show`、`speclink instructions apply` 的 `--json` 輸出。CLI 沒有提供的章，另外讀變更資料夾的 `.meta.yaml`。
 - 專案執行過 `speclink init`。沒有的話，面板會給「初始化」鈕。
 - 要叫 Speclink 開頁面，或按 Logo 切專案時，桌面 app 要認得 `speclink://` 網址（v0.11.0 之後的版本）。v0.11.0 和更舊的發佈版沒有這個網址，Logo 只叫出 app。2026-11-03 之後自行建置、但還不認得 `speclink://project` 的版本，按 Logo 時 app 會到前景，專案不切換，並跳出「無法開啟這個 speclink 網址」，更新 app 後就不會再出現。
@@ -324,8 +367,7 @@ Logo 送 `speclink://project` 網址：桌面 app 切到這個 space 的專案�
 ```bash
 M=integrations/herdr/mods/speclink; H=~/.config/herdr-app/mods
 cp -R $M integrations/herdr/mods/speclink-new $H/
-cp $M/i18n.js $M/model.js $M/shared.js $H/speclink-agents/
-cp $M/i18n.js $H/speclink-spaces/
+cp $M/i18n.js $M/model.js $M/shared.js $H/speclink-side/
 ```
 
 `integrations/herdr/spaces-badge/`、`integrations/herdr/agents-list/` 或 `scripts/herdr/dock-panel.mjs` 有改時，要重做停靠，見下一節。
@@ -334,7 +376,7 @@ cp $M/i18n.js $H/speclink-spaces/
 
 ### Herdr 更新後重做停靠
 
-複製版不會跟著 Herdr 更新：Herdr 的 `main` 版面、Spaces 清單或 Agents 清單有新東西時，`speclink` 版面不會有。`~/.config/herdr-app/layouts/speclink.json` 的 `cloned_from.version` 是複製時的 Herdr 版本，和 `herdr-app --version` 不同時就該重做。重做是再執行一次同一行：
+複製版不會跟著 Herdr 更新：Herdr 的 `main` 版面或側欄有新東西時，`speclink` 版面不會有。`~/.config/herdr-app/layouts/speclink.json` 的 `cloned_from.version` 是複製時的 Herdr 版本，和 `herdr-app --version` 不同時就該重做。重做是再執行一次同一行：
 
 ```bash
 node scripts/herdr/dock-panel.mjs
@@ -343,31 +385,31 @@ node scripts/herdr/dock-panel.mjs
 它會做這些事：
 
 1. 切回 `main`。
-2. 把舊的複製版改名成 `layouts/speclink.json.old-<時間>`，刪掉舊的 `mods/speclink-spaces`、`mods/speclink-agents`、`mods/speclink-files`、`mods/speclink-changes`，以及之前版本留下的 `mods/speclink-tabs`。
-3. 用新版的 `spaces`、`agents`、`files`、`changes` 重新複製並接上。Herdr 改了 `spaces`、`agents` 要接的那幾行時，腳本會在動任何東西之前停下來。`files`、`changes` 改不到時，腳本會警告並改用內建的，不擋停靠。
+2. 把舊的複製版改名成 `layouts/speclink.json.old-<時間>`，刪掉舊的 `mods/speclink-side`、`mods/speclink-files`、`mods/speclink-changes`，以及之前版本留下的 `mods/speclink-tabs`、`mods/speclink-spaces`、`mods/speclink-agents`。
+3. 用新版的側欄 `sheet-side`、`files`、`changes` 重新複製並接上。Herdr 改了側欄要接的那幾行，或 `main` 版面接不上時，腳本會在動任何東西之前停下來。`files`、`changes` 改不到時，腳本會警告並改用內建的，不擋停靠。
 4. 用新版的 `main` 重新複製，加上面板和 Cmd+點，切到新的 `speclink` 版面。
 
 改過 `keys.json` 的話，Herdr 更新不會自動加新的快捷鍵，要自己加。例如 0.1.13 的終端機搜尋，要在 `terminal` 區段加 `"cmd-f": "terminal.search"`。
 
-重做後，面板那一欄回到預設寬度，其他欄寬和開關狀態和 `main` 相同，每個 space 記住的開關不變。你手改過舊版的話，內容還在 `.old` 檔裡，要自己搬過來。確認沒問題後可以刪掉 `.old` 檔。
+重做後，Speclink 那一欄回到預設寬度。側欄和檔案那一欄的寬度，Herdr 會照 `speclink` 版面上次記下的還原。每個 space 記住的開關不變。你手改過舊版的話，內容還在 `.old` 檔裡，要自己搬過來。確認沒問題後可以刪掉 `.old` 檔。
 
 ### 移除
 
 1. 用 `⌘⇧L` 切回 `main`。
-2. 刪掉 `~/.config/herdr-app/layouts/speclink.json`，以及 `~/.config/herdr-app/mods/` 底下的 `speclink`、`speclink-new`、`speclink-spaces`、`speclink-agents`、`speclink-files`、`speclink-changes`、`speclink-tabs`。
+2. 刪掉 `~/.config/herdr-app/layouts/speclink.json`，以及 `~/.config/herdr-app/mods/` 底下的 `speclink`、`speclink-new`、`speclink-side`、`speclink-files`、`speclink-changes`。之前版本留下的 `speclink-spaces`、`speclink-agents`、`speclink-tabs` 也一起刪掉。
 3. 刪掉 `keys.json` 裡加的那幾行。
 4. Herdr 自動把 Cmd+點加進其他個人版面的話，刪掉那些版面 `link_handlers` 裡的 `speclink`。
-5. 裝過技能的話，刪掉 `~/.claude/skills/herdr-speclink`。
+5. 裝過技能的話，刪掉 `~/.claude/skills/` 裡的 `herdr-speclink` 與 `herdr-speclink-lead`。
 
 ### 為什麼用複製的版面
 
 討論 `herdr-speclink-panel` 的結論否決過「複製 speclink 專用版面」，理由是複製版不會跟著 Herdr 更新。2026-11-04 看過實際畫面後推翻這個否決，接受複製版的維護代價：浮動視窗蓋住終端機，和定案的右邊一欄差太多。
 
-同一份結論也否決過「space 側欄徽章」，理由是要複製並維護 spaces mod。版面既然已經複製，又有多個專案同時進行，同一天也推翻這一條。內建的 spaces mod 沒有擴充點，所以腳本複製它、放進 `integrations/herdr/spaces-badge/stage-badge.js`，再改幾行接上去。其中一處把 git 的箭頭搬到徽章旁邊，放不下時才不會疊在名字上。
+同一份結論也否決過「space 側欄徽章」，理由是要複製並維護 spaces mod。版面既然已經複製，又有多個專案同時進行，同一天也推翻這一條。Herdr 0.1.19 起，左邊整個側欄由內建的 `sheet-side` 畫，它沒有擴充點，所以腳本複製它、放進 `integrations/herdr/spaces-badge/stage-badge.js`，再改幾行接上去。徽章接在 git 資訊後面，固定不縮。
 
 討論的結論本來是開工開一個新 space，預期它會縮排在專案底下。實測不會：技能要先在主資料夾檢查和提交文件，才建立 worktree，終端機也一直留在主資料夾，所以只會多一個同名的 space。同一天改成開在目前的工作區，並先問要用 worktree 還是直接 apply。
 
-Agents 清單也是同樣的做法。內建的 agents mod 沒有擴充點，所以腳本複製它、放進 `integrations/herdr/agents-list/speclink-rows.js` 和面板的 `model.js`、`shared.js`，再改十幾行。這樣清單和面板用同一套規則判斷 agent 在做哪個變更。
+Agents 清單也在同一份複製版裡。腳本放進 `integrations/herdr/agents-list/speclink-rows.js` 和面板的 `model.js`、`shared.js`，再改十幾行。這樣清單和面板用同一套規則判斷 agent 在做哪個變更。
 
 檔案和變更面板也各複製一份，只改兩三行，讓檔案名稱和差異內容不會被翻。其他內建畫面不用複製，見「語言」。
 
@@ -375,7 +417,7 @@ Herdr 內建的 `main` 版面不能停靠：`mod.json` 寫 `"place": "right"` �
 
 ## 已知限制
 
-- **複製版不會跟著 Herdr 更新**：`speclink` 版面停在複製當下的 `main`，Spaces 清單和 Agents 清單停在複製當下的 `spaces` 和 `agents`。Herdr 更新後要重做，方法見「Herdr 更新後重做停靠」。
+- **複製版不會跟著 Herdr 更新**：`speclink` 版面停在複製當下的 `main`，側欄停在複製當下的 `sheet-side`。Herdr 更新後要重做，方法見「Herdr 更新後重做停靠」。
 - **章是面板自己讀的**：CLI 的 `list --json` 刻意不帶章，所以面板讀變更資料夾的 `.meta.yaml`，再用 `perl` 算檔案指紋。有 worktree 的變更讀 worktree 裡的那份。機器上沒有 `perl` 或它的 `Digest::SHA` 時只看任務數。最後的判斷還是在 `speclink archive`，章過期時它會拒絕。
 - **範圍內的檔案改了，最多 10 秒才會變色**：那些檔案不在面板監看的資料夾裡，要等計時更新。
 - **視窗看不到時不更新**：Herdr 視窗縮小、被完全蓋住或在別的桌面時，面板不問 CLI，回到畫面時才補抓。Agent 的狀態不受影響，那是 Herdr 即時給的。
@@ -390,6 +432,7 @@ Herdr 內建的 `main` 版面不能停靠：`mod.json` 寫 `"place": "right"` �
 - **面板用 Codex 和 Pi 測到哪裡**：在隔離的 Herdr 視窗用真的程式測過狀態回報、貼進輸入框、開工和貼標籤。Codex 只跑一輪就中斷，Pi 沒有登入模型，只看到指令送出。沒有讓它們做完一整個變更。Codex 的 hook 只測過 `UserPromptSubmit`。Cursor 沒有用真的程式測過，只有 `model.js` 的測試。
 - **CLI 回報測到哪裡**：在真的 Herdr 裡用暫存專案測過。Codex 用 speclink-apply 做完一個變更、跑了一次討論的指令（打開沙盒網路後標籤都對）；Pi 沒有登入模型，只用輸入框的 `!` 指令跑過；Cursor 沒測。
 - **一次開多個分頁可能撞 git 鎖**：和整波開工相同，撞到時那個 agent 會停下來回報。
+- **統籌技能測到哪裡**：`herdr-speclink-lead` 只給 Claude Code 用，因為它靠 `/goal` 一直做到完成。只在 macOS 測過；Windows 與遠端專案沒有實測。
 - **按鈕和資料夾的名稱不一樣**：按鈕叫「技能」，資料夾還是 `speclink-new`，這樣 `keys.json` 不用改。
 - **貼進輸入框只有 macOS，要約 0.7 秒**：Herdr 沒有「只貼上不按 Enter」的指令，所以面板用 `script` 開一個看不見的 `hc attach`，送出貼上的資料後離開。它是一次貼上，不是打字，不碰剪貼簿，也不會改變終端機大小。附加鈕在貼上時顯示轉動的圓弧，貼完顯示勾勾。其他系統的 `script` 用法不同，會失敗並跳通知，這時請改用「開新分頁並開工」。
 - **列上的技能鈕不看專案裝了哪些技能**：例如專案沒有 Codex 的技能檔時，鈕還是會送 `$speclink-…`。技能跳窗會看，沒有時會寫要怎麼裝。
@@ -410,9 +453,11 @@ Herdr 內建的 `main` 版面不能停靠：`mod.json` 寫 `"place": "right"` �
 ## 開發
 
 ```bash
-node --test scripts/herdr/panel-model.test.mjs
+node --test scripts/herdr/*.test.mjs
 herdr-app check ~/.config/herdr-app/mods/speclink
 herdr-app check ~/.config/herdr-app/mods/speclink-new
 ```
 
-`model.js` 是純邏輯：資料合併、技能表、章的判斷、送達決策，測試直接跑它。`i18n.js` 是介面文字的對照表。`shared.js` 放面板和跳窗共用、會碰 Herdr API 的小工具，包括讀章。`label-skill.mjs` 是追蹤指令的 hook。`main.js` 是面板畫面與 Herdr API，`my-skills.js` 是跳窗的「我的技能」頁，`pi-labels.ts` 是 Pi 用的追蹤標籤 extension，`omp-labels.ts` 是 oh-my-pi（`omp`）用的追蹤標籤 extension。`skill-picker.js` 是技能跳窗（選擇的畫面，放到輸入框和開新分頁的規則在 `model.js`），`column-sync.js` 讓右邊那一欄每個 space 各自記住開關。它放在 `dock-panel.mjs` 加的隱形浮動區塊裡，因為那一欄收起來後面板不會重畫。`speclink-new` 只有設定：一個 mod 只能設定一種 overlay，Herdr 也不讓 mod 引用別的資料夾的程式，所以用它開出 `speclink` mod 的跳窗畫面。`scripts/herdr/panel-model.test.mjs` 也拿技能表對照 `.claude/skills/speclink-*`：speclink 新增或移除技能時，這個測試會提醒你同步。
+`model.js` 是纯逻辑：数据合并、技能表、印章判断、送达决策，测试直接运行它。`i18n.js` 是界面文字的对照表。`shared.js` 放面板和弹窗共用、会调用 Herdr API 的小工具，包括读取印章。`label-skill.mjs` 是追踪指令的 hook，`live-discussion.mjs` 替它和 `pi-labels.ts` 查询项目里是否有某场讨论。`main.js` 是面板界面与 Herdr API，`my-skills.js` 是弹窗的「我的技能」页，`pi-labels.ts` 是 Pi 用的追踪标签 extension，`omp-labels.ts` 是 oh-my-pi（`omp`）用的追踪标签 extension。`skill-picker.js` 是技能弹窗（选择界面，放到输入框和开新标签页的规则在 `model.js`），`column-sync.js` 让右边那一栏每个 space 各自记住开关。它放在 `dock-panel.mjs` 加的隐形浮动区块里，因为那一栏收起后面板不会重绘。`speclink-new` 只有配置：一个 mod 只能设置一种 overlay，Herdr 也不让 mod 引用别的文件夹的代码，所以用它打开 `speclink` mod 的弹窗界面。`scripts/herdr/panel-model.test.mjs` 也拿技能表对照 `.claude/skills/speclink-*`：speclink 新增或移除技能时，这个测试会提醒你同步。
+
+Speclink Herd 把 `herdr-speclink-lead` 的文件带在 app 里。改了这个技能的内容，要把 `apps/herd/core/src/lead_skill.rs` 的 `VERSION` 加一，已经加入的人才会收到新的；增减文件时也要改那里的清单。`cargo test -p speclink-herd-core lead_skill::` 会提醒你。

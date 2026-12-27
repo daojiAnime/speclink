@@ -17,11 +17,11 @@ const render = (ui: ReactElement) => rtlRender(ui, { wrapper });
 
 // spec Scenario「背景文件的引言、關聯與記錄列」。
 const CONTEXT = [
-  "使用者要重做卡片，偵察命中 desktop-app 與 tray-status-menu。",
+  "用户要重做卡片，偵察命中 desktop-app 與 tray-status-menu。",
   "",
-  "在途變更 add-copilot-tool 也碰到；已封存的 tray-panel-card-design 是前例。",
+  "在途变更 add-copilot-tool 也碰到；已归档的 tray-panel-card-design 是前例。",
   "",
-  "Related specs: desktop-app（79 條）、tray-status-menu",
+  "Related specs: desktop-app（79 条）、tray-status-menu",
   "Prior discussions: card-drawer-header-colors, admin-console-redesign",
   "Source doc: none",
 ].join("\n");
@@ -63,7 +63,7 @@ describe("ContextDoc", () => {
     const { container } = render(<ContextDoc {...p} />);
     const intro = section(container, "context.intro")!;
     expect(intro.querySelector("[data-context-lead]")!.textContent).toBe(
-      "使用者要重做卡片，偵察命中 desktop-app 與 tray-status-menu。",
+      "用户要重做卡片，偵察命中 desktop-app 與 tray-status-menu。",
     );
     expect(Array.from(intro.querySelectorAll("[data-name-chip]")).map((c) => c.getAttribute("data-name-chip"))).toEqual([
       "spec:desktop-app",
@@ -78,11 +78,11 @@ describe("ContextDoc", () => {
       ["changes", "add-copilot-tool"],
       ["archived", "tray-panel-card-design"],
       ["prior", "card-drawer-header-colorsadmin-console-redesign"],
-      ["source", "無"],
+      ["source", "无"],
     ]);
     expect(rowValues(section(container, "context.record")!)).toEqual([
       ["created", "2026-10-08 · MomoChen"],
-      ["kind", "一般討論"],
+      ["kind", "一般讨论"],
       ["file", "openspec/discussions/card-redesign.md"],
     ]);
     expect(section(container, "context.record")!.querySelector('[data-context-row="file"] button')).toBeTruthy();
@@ -97,9 +97,9 @@ describe("ContextDoc", () => {
     fireEvent.click(section(container, "context.relations")!.querySelector('[data-context-row="prior"] button')!);
     expect(p.onOpenDiscussion).toHaveBeenCalledWith("card-drawer-header-colors");
     expect(Array.from(container.querySelectorAll("h2[data-doc-heading]")).map((h) => h.textContent)).toEqual([
-      "起因與範圍",
-      "關聯",
-      "記錄",
+      "起因与范围",
+      "关联",
+      "记录",
     ]);
   });
 
@@ -130,15 +130,15 @@ describe("ContextDoc", () => {
     );
     expect(rowValues(section(container, "context.record")!)).toEqual([
       ["created", "2026-10-08 · MomoChen"],
-      ["kind", "改進討論"],
+      ["kind", "改进讨论"],
     ]);
     expect(container.querySelector('[data-name-chip^="archived:"]')).toBeNull();
     expect(container.querySelector('[data-name-chip="spec:desktop-app"]')).toBeTruthy();
   });
 
   it("空內文顯示空態文案", () => {
-    const { container } = render(<ContextDoc {...props({ text: "\n\n" })} empty="（無背景）" />);
-    expect(container.textContent).toBe("（無背景）");
+    const { container } = render(<ContextDoc {...props({ text: "\n\n" })} empty="（无背景）" />);
+    expect(container.textContent).toBe("（无背景）");
     expect(container.querySelector("[data-section]")).toBeNull();
   });
 });

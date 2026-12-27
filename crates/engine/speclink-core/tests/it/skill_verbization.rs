@@ -19,14 +19,15 @@
 //! is judged.
 //!
 //! This file also pins per-skill registry contracts (flags a generated skill
-//! must carry) when a spec requires them — see the quality case below.
+//! must carry) when a spec requires them — see the quality case below. The last group
+//! pins the closing options of quality and the confirmation commit takes over from it:
+//! quality names the steps of commit, commit names
+//! quality's options, and what they show depends on where the specs are.
 
+use crate::{assert_has, assert_lacks, out_of_order, render_skill, SPEC_DIR};
 use regex::Regex;
 use speclink_core::config::{CustomTool, Invocation};
 use speclink_core::skills::{self, RenderTarget, SpecLocation, Tool};
-
-/// The spec folder every rendering here uses: `openspec/` then marks a spec-folder path.
-const SPEC_DIR: &str = "openspec";
 
 /// Skills that change an artifact that already exists: each carries the shared
 /// write-back section exactly once.
@@ -55,6 +56,12 @@ struct Rendering {
     skill: &'static str,
     location: SpecLocation,
     content: String,
+}
+
+impl std::fmt::Display for Rendering {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label())
+    }
 }
 
 impl Rendering {
@@ -475,7 +482,7 @@ fn discuss_propose_and_ingest_keep_their_pinned_wording() {
 // --- hand-offs: a reference to another skill never reads as a verb
 // (workspace-tools spec「中性渲染目標」) ---
 
-fn harness(invocation: Invocation) -> CustomTool {
+pub(super) fn harness(invocation: Invocation) -> CustomTool {
     CustomTool { invocation, ..tool_call_harness() }
 }
 
@@ -623,18 +630,6 @@ fn section<'a>(rendering: &'a Rendering, start: &str, end: &str) -> &'a str {
     &content[from..from + len]
 }
 
-fn assert_has(rendering: &Rendering, text: &str, needles: &[&str]) {
-    for needle in needles {
-        assert!(text.contains(needle), "{}: missing {needle:?}", rendering.label());
-    }
-}
-
-fn assert_lacks(rendering: &Rendering, text: &str, needles: &[&str]) {
-    for needle in needles {
-        assert!(!text.contains(needle), "{}: must not carry {needle:?}", rendering.label());
-    }
-}
-
 /// archive-skill「封存前的讀取與 delta 改寫經動詞」Scenario「delta 的檢查不用路徑」
 /// 「改寫 delta 經整份寫回」: on both sides the task count, the delta check and the delta
 /// fix name their verbs, and the rule "only the deltas change" stays.
@@ -689,6 +684,84 @@ fn archive_skill_keeps_folder_steps_for_a_checkout_with_the_spec_folder() {
         assert_lacks(&rendering, &rendering.content, &folder_steps);
         assert_lacks(&rendering, &rendering.content, &["**Archived to:**"]);
         assert_eq!(rendering.content.matches("**Archived as:** YYYY-MM-DD-<name>").count(), 3, "{}", rendering.label());
+    }
+}
+
+/// One skill in the two forms of `rendered`, and as Codex renders it, for one side.
+fn rendered_with_codex(name: &str, location: SpecLocation) -> Vec<Rendering> {
+    let mut out = rendered(name, location);
+    let skill = out[0].skill;
+    out.push(Rendering { form: "codex", skill, location, content: render_skill(name, Tool::Codex, location) });
+    out
+}
+
+/// archive-skill「worktree 環境的技能敘述」Scenario「技能檔含主 checkout 限定敘述」
+/// 「規格不位於 checkout 的渲染沒有這兩段」: the worktree passage and the bulk archive
+/// section exist only where the spec folder is in the checkout.
+#[test]
+fn archive_skill_keeps_the_worktree_and_bulk_passages_only_in_the_checkout() {
+    let checkout_only = ["main checkout", "Bulk archive", "speclink archive --all"];
+    for rendering in rendered_with_codex("archive", SpecLocation::InCheckout) {
+        assert_has(&rendering, &rendering.content, &checkout_only);
+        let passage = section(&rendering, "**Where to run it**", "\n\n");
+        assert_has(&rendering, passage, &["worktree-merge"]);
+    }
+    for rendering in rendered_with_codex("archive", SpecLocation::Elsewhere) {
+        assert_lacks(&rendering, &rendering.content, &checkout_only);
+    }
+}
+
+/// archive-skill「封存被拒絕時的技能敘述」Scenario「每一種渲染都有這一段」: step 5
+/// says to quote the message in the answer body, do what it says, and add no flag.
+#[test]
+fn archive_skill_says_how_to_handle_a_refusal_in_every_rendering() {
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("archive", location) {
+            let step = section(&rendering, "**Perform the archive**", "**Display summary**");
+            assert_has(
+                &rendering,
+                step,
+                &[
+                    "word for word and in full in the body of your answer, as a block quote",
+                    "Putting it only inside a question to the user does not count",
+                    "Do what the message says",
+                    "When the message names a flag as one way to go on, show the user the ways it names and ask which one to take",
+                    "is not a choice of a flag",
+                    "Do not retry with a flag you added yourself (`--skip-specs`, `--no-validate`, `--mark-tasks-complete`, `--carry-review`, `--carry-verify`)",
+                ],
+            );
+            let guardrails = section(&rendering, "**Guardrails**", "## RENAMED requirements");
+            assert_has(&rendering, guardrails, &["was quoted word for word in the answer body"]);
+        }
+    }
+}
+
+/// archive-skill「文件完成度的確認只看必要的文件」: step 2 reads `required`, asks
+/// nothing about an optional artifact, and treats every artifact as required when no
+/// `required` is present (an older Server).
+#[test]
+fn archive_skill_checks_only_the_required_artifacts() {
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("archive", location) {
+            let step = section(&rendering, "**Check artifact completion status**", "**Check task completion status**");
+            assert_has(
+                &rendering,
+                step,
+                &[
+                    "`required`",
+                    "**If any artifact with `required` true is not `done`:**",
+                    "give no warning and ask nothing about it",
+                    "treat every artifact as required",
+                ],
+            );
+            assert_lacks(&rendering, step, &["**If any artifacts are not `done`:**"]);
+            let guardrails = section(&rendering, "**Guardrails**", "## RENAMED requirements");
+            assert_has(&rendering, guardrails, &["only artifacts with `required` true"]);
+            // An optional artifact that is not written gives no warning, so the summary
+            // without warnings speaks for the required artifacts only.
+            assert_has(&rendering, &rendering.content, &["All required artifacts complete. All tasks complete."]);
+            assert_lacks(&rendering, &rendering.content, &["All artifacts complete."]);
+        }
     }
 }
 
@@ -792,6 +865,128 @@ fn worktree_skill_commits_spec_files_only_where_the_spec_folder_is() {
     }
 }
 
+/// worktree-apply-skill「apply-with-worktree 技能的收尾指示」× Example「提交前的判定」: before
+/// anything is staged, the uncommitted files are compared with the evidence record; a file
+/// a finished task changed after its check-off is recorded by re-checking one related task
+/// and confirmed; a file of another change beside it stops the run instead, because the
+/// re-check would record that file too; a file of another change alone changes nothing.
+/// The files the engine never records stay out of the comparison and in the commit.
+#[test]
+fn worktree_skill_completes_the_evidence_record_before_the_commit() {
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("apply-with-worktree", location) {
+            let step = section(&rendering, "### W1. Commit the change in the worktree", "### W2. ");
+            let staged = step.find("stage only the files belonging to this change").unwrap_or_else(|| panic!("{}: W1 stages the change's files", rendering.label()));
+            let before = &step[..staged];
+            assert_has(
+                &rendering,
+                before,
+                &[
+                    "Delete the scratch files you made yourself",
+                    "git -c core.quotepath=false status --porcelain --untracked-files=all",
+                    "speclink evidence show \"<change-name>\" --json",
+                    "Leave out every file in the spec folder.",
+                    "Leave out the files that `speclink task done` never records: the `.gitignore` in the project root, and everything under `.claude/`, `.agents/`, `.cursor/`, `.gemini/` and `.speclink/`.",
+                    "For a renamed file (`old -> new`), compare the new path only.",
+                    "a finished task of this change changed it and `files` does not list it",
+                    "A file that only an unfinished task changed is not missing",
+                    "**No file is missing** → commit. Leave files that are not this change's as they are.",
+                    "speclink task undone --change \"<change-name>\" <task-id>\n   speclink task done --change \"<change-name>\" <task-id>",
+                    "**Files are missing, and every other compared file is this change's** → re-check one finished code task that the missing files relate to",
+                    "read `files` again and commit only when it lists every missing file",
+                    "**Files are missing, and other compared files are not this change's** → do not re-check a task",
+                    "List the files that are not this change's, stop, and ask the user what to do with them",
+                ],
+            );
+            // The scratch files go first: the re-check would record them as well.
+            let order = ["Delete the scratch files", "status --porcelain", "speclink task undone"].map(|needle| before.find(needle));
+            assert!(order.is_sorted(), "{}: clean up, compare, then re-check: {order:?}", rendering.label());
+            assert_has(
+                &rendering,
+                &step[staged..],
+                &[
+                    "Stage with them the files that `speclink task done` never records and that a finished task of this change changed",
+                    "Name them to the user in the hand-off",
+                ],
+            );
+            let hand_off = section(&rendering, "### W4. Hand off", "### Wrap-up check");
+            assert_has(&rendering, hand_off, &["the committed files that the record does not hold"]);
+            let check = section(&rendering, "### Wrap-up check", "## Next steps");
+            assert_has(
+                &rendering,
+                check,
+                &[
+                    "The evidence record listed every compared file that a finished task changed before the commit was made",
+                    "plus this change's files that `speclink task done` never records",
+                ],
+            );
+            // An open `[M]` task does not hold the wrap-up back.
+            assert_has(&rendering, &rendering.content, &["Once the apply flow above has finished (all code tasks complete, or"]);
+        }
+    }
+}
+
+/// worktree-apply-skill「apply-with-worktree 的提交訊息規則」: both commits take the message
+/// rule of the commit skill. The rule stands once, in the wrap-up commit that both sides
+/// have; the artifact commit points to it and exists only where the spec folder is.
+#[test]
+fn worktree_skill_writes_both_commit_messages_by_one_rule() {
+    let pointer = "Write the message by the **Commit message** rule in W1";
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("apply-with-worktree", location) {
+            let step = section(&rendering, "### W1. Commit the change in the worktree", "### W2. ");
+            assert_has(
+                &rendering,
+                step,
+                &[
+                    "**Commit message**",
+                    "the project's instruction files (for example, `CLAUDE.md` or `AGENTS.md`)",
+                    "They state a commit convention → write the subject in its format and its language",
+                    "They state none, or nothing that says how a subject looks",
+                    "→ `speclink(<change-name>): <summary>`",
+                    "Do not infer a convention from past commits",
+                    "`Change: <change-name>`",
+                    "`Tasks: <completed>/<total> complete`",
+                ],
+            );
+            let content = &rendering.content;
+            assert_eq!(content.matches("speclink(<change-name>): <summary>").count(), 1, "{rendering}: the rule stands once");
+            assert_lacks(&rendering, &content.to_lowercase(), &["conventional-commit", "conventional commit"]);
+            assert_lacks(&rendering, content, &["put the commit message in the project's language"]);
+            match location {
+                SpecLocation::InCheckout => {
+                    let artifacts = section(&rendering, "### P3. Get the change's artifacts into HEAD", "### P3.5. ");
+                    assert_has(&rendering, artifacts, &[pointer, "its `Change:` and `Tasks:` lines included"]);
+                }
+                SpecLocation::Elsewhere => assert_lacks(&rendering, content, &[pointer]),
+            }
+        }
+    }
+}
+
+/// worktree-apply-skill「兩個技能的規則逐字相同」: for one tool and one side, commit and
+/// apply-with-worktree carry the subject rule and the body rule in the same words.
+#[test]
+fn commit_and_the_worktree_skill_carry_the_message_rule_in_the_same_words() {
+    let rule = |rendering: &Rendering, step: &str, label: &str| -> String {
+        step.lines()
+            .find_map(|line| line.split_once(label).map(|(_, rule)| rule.trim().to_string()))
+            .unwrap_or_else(|| panic!("{rendering}: no {label} rule in the step that writes the message"))
+    };
+    for location in SpecLocation::BOTH {
+        let commits = rendered_with_codex("commit", location);
+        let worktrees = rendered_with_codex("apply-with-worktree", location);
+        for (commit, worktree) in commits.iter().zip(&worktrees) {
+            assert_eq!(commit.form, worktree.form);
+            let step = section(commit, "5. **Generate commit message**", "6. **Display commit plan and message**");
+            let wrap_up = section(worktree, "### W1. Commit the change in the worktree", "### W2. ");
+            for label in ["**Subject**: ", "**Body**: "] {
+                assert_eq!(rule(commit, step, label), rule(worktree, wrap_up, label), "{commit} / {worktree}: the {label} rule");
+            }
+        }
+    }
+}
+
 /// baseline-skill「規格不在 checkout 時先拒絕」＋ manual-skill「remote 模式的限制敘述」:
 /// the two exempt skills write into the spec folder, so rendered for a checkout without
 /// it they refuse before the first writing step — in the skill file itself, with no
@@ -880,7 +1075,7 @@ fn committing_a_stamp_is_a_step_for_a_checkout_with_the_spec_folder() {
 
 /// commit-skill「提交後回報落地」: the report comes after the commit, is left to the
 /// merge on a worktree's change branch, has nothing to report to once the change is
-/// archived, and a refusal never touches the commit. The note about the modified data
+/// archived — a sub-flow that skipped the archive leaves it active — and a refusal never touches the commit. The note about the modified data
 /// file is for a checkout with the spec folder only.
 #[test]
 fn commit_skill_reports_the_landing_after_the_commit() {
@@ -896,16 +1091,18 @@ fn commit_skill_reports_the_landing_after_the_commit() {
                     "speclink change landed \"<change-name>\" --commit \"<commit>\"",
                     "is `speclink/<change-name>`, the change's branch of a linked worktree",
                     "reports it after the merge",
-                    "The archive sub-flow ran (step 7a)",
+                    "The archive itself ran in step 7a-iii",
+                    "When the sub-flow skipped the archive, the change is still active: report.",
                     "On any other branch, report",
                     "tell the user its message and continue with step 10",
                     "do not undo it, and do not make it again",
                 ],
             );
+            assert_lacks(&rendering, step, &["The archive sub-flow ran"]);
             let content = &rendering.content;
             let (commit, report) = (content.find("git commit -m").unwrap(), content.find("speclink change landed").unwrap());
             assert!(commit < report, "{}: the report follows the commit", rendering.label());
-            assert_has(&rendering, content, &["**Landing:** reported ✓"]);
+            assert_has(&rendering, content, &["**Landing:** reported ✓", "If step 7a archives the change, the commit message gains an `Archived: yes` line"]);
         }
     }
     let data_file_note = ["that file shows as modified after this step", "it goes into this change's next commit"];
@@ -918,8 +1115,8 @@ fn commit_skill_reports_the_landing_after_the_commit() {
 }
 
 /// worktree-merge-skill「合併後回報落地」: the report follows a successful merge and
-/// names the change's branch; the conflict stop has no report; a refusal never reverts
-/// the merge and the wrap-up goes on.
+/// names the change's branch; no step before the merge has a report; a refusal never
+/// reverts the merge and the wrap-up goes on.
 #[test]
 fn worktree_merge_skill_reports_the_landing_after_a_successful_merge() {
     for location in SpecLocation::BOTH {
@@ -938,8 +1135,8 @@ fn worktree_merge_skill_reports_the_landing_after_a_successful_merge() {
             );
             let (report, prepare) = (step.find("speclink change landed").unwrap(), step.find("speclink review prepare").unwrap());
             assert!(report < prepare, "{}: the report comes first in the step", rendering.label());
-            let conflict = section(&rendering, "**Conflict — stop immediately**", "**Report the landing, carry");
-            assert_lacks(&rendering, conflict, &["change landed"]);
+            let before = section(&rendering, "**Identify the worktree, and see where an earlier run stopped**", "**Report the landing, carry");
+            assert_lacks(&rendering, before, &["speclink change landed"]);
             assert_has(&rendering, &rendering.content, &["**Landing reported:** ✓"]);
         }
     }
@@ -953,6 +1150,359 @@ fn worktree_merge_skill_reports_the_landing_after_a_successful_merge() {
     }
     for rendering in rendered("worktree-merge", SpecLocation::Elsewhere) {
         assert_lacks(&rendering, &rendering.content, &data_file_note);
+    }
+}
+
+/// worktree-merge-skill「合併衝突由代理在 worktree 內解決」, on both sides: the agent
+/// resolves a conflict in the worktree by fixed rules, asks only when the two sides
+/// contradict each other, and leaves the main checkout alone until the tests pass. The
+/// skill edits files, so its frontmatter does not forbid it.
+#[test]
+fn worktree_merge_skill_resolves_conflicts_inside_the_worktree() {
+    let skill = skills::registry().into_iter().find(|s| s.name == "worktree-merge").expect("registered");
+    assert!(!skill.disallow_edit, "resolving a conflict edits files");
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("worktree-merge", location) {
+            let step = section(&rendering, "**Rebase inside the worktree**", "**Check the stamps before the merge**");
+            let rules = [
+                "Learn what each side wants",
+                "`speclink artifact cat proposal --change \"<change-name>\"`",
+                "Both edits can stand → keep both in full",
+                "A file that a command generates",
+                "do not join it by hand",
+                "a name that one side renamed or removed while the other side still uses it",
+                "a function whose parameters changed",
+                "a definition that is there twice",
+                "a version number that both sides raised",
+                "A file that had no conflict waits until the last commit is replayed",
+                "GIT_EDITOR=true git -C <worktree-path> rebase --continue",
+                "A file that had no conflict needs an edit to fit the other side → make it now",
+                "Build the project and run the affected tests",
+                "**Verification gate**",
+                "file by file, what each side wanted and how you resolved it",
+            ];
+            assert_eq!(out_of_order(step, &rules), None, "{rendering}: the rules, in order\n{step}");
+            assert_has(
+                &rendering,
+                step,
+                &[
+                    "opposite things of the same behavior",
+                    "show what each side asks for and the way you recommend",
+                    "git -C <worktree-path> rebase --abort",
+                    "You cannot get the build or a test green → stop",
+                    "the failing command, the files and the stamped commit",
+                    "Do not resolve a conflict in the main checkout",
+                ],
+            );
+            // git's setting loses to an editor in the user's environment.
+            assert_lacks(&rendering, step, &["core.editor=true"]);
+        }
+    }
+}
+
+/// worktree-merge-skill「合併前核對章」, on both sides: the tests run when both sides
+/// changed a file, the recheck takes the conflicted and the repaired files, `review
+/// carry` decides, and every answer it can give has its way on. With the specs on the
+/// Server, the stamps, the tickets and the record are no files of the worktree, so
+/// nothing of them is committed.
+#[test]
+fn worktree_merge_skill_checks_the_stamps_before_the_merge() {
+    // What commits a stamp, a ticket or the record.
+    let of_files = ["commit the change of the stamps", "commit the record", "commit its removal"];
+    // What only a Server can answer: it is too old, somebody else wrote, or it is gone.
+    let of_the_server = [
+        "`speclink review carry \"<change-name>\" --base HEAD --stamped HEAD --json`",
+        "the server does not support carrying quality stamps over",
+        "still no answer → stop, delete no ref and do not merge",
+        "delete the mark only after every discard went through",
+        "**It ends with \"run `speclink review carry` again\"**",
+        "Discard the tickets of your own recheck and no other ticket, delete the mark, name the station and stop",
+        "**The Server gives no answer** (`server unreachable`, `server unavailable`)",
+        "Discard no ticket, delete no ref and do not merge",
+    ];
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("worktree-merge", location) {
+            let step = section(&rendering, "**Check the stamps before the merge**", "**Fast-forward the main branch**");
+            assert_has(
+                &rendering,
+                step,
+                &[
+                    "No station has a stamp → skip this step",
+                    "A file is on both lists of step 3, and step 4 did not run the tests",
+                    "every file that had a conflict, and every file you changed after the rebase",
+                    "every file that the change edits now and that is not on its list of step 3",
+                    "git -C <worktree-path> diff --name-only --no-renames \"<pre-merge-HEAD>\" HEAD",
+                    "every file on both lists that is no longer in the worktree",
+                    "the files that `speclink task done` never records",
+                    "Both stations have a stamp →",
+                    "Only one station has a stamp →",
+                    "as a **merge recheck**",
+                    "This call is a step of this skill, not a hand-off",
+                    "speclink review carry \"<change-name>\" --base \"<pre-merge-HEAD>\" --stamped \"<stamped-commit>\" --json",
+                    "**`needsRecheck`**",
+                    "**`carried`**",
+                    "**`unchanged`**",
+                    "It names a file that is not committed",
+                    "take the stamps as no longer valid and go on with the merge",
+                    "list every must-fix finding that is left",
+                    "`speclink review discard \"<change-name>\"`",
+                    "The stamps stay as they were",
+                ],
+            );
+            // A committed file enters the record while the branch looks uncommitted, and the
+            // recheck is marked before the stations are called.
+            let order = [
+                "git reset --soft \"<pre-merge-HEAD>\"",
+                "speclink task undone --change \"<change-name>\" <task-id>",
+                "speclink task done --change \"<change-name>\" <task-id>",
+                "git reset --soft \"<branch-commit>\"",
+                "update-ref \"refs/speclink/recheck/<change-name>\" HEAD",
+                "as a **merge recheck**",
+            ];
+            assert_eq!(out_of_order(step, &order), None, "{rendering}: the record, the mark, the call\n{step}");
+            assert_eq!(
+                step.matches("update-ref -d \"refs/speclink/recheck/<change-name>\"").count(),
+                3,
+                "{rendering}: the mark goes with the tickets, whichever way they went"
+            );
+            let lists = section(&rendering, "**Record both starting points**", "**Rebase inside the worktree**");
+            assert_has(&rendering, lists, &["git -C <worktree-path> diff --name-only --no-renames"]);
+            let hand_off = section(&rendering, "**Confirm and hand off**", "**Output On Success**");
+            assert_has(&rendering, hand_off, &["stamps still hold", "stamps were not carried over"]);
+            assert_has(&rendering, &rendering.content, &["carried over / not carried over", "were not carried over"]);
+            assert_lacks(&rendering, &rendering.content, &["compares no file content", "有衝突的檔"]);
+            match location {
+                SpecLocation::InCheckout => {
+                    assert_has(&rendering, &rendering.content, &of_files);
+                    assert_lacks(&rendering, &rendering.content, &of_the_server);
+                }
+                SpecLocation::Elsewhere => {
+                    assert_lacks(&rendering, &rendering.content, &of_files);
+                    assert_has(&rendering, step, &of_the_server);
+                    // The Server is asked before the stations spend a round on it, and what
+                    // to do again comes before giving the stamps up.
+                    let order = [
+                        of_the_server[0],
+                        "- **Complete the record.**",
+                        "as a **merge recheck**",
+                        of_the_server[4],
+                        of_the_server[5],
+                        of_the_server[6],
+                        "- **Any other refusal**",
+                    ];
+                    assert_eq!(out_of_order(step, &order), None, "{rendering}: the Server's answers, in order\n{step}");
+                    // The edits of the code are committed on both sides.
+                    assert_has(&rendering, step, &["commit the edits its fixes made", "commit what you changed"]);
+                }
+            }
+        }
+    }
+}
+
+/// worktree-merge-skill「合併中途停下後的接續」: three local refs say how far a merge got.
+/// A rerun first finds out where the last one stopped — landed, in the middle of a
+/// rebase, or before — and always runs the tests; it rechecks every file both sides
+/// changed, discards the ticket of an interrupted recheck and no other ticket, and moves
+/// the ref once when the stamps are newer than it. The refs go with the worktree.
+#[test]
+fn worktree_merge_skill_picks_up_a_merge_that_stopped_halfway() {
+    let ref_name = "refs/speclink/pre-merge/<change-name>";
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("worktree-merge", location) {
+            let step = section(&rendering, "**Record both starting points**", "**Rebase inside the worktree**");
+            assert_has(
+                &rendering,
+                step,
+                &[ref_name, "The ref was not there in step 1", "The ref was there in step 1", "do not overwrite it"],
+            );
+            let cleanup = section(&rendering, "**Report the landing, carry", "**Confirm and hand off**");
+            let order = [
+                "worktree remove \"<worktree-path>\"",
+                "update-ref -d \"refs/speclink/pre-merge/<change-name>\"",
+                "update-ref -d \"refs/speclink/merge-onto/<change-name>\"",
+            ];
+            assert_eq!(out_of_order(cleanup, &order), None, "{rendering}: the refs go after the worktree");
+
+            // Where the last run stopped is known before the preflight: the landing
+            // report leaves the main checkout with an uncommitted file.
+            let first = section(&rendering, "**Identify the worktree, and see where", "**Preflight");
+            let order = [
+                "rev-parse --path-format=absolute --git-path rebase-merge/head-name",
+                "`rebase-apply/head-name`",
+                "for-each-ref",
+                "never push them",
+                // The comparison settles the ref only. It stands before the list, so it
+                // cannot hide a case of the list, such as a rebase halfway through.
+                "git -C <main-checkout> merge-base \"speclink/<change-name>\" HEAD",
+                "the fast-forward never happened: delete the ref",
+                "the branch landed: keep the ref",
+                "Then, whatever the comparison said, take the first case that applies",
+                "git -C <main-checkout> merge-base --is-ancestor \"speclink/<change-name>\" HEAD",
+                "Skip steps 2 to 6",
+                "nothing to merge",
+                "Finish that rebase first",
+                "This skill did not start that rebase",
+            ];
+            assert_eq!(out_of_order(first, &order), None, "{rendering}: where it stopped, in order\n{first}");
+            let rebase = section(&rendering, "**Rebase inside the worktree**", "**Check the stamps before the merge**");
+            assert_has(&rendering, rebase, &["always when the `pre-merge` ref was there in step 1"]);
+            let land = section(&rendering, "**Fast-forward the main branch**", "**Report the landing, carry");
+            let order = [
+                "update-ref \"refs/speclink/merge-onto/<change-name>\" \"<pre-merge-HEAD>\"",
+                "merge --ff-only",
+                "update-ref -d \"refs/speclink/merge-onto/<change-name>\"",
+            ];
+            assert_eq!(out_of_order(land, &order), None, "{rendering}: noted before the try, dropped when refused");
+            // The note of a first landing outlives a second merge of the same branch.
+            assert_has(&rendering, land, &["The `merge-onto` ref is still there from step 1 → leave out its line", "and do not delete it when git refuses"]);
+            assert_has(&rendering, cleanup, &["the commit that the `merge-onto` ref names"]);
+            // A rerun finds the landed change, so the way back is this skill again.
+            assert_lacks(&rendering, &rendering.content, &["the way back is not this skill"]);
+        }
+    }
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("worktree-merge", location) {
+            let step = section(&rendering, "**Record both starting points**", "**Rebase inside the worktree**");
+            assert_has(
+                &rendering,
+                step,
+                &[
+                    "the recheck list starts with every file on both lists",
+                    "The `recheck` ref was there → an interrupted recheck left the ticket",
+                    "The `recheck` ref was not there → stop",
+                    "never discard it",
+                ],
+            );
+            let check = section(&rendering, "**Check the stamps before the merge**", "**Fast-forward the main branch**");
+            assert_has(&rendering, check, &["The `pre-merge` ref was there in step 1", "and run the command once more"]);
+        }
+    }
+    // An open ticket hides whether there is a stamp under it, so each one counts. The
+    // task list is on the Server, so no git command brings it back.
+    for rendering in rendered_with_codex("worktree-merge", SpecLocation::Elsewhere) {
+        let step = section(&rendering, "**Record both starting points**", "**Rebase inside the worktree**");
+        assert_has(&rendering, step, &["Take every open ticket as one with a stamp under it"]);
+        assert_lacks(&rendering, &rendering.content, &[".meta.yaml", "git restore --", "the two tickets of the quality stations"]);
+        let preflight = section(&rendering, "**Preflight", "**Record both starting points**");
+        let order = [
+            "git -C <worktree-path> log --oneline \"<target-branch>..HEAD\"` prints nothing",
+            "git reset --soft <that commit>",
+            "`codeRemaining`",
+            "speclink task done --change \"<change-name>\" <task-id>",
+        ];
+        assert_eq!(out_of_order(preflight, &order), None, "{rendering}: the way back\n{preflight}");
+    }
+    for rendering in rendered_with_codex("worktree-merge", SpecLocation::InCheckout) {
+        let preflight = section(&rendering, "**Preflight", "**Record both starting points**");
+        assert_has(&rendering, preflight, &["the two tickets of the quality stations, and the `recheck` ref is there"]);
+        // Any moment between the two resets, not only the one with everything staged.
+        assert_has(
+            &rendering,
+            preflight,
+            &[
+                "git -C <worktree-path> log --oneline \"<target-branch>..HEAD\"` prints nothing",
+                "git reset --soft <that commit>",
+                "git restore --",
+            ],
+        );
+        assert_lacks(&rendering, preflight, &["Every uncommitted file is staged"]);
+    }
+}
+
+/// review-skill「審查的合併複查呼叫」and verify-skill「驗證的合併複查呼叫」: the two
+/// stations share one section — only the listed files, no question and no stamp on a
+/// clean round, no reservations — and an ordinary call does not continue a ticket that a
+/// merge recheck left. Whether an open ticket has a stamp under it stands in the change's
+/// data file; with the specs on the Server nobody can look, so any ticket counts.
+#[test]
+fn both_stations_take_a_merge_recheck_call_and_guard_its_ticket() {
+    for skill in ["review", "verify"] {
+        for location in SpecLocation::BOTH {
+            for rendering in rendered_with_codex(skill, location) {
+                let part = section(&rendering, "**Merge recheck**", "**Verification gate**");
+                assert_has(
+                    &rendering,
+                    part,
+                    &[
+                        "this station has a stamp and no ticket",
+                        "`**Scope**:` line hold the listed files only",
+                        "take the **stop without stamping** exit",
+                        "ask nothing",
+                        "leave out the option to accept as-is and stamp",
+                        "no finding gets the `(accepted)` token",
+                        "the listed files and the files that the fixes touched",
+                        "`git rev-parse --verify --quiet \"refs/speclink/recheck/<name>\"`",
+                        "neither station has a ticket",
+                        "also when the ticket is the other station's",
+                        "A listed file that is no longer in the worktree",
+                        "whether anything still uses it",
+                        "`git update-ref -d \"refs/speclink/recheck/<name>\"`",
+                        "worktree-merge",
+                        "record no round and do not stamp",
+                        "also claims",
+                        "one `--include-hunk <id>` for every hunk",
+                        "Any other reason",
+                    ],
+                );
+                // An interrupted recheck can leave the ticket of one station only, and the
+                // merge would discard a ticket the other one records now.
+                let (leftover, stamp_file) = match location {
+                    SpecLocation::InCheckout => {
+                        ("**It prints a commit, and one of the two stations has a ticket and had its stamp when that merge began**", true)
+                    }
+                    SpecLocation::Elsewhere => ("**It prints a commit, and one of the two stations has a ticket**", false),
+                };
+                assert_has(&rendering, part, &[leftover]);
+                assert_eq!(part.contains(".meta.yaml"), stamp_file, "{rendering}");
+                // An unfinished merge alone does not make an ordinary ticket a leftover.
+                assert_lacks(&rendering, part, &["refs/speclink/pre-merge"]);
+                assert_eq!(rendering.content.matches("**Merge recheck** section above the steps").count(), 1, "{rendering}");
+            }
+        }
+    }
+}
+
+/// quality-skill「合併複查的編排」: the reset of the starting point comes first and the
+/// main-branch comparison is skipped; a clean round goes back to the merge with both
+/// tickets kept; a must-fix finding pauses without any closing option.
+#[test]
+fn quality_skill_runs_a_merge_recheck_for_worktree_merge() {
+    for rendering in SpecLocation::BOTH.into_iter().flat_map(|location| rendered_with_codex("quality", location)) {
+        let part = section(&rendering, "**Merge recheck**", "**Resuming after an interrupted session**");
+        let order = [
+            "both stations have a stamp and neither has a ticket",
+            "`speclink review prepare \"<change-name>\" --base \"<pre-merge-HEAD>\"`",
+            "send no sub-agent",
+            "Skip step 1's main-branch comparison",
+            "another active change also claims a file",
+            "the review ticket before the verify ticket",
+            "do not pause and do not stamp",
+            "Both tickets stay",
+            "no closing option",
+        ];
+        assert_eq!(out_of_order(part, &order), None, "{rendering}: the recheck, in order\n{part}");
+        let guardrails = section(&rendering, "**Guardrails**", "## Next steps");
+        assert_has(&rendering, guardrails, &["A merge recheck"]);
+    }
+}
+
+/// quality-skill「蓋章前的預防提醒」「worktree 內不停下」: on the change's own branch of a
+/// linked worktree the shared files are listed and the run goes on; every other branch
+/// still pauses.
+#[test]
+fn quality_skill_does_not_pause_for_shared_files_in_the_changes_worktree() {
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("quality", location) {
+            let check = section(&rendering, "**Compare with the main branch first", "steps 1–4 (choose the change");
+            let order = [
+                "They share files, on the `speclink/<change-name>` branch of a linked worktree",
+                "continue without a question",
+                "They share files, on any other branch → pause before any station runs",
+            ];
+            assert_eq!(out_of_order(check, &order), None, "{rendering}: {check}");
+            assert_has(&rendering, check, &["checks these files when it merges"]);
+            assert_lacks(&rendering, check, &["compares no file content"]);
+        }
     }
 }
 
@@ -972,5 +1522,323 @@ fn quality_resume_can_judge_an_artifact_fix_on_both_sides() {
             &[asks, "with a write-back", "`speclink artifact cat <artifact-id> --change \"<change-name>\"`"],
         );
         assert_lacks(&rendering, &rendering.content, &["No write-back in this session", "cannot be seen"]);
+    }
+}
+
+/// change-plan「apply 開工前核對 delta 規格與正式規格」: apply and apply-with-worktree
+/// check the deltas after the quality and dormancy checks and before the first task —
+/// `speclink validate` first, then the `updated` date of each `@trace` note against the
+/// change's `created` — and each of the seven findings has its own way on. Added text
+/// starts the check again. Nothing is said when nothing is out of date, and only the delta
+/// is written.
+#[test]
+fn apply_checks_the_deltas_against_the_canonical_specs_before_the_first_task() {
+    for skill in ["apply", "apply-with-worktree"] {
+        for location in SpecLocation::BOTH {
+            for rendering in rendered_with_codex(skill, location) {
+                let steps = [
+                    "3c. **Artifact quality check**",
+                    "3d. **Drift dormancy check**",
+                    "3e. **Check the delta specs against the canonical specs**",
+                    "4. **Read context files**",
+                    "7. **Implement tasks (loop until done or blocked)**",
+                ];
+                assert_eq!(out_of_order(&rendering.content, &steps), None, "{rendering}: the check stands between 3d and the first task");
+
+                let step = section(&rendering, "3e. **Check the delta specs against the canonical specs**", "4. **Read context files**");
+                let order = [
+                    "1. Run `speclink validate \"<name>\"`.",
+                    "2. It passes → take each requirement under `## MODIFIED Requirements`",
+                    "`speclink artifact cat specs/<capability> --change \"<name>\"`",
+                    "`speclink show <capability> --item-type spec`",
+                    "`updated` date in its `@trace` note",
+                    "on or after the `created` that step 2 kept, or the requirement has no such note, or the change has no `created` → compare",
+                    "Add text with a write-back (see **Write-back** above the steps), then start this check again from 1, until `validate` passes and the deltas miss nothing",
+                ];
+                assert_eq!(out_of_order(step, &order), None, "{rendering}: validate, then compare\n{step}");
+                assert_has(
+                    &rendering,
+                    step,
+                    &[
+                        // The seven findings, one row each.
+                        "| The change has no delta specs (its entry in `speclink list --json` has no `deltaCapabilities`) | skip this step and say nothing |",
+                        "| It passes, and the deltas miss nothing | continue and say nothing |",
+                        "| `validate` reports that a MODIFIED requirement drops a scenario of the canonical spec | copy the scenario into the delta word for word, then report in one line which ones you added |",
+                        "| The canonical text has something that the delta lacks and that does not contradict this change | add it to the delta, then report in one line which requirements you completed |",
+                        "| The canonical text contradicts this change | show both wordings and ask the user which one holds. Start no task before the answer |",
+                        "| `validate` reports that the target of a modification, removal or rename does not exist, or that a name to add already exists | show the error word for word, then ask: update the change first with",
+                        "| `validate` still fails after you added text | show the error word for word and stop. Start no task |",
+                        // What stays untouched.
+                        "Change only the delta, never the canonical spec",
+                        "do not rename a requirement on your own",
+                    ],
+                );
+                assert_lacks(&rendering, step, &["openspec/", "git log"]);
+            }
+        }
+    }
+}
+
+/// change-plan「apply 開工前核對 delta 規格與正式規格」Scenario「沿用舊的 worktree」: where
+/// the spec folder is in the checkout, a worktree holds the canonical specs of the day it
+/// was created, so that check reads them in the main checkout. Specs on the Server have no
+/// such copy.
+#[test]
+fn apply_with_worktree_reads_the_canonical_specs_in_the_main_checkout() {
+    let rule = "Step 3e reads the canonical specs in the main checkout: run its `speclink show <capability> --item-type spec` there.";
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("apply-with-worktree", location) {
+            let inside = section(&rendering, "### P6. Work inside the worktree from here on", "Implement tasks from a Speclink change.");
+            match location {
+                SpecLocation::InCheckout => assert_has(
+                    &rendering,
+                    inside,
+                    &[rule, "stops at the day the worktree was created", "The requirement is no longer there → treat it as a target that does not exist."],
+                ),
+                SpecLocation::Elsewhere => assert_lacks(&rendering, inside, &["Step 3e"]),
+            }
+        }
+    }
+}
+
+// --- one answer for the closing: quality stamps, archives and commits ---
+
+/// The step of quality that ends a round with the question, its options included.
+fn quality_pause(rendering: &Rendering) -> &str {
+    section(rendering, "4. **Stop and ask", "5. **Fix exactly what was chosen**")
+}
+
+/// quality-skill「收尾一次做完蓋章、封存與提交」: three cases and then the table decide which
+/// closing options a clean round offers; before the question the main checkout runs the
+/// three pre-archive checks without asking their questions, one sentence says why an option
+/// is missing, and the plan and the message are on screen as they will be after the closing,
+/// file by file.
+#[test]
+fn quality_offers_one_answer_for_the_closing() {
+    let rows = [
+        "| main checkout | none | no | **Stamp, archive and commit**; **Go to the closing stamps** |",
+        "| main checkout | none | yes | **Go to the closing stamps** only |",
+        "| main checkout | some | either | **Go to the closing stamps** only |",
+        "| linked worktree | none | not run | **Stamp and commit**; **Go to the closing stamps** |",
+        "| linked worktree | some | not run | **Go to the closing stamps** only |",
+    ];
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("quality", location) {
+            let pause = quality_pause(&rendering);
+            let closing = pause.find("**One answer for the whole closing.**").unwrap_or_else(|| panic!("{rendering}: the pause has no one-answer closing\n{pause}"));
+            let closing = &pause[closing..];
+            let stamps_only = [
+                "Three cases leave **Go to the closing stamps** alone, whatever the table says",
+                "- There is no git checkout of the code.",
+                "- The closing would leave no file to commit",
+                "- The run is in a linked worktree on another branch than `speclink/<change-name>`",
+            ];
+            assert_eq!(out_of_order(closing, &stamps_only), None, "{rendering}: what comes before the table\n{closing}");
+            assert_eq!(out_of_order(closing, &rows), None, "{rendering}: the five cases, in order\n{closing}");
+            let before_the_question = [
+                "Do this before the question:",
+                "In the main checkout, run the three checks of step 7a in",
+                "**7a-i. Incomplete task handling**",
+                "**7a-ii. Delta spec completeness check**",
+                "**7a-ii-b. Plan order hint**",
+                "put none of their questions to the user",
+                "say why in one sentence: name the open `[M]` tasks, what a check found",
+                "or which of the three cases applies",
+                "output both in full as visible text",
+                "as they will be after the closing",
+            ];
+            assert_eq!(out_of_order(closing, &before_the_question), None, "{rendering}: check, give the reason, show the plan\n{closing}");
+            assert_has(
+                &rendering,
+                closing,
+                &[
+                    // The list names each file, and holds every file a stamp covers.
+                    "`git -c core.quotepath=false status --porcelain --untracked-files=all`",
+                    "every file in the `scope` of any round of either ticket",
+                    "every file that the fixes of this run changed",
+                    "also when the evidence record does not hold them",
+                    "commits the files shown and no other file, not even one that is already staged",
+                    "nothing is asked in between unless the files come out different",
+                    "nothing is pushed",
+                    // What the stamps-only option says about reservations and CI goes for these too.
+                    "the reservation note and the CI note of **Go to the closing stamps**",
+                ],
+            );
+            // The option keeps its meaning: only the stamps.
+            assert_has(&rendering, pause, &["- **Go to the closing stamps** — offer this option ONLY when both stations' must-fix sets are empty"]);
+            assert_has(&rendering, pause, &["**go to the closing stamps**, **stamp, archive and commit** and **stamp and commit** jump to step 7"]);
+            // A question tool with a limit on its options: which ones move into the text.
+            let too_many = [
+                "The question tool takes fewer options than the menu holds → name options in the question's text instead",
+                "**Fix a selection** (the user types which findings), then **Fix nothing and stop**",
+                "An option that commits and **Go to the closing stamps** always stay options",
+            ];
+            assert_eq!(out_of_order(pause, &too_many), None, "{rendering}: more options than the tool takes\n{pause}");
+
+            let folder = [
+                "delete its two tickets",
+                "a ticket that git never tracked leaves no line",
+                "The change folder moves into the archive",
+                "`<date>-<change-name>`",
+                "each name in `deltaCapabilities`",
+                "The record of each source discussion",
+                // Without `--detail` the list leaves the field out.
+                "`fromDiscussions` of the change's entry in `speclink list --json --detail`",
+                "no other active change names it in its `fromDiscussions`",
+            ];
+            let server = ["The stamps and the archive happen on the Server", "the plan lists code files only and says so"];
+            let (has, lacks): (&[&str], &[&str]) = match location {
+                SpecLocation::InCheckout => (&folder, &server),
+                SpecLocation::Elsewhere => (&server, &folder),
+            };
+            assert_has(&rendering, closing, has);
+            assert_lacks(&rendering, closing, lacks);
+        }
+    }
+}
+
+/// Same requirement, the steps after the answer: the stamps-only answer keeps its
+/// recommendation; the others archive (main checkout only), compare what is uncommitted
+/// with what was shown, and commit or ask again. A failure ends the closing with nothing
+/// undone, and nothing is pushed.
+#[test]
+fn quality_closes_with_the_steps_of_the_chosen_option() {
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("quality", location) {
+            let step = section(&rendering, "8. **After the stamps**", "**Resuming after an interrupted session**");
+            let stamps_only = section(&rendering, "The answer was **Go to the closing stamps**", "The answer was an option that commits");
+            assert_has(&rendering, stamps_only, &["recommend", "leave the run to the user", "When the change still carries unchecked `[M]` manual tasks, the recommendation says so"]);
+            let chain = [
+                "The answer was an option that commits → go on without another question",
+                "hands that confirmation over",
+                "**Stamp, archive and commit** → archive the change by step 7a",
+                "**Stamp and commit** → skip this step",
+                "Stage and commit by steps 8 to 10",
+                "Step 7 there compares the uncommitted files with what step 4 showed, once",
+                "commit only after the answer, and ask nothing more about that content",
+                "say that it is not pushed",
+                "report the message word for word, run none of the steps after it, and undo nothing that is done",
+                "- A stamp is refused → no archive and no commit",
+                "- The archive is refused → no commit; the stamps stay",
+                "the archive stays. List the files that are not committed yet",
+                "show the command of step 9 of",
+            ];
+            assert_eq!(out_of_order(step, &chain), None, "{rendering}: archive, compare, commit, and what a failure stops\n{step}");
+
+            let guardrails = section(&rendering, "**Guardrails**", "## Next steps");
+            assert_has(&rendering, guardrails, &["only where step 4 allows it", "went back to the user (step 8)", "nothing was pushed"]);
+            let next = &rendering.content[rendering.content.find("## Next steps").unwrap()..];
+            assert_has(
+                &rendering,
+                next,
+                &["The one exception is an option of step 4 that commits", "**Stamp, archive and commit** ran →", "not pushed", "**Stamp and commit** ran →"],
+            );
+            // The archive is suggested only while it has not run.
+            assert_eq!(next.matches("- Only the stamps landed").count(), 2, "{rendering}: main checkout and worktree\n{next}");
+            assert_lacks(&rendering, next, &["- Both stamps landed"]);
+        }
+    }
+}
+
+/// commit-skill「commit 確認閘門所見即所簽」Scenario「品質關卡轉交的確認」「轉交後內容不同」:
+/// a confirmation handed over by quality is not asked for again, and its message is kept;
+/// other files bring the question back, once. Run directly, the skill
+/// keeps its options and its second confirmation word for word. Either way the commit holds
+/// the confirmed files alone (Scenario「先前已暫存的檔案不被帶進提交」).
+#[test]
+fn commit_takes_a_confirmation_handed_over_by_quality() {
+    for location in SpecLocation::BOTH {
+        for rendering in rendered_with_codex("commit", location) {
+            let step = section(&rendering, "7. **User confirmation**", "7a. **Archive sub-flow**");
+            let from = step.find("**A confirmation handed over by").unwrap_or_else(|| panic!("{rendering}: step 7 takes no handed-over confirmation\n{step}"));
+            let (direct, handed_over) = step.split_at(from);
+            assert_has(
+                &rendering,
+                handed_over,
+                &[
+                    "the user's choice of **Stamp, archive and commit** or **Stamp and commit** is the confirmation of this step. Do not ask again.",
+                    "counts as \"Archive first, then commit together\": go to step 7a",
+                    "**Stamp and commit** goes to step 8",
+                    "Keep the message shown there word for word",
+                    "Compare once, before anything is staged: after the archive in step 7a-iii, else right here",
+                    "`git -c core.quotepath=false status --porcelain --untracked-files=all`",
+                    "A file more or a file less → display the updated plan and message (step 6) and ask for confirmation",
+                    "change the message only when the different files make it wrong",
+                    "do not ask about the same content again",
+                    "The user started this skill directly → nothing was handed over, and the question above is asked",
+                ],
+            );
+            let options = [
+                "Only after the commit plan and commit message from step 6 are visible in the conversation, use the **AskUserQuestion tool** to ask the user how to proceed.",
+                "- **Commit as shown**: Proceed with the displayed files and the displayed commit message",
+                "- **Include all dirty files**: Add all unrelated files to the commit as well",
+                "- **Customize**: Let the user add or remove specific files from the commit set, or edit the commit message",
+                "- **Archive first, then commit together**: Run archive before committing",
+                "- Proceed to step 7a (Archive sub-flow) before continuing to step 8",
+            ];
+            assert_eq!(out_of_order(direct, &options), None, "{rendering}: the direct run keeps its question\n{direct}");
+
+            let archive = section(&rendering, "**7a-iii. Archive execution, re-display, and re-confirmation**", "8. **Selective staging**");
+            assert_has(
+                &rendering,
+                archive,
+                &[
+                    "5. Use the **AskUserQuestion tool** again to confirm the updated plan and message (the archive option is no longer offered). Only continue to step 8 after this re-confirmation.",
+                    "stands in for this question when the comparison of step 7 finds no difference; when it finds one, ask.",
+                    "and so does a message handed over by",
+                    "the latter unless the different files make it wrong (step 7)",
+                ],
+            );
+            let commit = section(&rendering, "9. **Commit**", "9a. **Report the landing**");
+            // A path that git does not know makes `git commit -- <path>` fail, so the paths come
+            // from the index, and they are named only when the index holds another file.
+            let staged = [
+                "`git -c core.quotepath=false diff --cached --name-only --no-renames`",
+                "Every file on the list is confirmed → `git commit -m \"<message>\"`",
+                "The list also holds a file that is not confirmed → name the confirmed files of the list",
+                "`git commit -m \"<message>\" -- <file1> <file2> ...`",
+                "stays staged and out of the commit",
+                "git refuses this form → report its message and stop",
+            ];
+            assert_eq!(out_of_order(commit, &staged), None, "{rendering}: what the commit holds\n{commit}");
+            let staging = section(&rendering, "8. **Selective staging**", "9. **Commit**");
+            assert_has(&rendering, staging, &["its removal is already staged: go on with the next file"]);
+            let guardrails = &rendering.content[rendering.content.rfind("**Guardrails**").unwrap()..];
+            assert_has(&rendering, guardrails, &["counted only for the files and the message shown there"]);
+        }
+    }
+}
+
+/// quality names the steps of commit by number and title, and commit names quality's
+/// options: each name must stand in both files, so an edit to one cannot leave the other
+/// pointing at nothing.
+#[test]
+fn quality_and_commit_name_each_others_steps_and_options() {
+    for location in SpecLocation::BOTH {
+        let pairs = rendered_with_codex("quality", location).into_iter().zip(rendered_with_codex("commit", location));
+        for (quality, commit) in pairs {
+            for title in ["**7a-i. Incomplete task handling**", "**7a-ii. Delta spec completeness check**", "**7a-ii-b. Plan order hint**"] {
+                assert_has(&quality, &quality.content, &[title]);
+                assert_has(&commit, &commit.content, &[title]);
+            }
+            // "steps 2 to 6", "step 7a" and "steps 8 to 10" of the closing.
+            assert_has(&quality, &quality.content, &["by steps 2 to 6 of", "by step 7a of", "by steps 8 to 10 of"]);
+            let steps = [
+                "\n2. **Read the evidence record**",
+                "\n5. **Generate commit message**",
+                "\n6. **Display commit plan and message**",
+                "\n7. **User confirmation**",
+                "\n7a. **Archive sub-flow**",
+                "**7a-iii. Archive execution",
+                "\n8. **Selective staging**",
+                "\n9. **Commit**",
+                "\n10. **Show result**",
+            ];
+            assert_eq!(out_of_order(&commit.content, &steps), None, "{commit}: the steps quality points at");
+            for option in ["**Stamp, archive and commit**", "**Stamp and commit**"] {
+                assert_has(&quality, quality_pause(&quality), &[option]);
+                assert_has(&commit, &commit.content, &[option]);
+            }
+        }
     }
 }

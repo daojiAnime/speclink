@@ -19,6 +19,11 @@ export const SUB_LABEL_CLS = "text-sm font-semibold";
 /** 列內 Markdown：段落不留上下距（列本身已有間距）。 */
 export const ROW_MD_CLS = "min-w-0 flex-1 [&_p]:my-0";
 
+/** 文件位置上的一句說明：沒有內容，或讀不到。 */
+export const DocNote = ({ children }: { children: ReactNode }) => (
+  <div className="py-6 text-sm text-muted-foreground">{children}</div>
+);
+
 /** 一個二級標題段：`h2` 帶本頁目錄錨點、右端計數籤，段間細線（末段無線）。 */
 export function DocSection({
   sectionKey,
@@ -185,13 +190,13 @@ export function NameChip({ name, onClick }: { name: string; onClick?: () => void
   );
 }
 
-/** 指令籤：等寬指令原文＋複製鈕。結論的「下一步」與未轉出提示框共用。 */
-export function CommandChip({ command }: { command: string }) {
+/** 指令籤：等寬指令原文＋複製鈕。`copyLabel` 是複製鈕的名稱，未給時為「複製指令」。 */
+export function CommandChip({ command, copyLabel }: { command: string; copyLabel?: string }) {
   const { t } = useI18n();
   return (
     <span data-command-chip className={`${NAME_CHIP_CLS} gap-1`}>
       {command}
-      <CopyButton value={command} label={t("conclusion.copyCommand")} className="h-5 w-5" />
+      <CopyButton value={command} label={copyLabel ?? t("conclusion.copyCommand")} className="h-5 w-5" />
     </span>
   );
 }
@@ -232,10 +237,10 @@ export function PathChip({ path, note, reveal }: { path: string; note?: string |
   );
 }
 
-/** 「展開其餘 N 段」「還有 N 個」：點了就全部展開、鈕消失。 */
-export function MoreToggle({ label, onExpand }: { label: string; onExpand: () => void }) {
+/** 「展開其餘 N 段」「還有 N 個」：點了就全部展開、鈕消失。展開後還能收回的，由呼叫端留著它並給 `open`。 */
+export function MoreToggle({ label, open = false, onExpand }: { label: string; open?: boolean; onExpand: () => void }) {
   return (
-    <Button type="button" variant="ghost" size="sm" aria-expanded={false} className="text-muted-foreground" onClick={onExpand}>
+    <Button type="button" variant="ghost" size="sm" aria-expanded={open} className="text-muted-foreground" onClick={onExpand}>
       {label}
     </Button>
   );

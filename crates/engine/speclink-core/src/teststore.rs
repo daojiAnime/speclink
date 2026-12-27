@@ -30,6 +30,13 @@ pub(crate) struct TestStore {
     pub updated_at: RefCell<HashMap<String, u64>>,
     /// Capability → canonical spec content.
     pub canonical: RefCell<HashMap<String, String>>,
+    /// When set to a capability name, `read_canonical_spec` reads it as
+    /// absent while the capability still lists — a spec document that does
+    /// not read.
+    pub unreadable_canonical: RefCell<Option<String>>,
+    /// Every `prefetch` call, in order: the hints of one call in their `Debug`
+    /// form (batch-read assertions).
+    pub prefetches: RefCell<Vec<Vec<String>>>,
     /// When set to a change name, `read_change_meta` reads it as absent while
     /// the change still lists — the fs shape of a change folder with no
     /// `.openspec.yaml`.
@@ -42,6 +49,9 @@ pub(crate) struct TestStore {
     /// When set to a change name, `write_change_meta` fails for it — lets rank
     /// tests probe a write that fails midway through a column stamp.
     pub fail_meta_write: RefCell<Option<String>>,
+    /// When set to an artifact name, `delete_artifact` fails for it — lets the
+    /// stamp tests probe "the ticket stays, so nothing else is written".
+    pub fail_artifact_delete: RefCell<Option<String>>,
     /// Number of `write_artifact` calls (no-write assertions).
     pub artifact_writes: RefCell<u32>,
     /// Every `read_artifact` call as (change, artifact), in order (read-count
@@ -49,6 +59,8 @@ pub(crate) struct TestStore {
     pub artifact_reads: RefCell<Vec<(String, String)>>,
     /// Live discussion slug → document text.
     pub discussions: RefCell<HashMap<String, String>>,
+    /// Number of `write_live_discussion` calls (no-write assertions).
+    pub discussion_writes: RefCell<u32>,
     /// Archived discussion slug → document text (promote must refuse these).
     pub archived_discussions: RefCell<HashMap<String, String>>,
     /// Discussion slug → the seconds its documents report as `updated_at_secs`
@@ -117,6 +129,13 @@ impl TestStore {
         self.artifacts
             .borrow_mut()
             .insert((change.to_string(), artifact.to_string()), content.to_string());
+    }
+
+    /// [`TestStore::put_artifact`] for a document of an archived change.
+    pub fn put_archived_artifact(&self, dated_name: &str, artifact: &str, content: &str) {
+        self.archived_artifacts
+            .borrow_mut()
+            .insert((dated_name.to_string(), artifact.to_string()), content.to_string());
     }
 
     fn discussion_secs(&self, slug: &str) -> u64 {
@@ -221,6 +240,9 @@ impl Store for TestStore {
     fn delete_artifact(&self, change: &str, artifact: &str) -> Result<()> {
         // Faithful delete（review discard/stamp 的活面）：移除紀錄；缺席為
         // no-op——引擎在呼叫前守存在性，與 fs 端冪等刪除一致。
+        if self.fail_artifact_delete.borrow().as_deref() == Some(artifact) {
+            anyhow::bail!("simulated delete failure for {artifact}");
+        }
         self.artifacts
             .borrow_mut()
             .remove(&(change.to_string(), artifact.to_string()));
@@ -253,6 +275,9 @@ impl Store for TestStore {
     fn has_capability_dirs(&self, change: &str) -> bool {
         !self.delta_capabilities(change).is_empty()
     }
+    fn prefetch(&self, docs: &[crate::store::DocRef<'_>]) {
+        self.prefetches.borrow_mut().push(docs.iter().map(|doc| format!("{doc:?}")).collect());
+    }
     fn list_canonical_capabilities(&self) -> Vec<String> {
         self.canonical.borrow().keys().cloned().collect()
     }
@@ -260,6 +285,9 @@ impl Store for TestStore {
         self.canonical.borrow().contains_key(cap)
     }
     fn read_canonical_spec(&self, cap: &str) -> Option<String> {
+        if self.unreadable_canonical.borrow().as_deref() == Some(cap) {
+            return None;
+        }
         self.canonical.borrow().get(cap).cloned()
     }
     fn write_canonical_spec(&self, cap: &str, content: &str) -> Result<()> {
@@ -344,6 +372,7 @@ impl Store for TestStore {
         self.discussions.borrow().get(slug).cloned()
     }
     fn write_live_discussion(&self, slug: &str, content: &str) -> Result<PathBuf> {
+        *self.discussion_writes.borrow_mut() += 1;
         self.discussions.borrow_mut().insert(slug.to_string(), content.to_string());
         Ok(self.live_discussion_path(slug))
     }

@@ -411,6 +411,7 @@ CLI 動詞的人眼輸出（stdout 文本，含 --no-color 模式）在本機與
 3. status 的 schema 覆寫旗標——remote 以固定訊息明確拒絕（server 的 workflow config 決定 schema）
 4. workflow-config 的文件標籤——remote 以 config.yaml 為標籤（server 端無本機路徑可印）
 5. discuss promote 的 Path 行與其後的 propose 提示行——本機印、remote 不印（新變更目錄是 store 端的檔案系統位置，同第 1 項的裁定；兩行綁在一起去留）
+6. archive 的本機備份行（`Snapshot created for unarchive support.`）——本機印、remote 不印（remote 的封存不留本機備份）
 
 同形範圍涵蓋 list、plan（含 --strict-overlap）、trace、evidence show、discuss 全部子指令、task done 與 task undone、in-progress remove、discard、archive、review 與 verify 的 add-round／stamp／discard／show。模式差異 SHALL 只存在於資料取得與守門拒絕，SHALL NOT 存在於輸出文本的組版。
 
@@ -427,7 +428,7 @@ CLI 動詞的人眼輸出（stdout 文本，含 --no-color 模式）在本機與
 #### Scenario: 封存與工單閱讀對新 server 同形
 
 - **WHEN** remote server 為新版，於 remote 模式執行 archive 與 review show
-- **THEN** archive 的 stdout 含封存目的地（dated 名稱）、規格計數行、封存討論行，與本機同文本；review show 的 stdout 印出工單文件原文全文，與本機同文本
+- **THEN** archive 的 stdout 含封存目的地（dated 名稱）、規格計數行、封存討論行，除了分歧清單第 6 項的本機備份行，與本機同文本；review show 的 stdout 印出工單文件原文全文，與本機同文本
 
 #### Scenario: 對舊 server 整體退化
 
@@ -446,8 +447,8 @@ CLI 動詞的人眼輸出（stdout 文本，含 --no-color 模式）在本機與
 
 
 <!-- @trace
-source: remote-read-verbs
-updated: 2026-11-12T15:18:56+08:00
+source: remote-archive-flags
+updated: 2026-12-26T10:50:29+08:00
 -->
 
 ---
@@ -591,9 +592,9 @@ updated: 2026-11-12T15:18:56+08:00
 - `createdBy`：字串，metadata 記下的建立者。沒有記錄時 SHALL 不輸出。
 - `fromDiscussions`：字串陣列，這個變更的來源討論的 slug，順序 SHALL 與 `show --json` 的 `fromDiscussions` 相同。沒有來源討論時 SHALL 不輸出。
 
-鍵名一律 camelCase。清單的既有欄位、項目的順序與 `specs` 區段 SHALL 不受 `--detail` 影響；metadata 損壞的變更 SHALL 照既有行為列出（帶 `metaError`），且 SHALL NOT 帶上述任何一個鍵。
+鍵名一律 camelCase。`changes` 的既有欄位與項目的順序 SHALL 不受 `--detail` 影響；`specs` 區段在 `--detail` 下多出的鍵由「正式規格清單的詳細輸出」規定，`--detail` SHALL NOT 改變 `specs` 的 `id`、`path` 與項目的順序；metadata 損壞的變更 SHALL 照既有行為列出（帶 `metaError`），且 SHALL NOT 帶上述任何一個鍵。
 
-不帶 `--detail` 的 `speclink list --json` SHALL 維持既有的位元級輸出。不帶 `--json` 的 `--detail`、以及 `--detail` 與 `--specs` 並用，SHALL 以用法錯誤拒絕：CLI 以非零 exit code 結束、訊息走 stderr、stdout 沒有輸出；經宿主套件執行時以 `invalid_argv` 拒絕。`--detail` SHALL NOT 改變人眼輸出，因為它不能脫離 `--json` 使用。輸出 SHALL 不隨 `locale`（`tw`、`ja`、`en` 或未設定）改變。
+不帶 `--detail` 的 `speclink list --json` SHALL 維持既有的位元級輸出。`--detail` 與 `--specs` 並用 SHALL 被接受（刻意變更：先前以用法錯誤拒絕）。不帶 `--json` 的 `--detail` SHALL 以用法錯誤拒絕：CLI 以非零 exit code 結束、訊息走 stderr、stdout 沒有輸出；經宿主套件執行時以 `invalid_argv` 拒絕。`--detail` SHALL NOT 改變人眼輸出，因為它不能脫離 `--json` 使用。輸出 SHALL 不隨 `locale`（`tw`、`ja`、`en` 或未設定）改變。
 
 三種執行方式對相同的資料 SHALL 輸出相同的鍵與值：本機專案、連到遠端的 CLI、宿主套件。連到遠端的 CLI SHALL 以既有的變更清單回應組出這些鍵，SHALL NOT 對每個變更另外發一次請求。連到不提供這些欄位的舊版 Server 時，對應的鍵 SHALL 不出現，指令 SHALL NOT 失敗。離線或認證失效時 SHALL 與不帶 `--detail` 的 `list` 相同地失敗。本機專案沒有認領，所以 `claimed` 在本機 SHALL 不出現（除非 metadata 本來就帶著認領欄位）。
 
@@ -629,11 +630,6 @@ updated: 2026-11-12T15:18:56+08:00
 - **WHEN** 執行 `speclink list --detail`
 - **THEN** 指令以非零 exit code 結束，stderr 指出 `--detail` 要和 `--json` 一起用，stdout 沒有清單
 
-#### Scenario: --detail 與 --specs 並用被拒絕
-
-- **WHEN** 執行 `speclink list --specs --json --detail`
-- **THEN** 指令以非零 exit code 結束，stderr 指出兩個旗標不能並用
-
 #### Scenario: 三種執行方式輸出相同
 
 - **WHEN** 本機專案、一台 Server 與一個宿主套件的儲存含相同的變更與相同的記錄（不含認領），分別執行 `speclink list --json --detail`、連到該 Server 執行同一個指令、以及經宿主套件執行同一個 argv
@@ -666,8 +662,8 @@ updated: 2026-11-12T15:18:56+08:00
 
 
 <!-- @trace
-source: archived-list-and-detail-reads
-updated: 2026-11-23T13:33:38+08:00
+source: spec-list-detail-fields
+updated: 2026-11-28T15:40:51+08:00
 -->
 
 ---
@@ -679,7 +675,7 @@ updated: 2026-11-23T13:33:38+08:00
 2. `discuss promote` 的 `Path:` 行與緊接其後的 propose 提示行（兩行一起去留，與 remote 模式的裁定相同）。
 3. `discuss new` 的 `Path:` 行。
 
-這三個動詞的其餘輸出行 SHALL 與本機模式逐位元相同。它們的 `--json` 輸出 SHALL 不變，`path` 鍵照舊出現。其他動詞經宿主套件的人眼輸出 SHALL 不受本需求影響。CLI 在本機與 remote 兩模式的輸出、以及 Node SDK 的 createEngine（本機資料夾）的輸出 SHALL 維持既有的位元級輸出；「動詞人眼輸出的兩模式同形」的分歧清單 SHALL 不變。
+這三個動詞的其餘輸出行 SHALL 與本機模式逐位元相同。它們的 `--json` 輸出 SHALL 不變，`path` 鍵照舊出現。其他動詞經宿主套件的人眼輸出 SHALL 不受本需求影響。CLI 在本機與 remote 兩模式的輸出、以及 Node SDK 的 createEngine（本機資料夾）的輸出 SHALL 維持既有的位元級輸出；「動詞人眼輸出的兩模式同形」的分歧清單 SHALL 不因本需求而改變。
 
 #### Scenario: 經宿主套件建立變更不印路徑
 
@@ -704,9 +700,10 @@ updated: 2026-11-23T13:33:38+08:00
 - **WHEN** 以 Node SDK 的 createEngine 對一個本機專案資料夾執行 `new change demo`
 - **THEN** 輸出含 `Path:` 行，與引入本需求之前逐位元相同
 
+
 <!-- @trace
-source: verb-output-for-embedded
-updated: 2026-11-18T21:38:05+08:00
+source: remote-archive-flags
+updated: 2026-12-26T10:50:29+08:00
 -->
 
 ---
@@ -1134,4 +1131,642 @@ metadata 或討論記錄記有建立者的識別時，下列輸出 SHALL 以 `cr
 <!-- @trace
 source: change-and-discussion-list-fields
 updated: 2026-11-26T12:03:40+08:00
+-->
+
+---
+### Requirement: 正式規格清單的詳細輸出
+
+`speclink list --specs --json` SHALL 接受旗標 `--detail`（`--changes` 可以同時給）。不讀 stdin；成功時 exit code SHALL 是 0，輸出走 stdout。帶上 `--detail` 時，`specs` 的每一項 SHALL 在 `id` 與 `path` 之外增列下列鍵（鍵名一律 camelCase，一項裡的鍵照字母順序輸出）：
+
+- `requirementCount`：整數，這份正式規格裡去掉前後空白後以 `### Requirement:` 開頭的行數。SHALL 一定出現；規格文件讀不到時 SHALL 是 0。
+- `purposeExcerpt`：字串，`## Purpose` 段落裡第一個非空行的原文（去掉前後空白），SHALL NOT 截斷。段落從 `## Purpose` 標題的下一行起，到下一個 `## ` 開頭的行為止。沒有這個段落、段落裡沒有非空行、或規格文件讀不到時 SHALL 不輸出這個鍵。封存流程留下的佔位文字 SHALL 原樣輸出，SHALL NOT 另外加標記的鍵。
+- `lastChange`：字串，最後一個改到這份規格的變更的名稱。
+- `lastChangeDate`：字串 `YYYY-MM-DD`，那一次更新的日期。
+
+`lastChange` 與 `lastChangeDate` SHALL 取自規格全文的 `@trace` 註解（封存在每一條新增或修改的需求後寫下的 `<!-- @trace` 區塊，內有 `source:` 與 `updated:` 兩行）。只看同時有 `source` 與 `updated`、且 `updated` 的值以 `YYYY-MM-DD` 開頭的區塊；在這些區塊裡取 `updated` 最新的一個：先比 `updated` 的前 10 個字元（日曆日），同一天再比整個字串，仍然相同時取文件裡最先出現的。`lastChange` SHALL 是那一個區塊的 `source`，`lastChangeDate` SHALL 是它的 `updated` 的前 10 個字元。兩個鍵 SHALL 同時出現或同時不出現；沒有符合的區塊時 SHALL 都不輸出。這兩個鍵 SHALL NOT 取自儲存回報的修改時間，也 SHALL NOT 取自已封存變更的清單：規格文件被匯入、複製或 clone 之後，值 SHALL 不變。
+
+`specs` 的 `id`、`path` 與項目的順序 SHALL 與不帶 `--detail` 時相同。不帶 `--detail` 的 `speclink list --specs --json` 與人眼輸出的 `speclink list --specs`（含 `--no-color`）SHALL 維持既有的位元級輸出。`--detail` 不能脫離 `--json` 使用，所以沒有人眼輸出。輸出 SHALL 不隨 `locale`（`tw`、`ja`、`en` 或未設定）改變。這個指令只讀取，SHALL NOT 建立或修改任何檔案。
+
+三種執行方式對相同的資料 SHALL 輸出相同的鍵與值：本機專案、連到遠端的 CLI、宿主套件。連到遠端的 CLI SHALL 以正式規格清單的回應組出這些鍵，SHALL NOT 對每一份規格另外發一次請求；它不帶 `--detail` 時 SHALL NOT 輸出這四個鍵。連到不提供這些欄位的舊版 Server 時，四個鍵（含 `requirementCount`）SHALL 都不出現，指令 SHALL NOT 失敗。離線或認證失效時 SHALL 與不帶 `--detail` 的 `speclink list --specs --json` 相同地失敗。這是讀取，沒有版本衝突的情況。
+
+經儲存接口執行時（宿主套件），全部規格文件的內容 SHALL 以一次批次讀取取得，SHALL NOT 每一份規格各讀一次。
+
+#### Scenario: 每一項帶出目的、需求數與最後一個改到它的變更
+
+- **WHEN** 正式規格 auth 的 Purpose 段是「登入與工作階段的行為契約。」，有兩條需求：第一條的 `@trace` 是 `source: add-login`、`updated: 2026-08-22`，第二條的是 `source: add-sso`、`updated: 2026-11-20T10:00:00+08:00`；執行 `speclink list --specs --json --detail`
+- **THEN** exit code 是 0，stdout 是 `{ "specs": [ … ] }`，auth 這一項是 `{"id":"auth","lastChange":"add-sso","lastChangeDate":"2026-11-20","path":…,"purposeExcerpt":"登入與工作階段的行為契約。","requirementCount":2}`，其中 `path` 與不帶 `--detail` 時相同
+
+#### Scenario: 沒有來源的鍵不出現
+
+- **WHEN** 專案有下表的三份正式規格，執行 `speclink list --specs --json --detail`
+- **THEN** 每一項多出的鍵如下表，沒有列出的鍵不出現，任何一個鍵都不是 null 或空字串
+
+##### Example: 各種規格內文對應的鍵
+
+| 規格內文 | 多出的鍵 |
+| --- | --- |
+| 有 Purpose 段「搜尋的行為。」、3 條需求、沒有任何 `@trace` | `purposeExcerpt`（`搜尋的行為。`）、`requirementCount`（3） |
+| 沒有 `## Purpose` 段、1 條需求、`@trace` 是 `source: add-x`、`updated: 2026-10-01` | `requirementCount`（1）、`lastChange`（`add-x`）、`lastChangeDate`（`2026-10-01`） |
+| `## Purpose` 段只有空行、沒有需求 | `requirementCount`（0） |
+| Purpose 段第一個非空行是封存流程的佔位文字 | `purposeExcerpt`（佔位文字原樣）、`requirementCount` |
+
+#### Scenario: 更新時間混用兩種寫法時依日曆日取最新
+
+- **WHEN** 一份正式規格的 `@trace` 區塊依文件順序如下表，執行 `speclink list --specs --json --detail`
+- **THEN** 這一項的 `lastChange` 與 `lastChangeDate` 如下表
+
+##### Example: 取最新一段的規則
+
+| 區塊（依文件順序） | `lastChange` | `lastChangeDate` |
+| --- | --- | --- |
+| `add-a` `2026-11-20T23:30:00+08:00`、`add-b` `2026-11-21` | `add-b` | `2026-11-21` |
+| `add-a` `2026-11-21`、`add-b` `2026-11-21T09:00:00+08:00` | `add-b` | `2026-11-21` |
+| `add-a` `2026-11-21`、`add-b` `2026-11-21` | `add-a` | `2026-11-21` |
+| `add-a` `2026-11-21`、一段只有 `source: add-b` 沒有 `updated` | `add-a` | `2026-11-21` |
+| `add-a` 的 `updated` 是 `unknown` | 不出現 | 不出現 |
+
+#### Scenario: 不帶 --detail 時輸出不變
+
+- **WHEN** 對同一個專案執行 `speclink list --specs --json` 與 `speclink list --specs`
+- **THEN** 兩個輸出與這條需求之前逐位元相同；`--json` 的每一項只有 `id` 與 `path`
+
+#### Scenario: 與 --changes 並用時兩個區段都有詳細輸出
+
+- **WHEN** 執行 `speclink list --specs --changes --json --detail`
+- **THEN** 輸出含 `changes` 與 `specs`；`changes` 與 `speclink list --json --detail` 的相同，`specs` 與 `speclink list --specs --json --detail` 的相同
+
+#### Scenario: 沒有正式規格時是空陣列
+
+- **WHEN** 專案沒有任何正式規格，執行 `speclink list --specs --json --detail`
+- **THEN** exit code 是 0，stdout 是 `{ "specs": [] }`
+
+#### Scenario: 三種執行方式輸出相同
+
+- **WHEN** 本機專案、一台 Server 與一個宿主套件的儲存含相同的正式規格，分別執行 `speclink list --specs --json --detail`、連到該 Server 執行同一個指令、以及經宿主套件執行同一個 argv
+- **THEN** 三個結果裡每一項的 `id`、`requirementCount`、`purposeExcerpt`、`lastChange`、`lastChangeDate` 都相同
+
+#### Scenario: 連到舊版 Server 時不失敗
+
+- **WHEN** CLI 連到一台正式規格清單回應只有 `id` 與 `path` 的 Server，執行 `speclink list --specs --json --detail`
+- **THEN** 指令成功，每一項只有 `id` 與 `path`
+
+#### Scenario: 離線時與不帶 --detail 相同地失敗
+
+- **WHEN** CLI 連不到 Server，執行 `speclink list --specs --json --detail`
+- **THEN** exit code、stderr 的訊息與 stdout 都和同樣情況下的 `speclink list --specs --json` 相同
+
+#### Scenario: 匯入之後值不變
+
+- **WHEN** 一個範圍的正式規格是從匯入包寫入的，儲存回報的修改時間全部是匯入的那一刻；經宿主套件執行 `speclink list --specs --json --detail`
+- **THEN** 每一項的 `lastChangeDate` 是該規格 `@trace` 記下的日期，與匯入前的來源專案執行同一個指令的結果相同
+
+#### Scenario: 經儲存接口時一次批次讀取全部規格
+
+- **WHEN** 一個宿主套件的範圍有三份正式規格，經它執行 `speclink list --specs --json --detail`
+- **THEN** 儲存收到的規格文件讀取只有一次，那一次讀取含三份規格文件的鍵
+
+<!-- @trace
+source: spec-list-detail-fields
+updated: 2026-11-28T15:40:51+08:00
+-->
+
+---
+### Requirement: 已封存變更清單的說明那一行
+
+`speclink list --archived --json` 的 `archived` 每一項 SHALL 在既有的鍵之外增列 `whyExcerpt`（字串，鍵名 camelCase）：該已封存變更的提案第一個 `## Why` 段落裡第一個有內容的行的原文（去掉前後空白），SHALL NOT 截斷。規則 SHALL 與「清單的詳細輸出與 show 帶說明、階段與時間」的 `whyExcerpt` 完全相同：空行、`#` 開頭的行（例如 `### 子標題`）與 HTML 註解（從 `<!--` 開頭的行起，到第一個含 `-->` 的行為止）SHALL NOT 算內容；`## ` 開頭的行結束段落；後面的 `## Why` 段落 SHALL NOT 遞補。封存的文件沒有提案、提案沒有 `## Why` 段落或第一個 Why 段落裡沒有內容時 SHALL 不輸出這個鍵，SHALL NOT 輸出 null 或空字串。同一個變更在封存之前於 `speclink list --json --detail` 的 `whyExcerpt`，與封存之後在這份清單的 `whyExcerpt` SHALL 相同。
+
+這個鍵只取自提案：metadata 無法解析的已封存變更，提案有內容時 SHALL 照樣帶 `whyExcerpt`。這一點刻意與進行中變更的清單不同（那裡 metadata 損壞的變更不帶詳細輸出的鍵），因為已封存清單的每一項本來就只依封存的文件各自判定。
+
+這是刻意變更：先前這份輸出沒有 `whyExcerpt`。既有的鍵、值、項目的順序，以及沒有已封存變更時的 `{ "archived": [] }` SHALL 不變。這條需求 SHALL NOT 新增子指令或旗標，指令不讀 stdin；`--archived` 既有的限制（要和 `--json` 並用，不能和 `--specs`、`--changes`、`--detail` 並用）與違反時的非零 exit code、stderr 訊息、stdout 沒有輸出 SHALL 不變。`--archived` 沒有人眼輸出，`--no-color` 對 JSON 輸出沒有作用。輸出 SHALL 不隨 `locale`（`tw`、`ja`、`en` 或未設定）改變：`whyExcerpt` 是提案的原文，不翻譯。指令只讀取，SHALL NOT 寫入任何檔案，`.meta.yaml` 與 `.speclink/` 底下的檔案 SHALL 不變。不帶 `--archived` 的 `speclink list` 的人眼輸出與 `--json` 輸出 SHALL 維持既有的位元級輸出。
+
+三種執行方式對相同的資料 SHALL 輸出相同的 `whyExcerpt`：本機專案、連到遠端的 CLI、宿主套件。連到遠端的 CLI SHALL 以既有的已封存清單回應取得它，SHALL NOT 對每個已封存的變更另外發一次請求。連到不提供這個欄位的舊版 Server 時，鍵 SHALL 不出現，指令 SHALL NOT 失敗。離線或認證失效時 SHALL 與加入這個鍵之前相同地失敗。這個動詞只讀取，沒有 revision 衝突的情況。經宿主套件執行時，執行前掛鉤收到的命令名稱（`list`）與參數（`archived` 是 true）SHALL 不變；全部已封存變更的提案 SHALL 與清單原本讀的文件在同一次批次讀取裡取得，對儲存的呼叫 SHALL 維持一次列出封存區加一次讀取。
+
+#### Scenario: 有 Why 內容的項目帶出說明
+
+- **WHEN** 專案有兩個已封存的變更：`2026-11-22-add-two` 的提案 Why 段落第一行是「看板搜尋列缺席，跨卡找東西只能逐欄翻。」，`2026-11-10-old-one` 的封存文件裡沒有提案；執行 `speclink list --archived --json`
+- **THEN** exit code 是 0；`2026-11-22-add-two` 這一項有 `"whyExcerpt": "看板搜尋列缺席，跨卡找東西只能逐欄翻。"`；`2026-11-10-old-one` 這一項沒有 `whyExcerpt` 這個鍵；兩項既有的鍵與值和加入這個鍵之前相同
+
+#### Scenario: 各種提案內文對應的輸出
+
+- **WHEN** 已封存變更的提案是下表的各種內文，執行 `speclink list --archived --json`
+- **THEN** 每一項的 `whyExcerpt` 如下表
+
+##### Example: 提案內文與輸出
+
+| 提案內文 | `whyExcerpt` |
+| --- | --- |
+| `## Why` 之後第一個非空行是「登入需要第二道規則。」 | `登入需要第二道規則。` |
+| `## Why` 之後先是 `### 背景`，再是「舊的清單太慢。」 | `舊的清單太慢。` |
+| `## Why` 之後先是一段三行的 HTML 註解，再是「匯出會漏檔。」 | `匯出會漏檔。` |
+| `## Why` 的第一行有 200 個字元 | 完整的 200 個字元，不截斷 |
+| 第一行前後有空白：`  修正排序。  ` | `修正排序。` |
+| 沒有 `## Why` 段落 | 鍵不出現 |
+| 第一個 `## Why` 段落沒有內容，後面另有一個有內容的 `## Why` | 鍵不出現 |
+| 封存的文件裡沒有提案 | 鍵不出現 |
+
+#### Scenario: 封存前後的值相同
+
+- **WHEN** 進行中的變更 demo 在 `speclink list --json --detail` 的 `whyExcerpt` 是「Demo 需要一行說明。」，把它封存之後執行 `speclink list --archived --json`
+- **THEN** demo 封存後的那一項 `whyExcerpt` 是「Demo 需要一行說明。」
+
+#### Scenario: metadata 無法解析時照樣帶出
+
+- **WHEN** 已封存變更 `2026-11-01-broken` 的 metadata 無法解析，它的提案 Why 段落第一行是「修正登入重複送出。」，執行 `speclink list --archived --json`
+- **THEN** 指令成功；這一項有 `"whyExcerpt": "修正登入重複送出。"`，沒有 `createdBy`、`fromDiscussions`、`fields`，兩個結局都是 `none`
+
+#### Scenario: 三種執行方式輸出相同
+
+- **WHEN** 本機專案、一台 Server 與一個宿主套件的儲存含相同的已封存變更（其中至少一個的提案有 Why 內容、一個沒有提案），分別執行 `speclink list --archived --json`、連到該 Server 執行同一個指令、以及經 `host.dispatch` 執行同一個 argv
+- **THEN** 三個結果的 `archived` 深度相等，有 Why 內容的那一項在三個結果裡都有相同的 `whyExcerpt`
+
+#### Scenario: 連到舊版 Server 時鍵不出現
+
+- **WHEN** CLI 連到一台已封存清單的項目沒有 `whyExcerpt` 的 Server，執行 `speclink list --archived --json`
+- **THEN** 指令成功，每一項都沒有 `whyExcerpt`，其餘的鍵照常輸出
+
+#### Scenario: 宿主套件對儲存的呼叫數不變
+
+- **WHEN** 宿主的儲存有三個已封存的變更，每一個都有提案；經 `host.dispatch` 執行 `['list', '--archived', '--json']`，並記錄儲存收到的呼叫
+- **THEN** 儲存收到一次列出封存區與一次讀取，沒有收到寫入；三項都有 `whyExcerpt`；執行前掛鉤被問一次，命令名稱是 `list`、參數裡 `archived` 是 true
+
+#### Scenario: 旗標的限制不變
+
+- **WHEN** 分別執行 `speclink list --archived` 與 `speclink list --archived --json --detail`
+- **THEN** 兩次都以非零 exit code 結束，stderr 的訊息與加入這個鍵之前相同，stdout 沒有輸出
+
+#### Scenario: 離線時與之前相同地失敗
+
+- **WHEN** CLI 連到的 Server 無法連線，執行 `speclink list --archived --json`
+- **THEN** exit code 與 stderr 訊息與執行 `speclink list --json` 時相同，stdout 沒有輸出
+
+<!-- @trace
+source: archived-list-why-excerpt
+updated: 2026-11-28T16:42:25+08:00
+-->
+
+---
+### Requirement: 已蓋章關卡的殘留發現數、蓋章時間與已不在的檔
+
+`speclink show <change> --json` 與 `speclink list --json --detail` 輸出的 `review` 與 `verify` 物件，在 `state` 為 `stamped` 時 SHALL 增列兩個選填的鍵：
+
+- `outstanding`（整數）：章記下的殘留必修發現數（見 review-station「審查蓋章記錄殘留的必修發現數與已不在的檔」與 verify-station 的對應需求）。章沒有這個記錄時 SHALL 不出現。大於 0 SHALL 代表這個章是帶 `--accept` 蓋的。
+- `stampedAtTime`（字串）：蓋章的時間，RFC 3339、帶時區、到秒，值 SHALL 是 metadata 記下的原樣。metadata 的蓋章時間只有日期時 SHALL 不出現。既有的 `stampedAt` SHALL 維持 `YYYY-MM-DD` 的日期，SHALL NOT 因為這個鍵改變。
+
+`speclink show <change> --json --detail` 的已蓋章關卡 SHALL 另外增列選填的 `missing`（字串陣列）：章記下的、蓋章時已不在的路徑，以 `/` 分隔，順序 SHALL 與 metadata 記下的順序相同。章沒有記下任何這種路徑時 SHALL 不出現（SHALL NOT 輸出空陣列）。不帶 `--detail` 的 `show --json` 與 `list --json --detail` SHALL NOT 含 `missing`，和 `scope` 同一條規則。
+
+這是刻意的輸出變更：變更前已蓋章的關卡沒有這三個鍵；變更後有記錄的章多出它們，既有的鍵、值與順序規則不變。新增這條需求之前蓋的章沒有 `outstanding` 與 `missing` 的記錄，它們的輸出除了 `stampedAtTime`（metadata 本來就帶時間時）以外 SHALL 與變更前相同。`state` 為 `inProgress` 的關卡、沒有記錄而不輸出的關卡、`speclink list --json`（不帶 `--detail`）與所有人眼輸出 SHALL 維持既有的位元級輸出；`--no-color` 對 JSON 輸出沒有作用。輸出 SHALL 不隨 `locale`（`tw`、`ja`、`en` 或未設定）改變。這些鍵 SHALL NOT 使任何指令多寫檔案。
+
+三種執行方式對相同的資料 SHALL 輸出相同的三個鍵：本機專案、連到遠端的 CLI、宿主套件（`host.dispatch`、掛鉤的 `read`、Node 的 `engine.dispatch`）。連到遠端的 CLI SHALL 以既有的變更回應組出它們，SHALL NOT 另外發請求；連到不回報這些欄位的舊版 Server 時，三個鍵 SHALL 不出現，指令 SHALL NOT 失敗。離線或認證失效時 SHALL 與現在的 `show`、`list` 相同地失敗。這些動詞只讀取，沒有 revision 衝突的情況。
+
+#### Scenario: 帶保留的章輸出殘留數、時間與已不在的檔
+
+- **WHEN** demo 的審查章是帶 `--accept` 蓋的，metadata 記下 `reviewed_at: 2026-11-30T10:15:00+08:00`、`reviewed_outstanding: 2`、`reviewed_missing` 只含 `src/old.rs`，執行 `speclink show demo --json --detail`
+- **THEN** exit code 是 0；`review` 含 `"outstanding": 2`、`"stampedAt": "2026-11-30"`、`"stampedAtTime": "2026-11-30T10:15:00+08:00"` 與 `"missing": ["src/old.rs"]`
+
+##### Example: 各種章在三個輸出裡的新鍵
+
+| 章的 metadata | `show --json` | `show --json --detail` | `list --json --detail` |
+| --- | --- | --- | --- |
+| 殘留 0、時間帶時區、沒有已不在的檔 | `outstanding` 0、`stampedAtTime` | 同左，沒有 `missing` | `outstanding` 0、`stampedAtTime` |
+| 殘留 2、時間帶時區、一條已不在的檔 | `outstanding` 2、`stampedAtTime` | 同左，加 `missing`（一項） | `outstanding` 2、`stampedAtTime` |
+| 舊章：沒有殘留數的記錄、時間帶時區 | 只有 `stampedAtTime` | 只有 `stampedAtTime` | 只有 `stampedAtTime` |
+| 舊章：沒有殘留數的記錄、時間只有日期 | 三個鍵都沒有 | 三個鍵都沒有 | 三個鍵都沒有 |
+
+#### Scenario: 不帶 --detail 時沒有 missing
+
+- **WHEN** 對同一個 demo 執行 `speclink show demo --json` 與 `speclink list --json --detail`
+- **THEN** 兩者的 `review` 都有 `outstanding` 與 `stampedAtTime`，都沒有 `missing`
+
+#### Scenario: 進行中的關卡不變
+
+- **WHEN** demo 的驗證有未結的工單，執行 `speclink show demo --json --detail`
+- **THEN** `verify` 是 `state` 為 `inProgress` 的物件，沒有 `outstanding`、`stampedAtTime` 與 `missing`
+
+#### Scenario: 連到遠端的 CLI 輸出相同
+
+- **WHEN** 同一份資料分別放在本機專案與 Server 上，各自執行 `speclink show demo --json --detail`
+- **THEN** 兩邊的 `review` 與 `verify` 物件相同
+
+#### Scenario: 舊版 Server 不回報時鍵不出現
+
+- **WHEN** 連到一個關卡回應沒有 `outstanding`、`stampedAtTime` 與 `missing` 的舊版 Server，執行 `speclink show demo --json --detail`
+- **THEN** exit code 是 0，`review` 沒有這三個鍵，其他鍵照常輸出
+
+<!-- @trace
+source: stamp-recorded-facts
+updated: 2026-11-30T11:37:36+08:00
+-->
+
+---
+### Requirement: show 帶任務數
+
+`speclink show <change> --json` 的輸出 SHALL 在既有的鍵之外增列 `completedTasks`（整數）與 `totalTasks`（整數）：已完成的任務數與任務總數，數法 SHALL 與 `speclink list --json` 對同一個變更回報的 `completedTasks`、`totalTasks` 相同。兩個鍵 SHALL 對每一個變更都出現，不論是否帶 `--detail`、metadata 是否讀得成；變更沒有任務文件時兩個鍵 SHALL 都是 0。`show` 的對象是正式規格時 SHALL NOT 輸出這兩個鍵。
+
+這是刻意的輸出變更：變更前 `show --json` 沒有這兩個鍵；變更後多出它們，既有的鍵與值不變。人眼輸出 SHALL 維持既有的位元級輸出；`--no-color` 對 JSON 輸出沒有作用；輸出 SHALL 不隨 `locale`（`tw`、`ja`、`en` 或未設定）改變。三種執行方式（本機專案、連到遠端的 CLI、宿主套件）對相同的資料 SHALL 輸出相同的值；連到遠端的 CLI SHALL 以既有讀到的任務文件算出它們，SHALL NOT 另外發請求。這個動詞只讀取，SHALL NOT 寫入任何檔案。
+
+#### Scenario: 進行中的變更帶出任務數
+
+- **WHEN** 變更 demo 的任務文件有 5 個任務、其中 3 個已勾，執行 `speclink show demo --json`
+- **THEN** exit code 是 0，輸出含 `"completedTasks": 3` 與 `"totalTasks": 5`，與 `speclink list --json` 裡 demo 這一項的值相同
+
+#### Scenario: 沒有任務文件時是 0
+
+- **WHEN** 變更 demo 只有提案、沒有任務文件，執行 `speclink show demo --json`
+- **THEN** 輸出含 `"completedTasks": 0` 與 `"totalTasks": 0`
+
+#### Scenario: 正式規格沒有任務數
+
+- **WHEN** 執行 `speclink show auth --item-type spec --json`
+- **THEN** 輸出沒有 `completedTasks` 與 `totalTasks`，與變更前逐位元相同
+
+<!-- @trace
+source: show-task-counts-and-archived
+updated: 2026-11-30T13:17:39+08:00
+-->
+
+---
+### Requirement: show 讀取已封存的變更
+
+`speclink show <item>` 找不到名稱所指的進行中變更時 SHALL 依下列順序繼續找：沒有給 `--item-type change` 時先找正式規格；仍然沒有時改讀已封存的變更。已封存變更的名稱解析 SHALL 與 `speclink artifact cat --change` 同一份：名稱等於封存名稱者就是那一筆；否則取封存名稱去掉開頭日期後等於這個名稱的變更，有多筆時取最新的一筆。`--item-type spec` SHALL 只找正式規格。名稱不是單一路徑段時 SHALL 視為找不到。全部找不到時，錯誤代碼、訊息與 exit code SHALL 與變更前相同。變更前解析得到的名稱（進行中的變更、正式規格）SHALL 得到與變更前相同的對象。
+
+已封存變更的 `--json` 輸出 SHALL 用進行中變更的同一組鍵與同樣的規則（`name` 是變更原本的名稱，不帶日期；文件內容、`deltaSpecs`、`fromDiscussions`、`restaleFrom`、`completedTasks`、`totalTasks`，以及有記錄才出現的 `branch`、`landed`、`claimed`、`fields`、`createdBy`、`createdById`、`whyExcerpt`、`startedAt`、`readyAt`），並 SHALL 另含 `archivedAs`（字串，封存名稱）、`archivedAt`（字串，metadata 記下的封存時間原樣；metadata 沒有這筆記錄時是封存名稱開頭的日期，名稱不帶日期時是空字串，與 `speclink list --archived --json` 的 `date` 相同）與有記錄才出現的 `archivedBy`（字串）。已封存的變更 SHALL NOT 輸出 `stage`。進行中的變更 SHALL NOT 輸出這三個封存鍵。
+
+已封存變更的 `review` 與 `verify` 物件 SHALL 照封存時的記錄輸出，SHALL NOT 重新判定章是否有效：封存的文件含該關卡的工單時 SHALL 是 `state` 為 `notPassed` 的物件（帶 `--detail` 而且工單解析得成時另有 `rounds`）；否則 metadata 有章時 SHALL 是 `state` 為 `stamped` 的物件，帶章的全部欄位，帶 `--detail` 時含 `scope`；兩者皆無時 SHALL 不輸出該關卡。人眼輸出 SHALL 用進行中變更的同一種排版，內容取自已封存的文件；`--no-color` 的行為與進行中的變更相同。輸出 SHALL 不隨 `locale` 改變。這個動詞 SHALL NOT 寫入任何檔案。
+
+三種執行方式對相同的資料 SHALL 輸出相同的結果：本機專案、連到遠端的 CLI、宿主套件（`host.dispatch`、掛鉤的 `read`、Node 的 `engine.dispatch`）。連到遠端的 CLI 連到沒有已封存變更讀取端點的舊版 Server 時，SHALL 以與變更前相同的訊息回報找不到。離線或認證失效時 SHALL 與現在的 `show` 相同地失敗。這個動詞只讀取，沒有 revision 衝突的情況。
+
+#### Scenario: 以封存名稱讀已封存的變更
+
+- **WHEN** 變更 add-demo 已封存為 2026-11-30-add-demo，封存前寫入自由欄位 `archive-reason`，執行 `speclink show 2026-11-30-add-demo --json`
+- **THEN** exit code 是 0；輸出的 `name` 是 `add-demo`、`archivedAs` 是 `2026-11-30-add-demo`，有 `archivedAt`、`completedTasks`、`totalTasks` 與含 `archive-reason` 的 `fields`，沒有 `stage`
+
+#### Scenario: 沒有封存時間記錄的舊封存
+
+- **WHEN** 已封存的 2026-11-01-old-demo 的 metadata 沒有封存時間的記錄，執行 `speclink show 2026-11-01-old-demo --json`
+- **THEN** 輸出的 `archivedAt` 是 `2026-11-01`
+
+#### Scenario: 以原本的名稱讀最新的一筆
+
+- **WHEN** 已封存 2026-11-01-add-demo 與 2026-11-30-add-demo，沒有進行中的 add-demo，也沒有名為 add-demo 的正式規格，執行 `speclink show add-demo --json`
+- **THEN** 輸出的 `archivedAs` 是 `2026-11-30-add-demo`
+
+##### Example: 名稱解析的順序
+
+| 進行中的變更 | 正式規格 | 已封存的變更 | 指令 | 讀到的對象 |
+| --- | --- | --- | --- | --- |
+| demo | 無 | 2026-11-01-demo | `show demo` | 進行中的 demo |
+| 無 | demo | 2026-11-01-demo | `show demo` | 正式規格 demo |
+| 無 | demo | 2026-11-01-demo | `show demo --item-type change` | 已封存的 2026-11-01-demo |
+| 無 | 無 | 2026-11-01-demo | `show demo` | 已封存的 2026-11-01-demo |
+| 無 | demo | 2026-11-01-demo | `show demo --item-type spec` | 正式規格 demo |
+| 無 | 無 | 無 | `show demo` | 找不到，訊息與變更前相同 |
+
+#### Scenario: 已封存變更的關卡照封存時的結局
+
+- **WHEN** 已封存的 add-demo 審查有章、沒有帶著工單，驗證帶著未結的工單封存，執行 `speclink show add-demo --json --detail`
+- **THEN** `review` 的 `state` 是 `stamped`，含章的欄位與 `scope`；`verify` 的 `state` 是 `notPassed`，沒有 `stampedAt` 與 `scope`
+
+#### Scenario: 進行中的變更優先且沒有封存鍵
+
+- **WHEN** 已封存 2026-11-01-demo，另有進行中的變更 demo，執行 `speclink show demo --json`
+- **THEN** 輸出是進行中那一份，沒有 `archivedAs`、`archivedAt` 與 `archivedBy`，有 `stage`
+
+#### Scenario: 找不到時訊息不變
+
+- **WHEN** 沒有任何名為 ghost 的進行中變更、正式規格或已封存變更，執行 `speclink show ghost --json`
+- **THEN** exit code 非零，stderr 是 `Item 'ghost' not found as a change or spec.`，stdout 沒有輸出
+
+#### Scenario: 舊版 Server 沒有讀取端點
+
+- **WHEN** 連到沒有已封存變更讀取端點的舊版 Server，執行 `speclink show 2026-11-30-add-demo --json`
+- **THEN** exit code 非零，訊息與變更前相同
+
+<!-- @trace
+source: show-task-counts-and-archived
+updated: 2026-11-30T13:17:39+08:00
+-->
+
+---
+### Requirement: status 標示必要的文件
+
+`speclink status --change <name> --json` 的 `artifacts` 每一項 SHALL 增列 `required`（布林值）：這份文件在流程定義的 `applyRequires` 裡，或是其中某一份文件的前置（沿流程定義的前置關係一路往回推）時 SHALL 是 `true`，否則 SHALL 是 `false`。它 SHALL 只由流程定義決定，SHALL NOT 隨文件是否已寫而改變。`required` SHALL 放在該項的 `status` 之後、`missingDeps` 之前；其他鍵、鍵的順序與 `isComplete`、`applyRequires` 的值 SHALL 不變。這是刻意的輸出變更：變更前文件項目沒有這個鍵。
+
+人眼輸出（不帶 `--json`）SHALL 維持既有的位元級輸出；`--no-color` 對 JSON 輸出沒有作用；輸出 SHALL 不隨 `locale`（`tw`、`ja`、`en` 或未設定）改變。變更不存在時 SHALL 照既有的方式以非零 exit code 與既有的訊息結束。這個動詞只讀取，SHALL NOT 寫入任何檔案。
+
+三種執行方式對相同的資料 SHALL 輸出相同的 `required`：本機專案、連到遠端的 CLI、宿主套件（`host.dispatch`、掛鉤的 `read`、Node 的 `engine.dispatch`）。連到不回報這個欄位的舊版 Server 時，文件項目 SHALL 沒有 `required`，指令 SHALL NOT 失敗。離線或認證失效時 SHALL 與現在的 `status` 相同地失敗；這是讀取，沒有 revision 衝突的情況。
+
+#### Scenario: spec-driven 的變更標出選填的 design
+
+- **WHEN** 對 spec-driven 的變更 add-demo 執行 `speclink status --change add-demo --json`
+- **THEN** exit code 是 0；proposal、specs、tasks 三項的 `required` 是 `true`，design 的 `required` 是 `false`；每一項的鍵依序是 `id`、`outputPath`、`status`、`required`，被擋的項目最後另有 `missingDeps`
+
+##### Example: 內建流程的 required
+
+| 流程 | proposal | design | specs | tasks |
+| --- | --- | --- | --- | --- |
+| spec-driven（`applyRequires` 是 tasks；tasks 的前置是 specs，specs 的前置是 proposal） | `true` | `false` | `true` | `true` |
+| no-spec-change（`applyRequires` 是 tasks；tasks 的前置是 proposal） | `true` | `false` | 沒有這份文件 | `true` |
+
+#### Scenario: required 不隨文件狀態改變
+
+- **WHEN** 同一個變更在寫 design 之前與之後各執行一次 `speclink status --change add-demo --json`
+- **THEN** 兩次 design 的 `required` 都是 `false`，只有 `status` 從 `ready` 變成 `done`
+
+#### Scenario: 人眼輸出不變
+
+- **WHEN** 執行 `speclink status --change add-demo` 與 `speclink status --change add-demo --no-color`
+- **THEN** 輸出與變更前逐位元相同
+
+#### Scenario: 變更不存在
+
+- **WHEN** 執行 `speclink status --change ghost --json`
+- **THEN** exit code 非零，訊息與變更前相同，stdout 沒有 JSON
+
+#### Scenario: 舊版 Server 不回報時鍵不出現
+
+- **WHEN** 連到文件項目沒有 `required` 的舊版 Server，執行 `speclink status --change add-demo --json`
+- **THEN** exit code 是 0，文件項目沒有 `required`，其他鍵照常
+
+<!-- @trace
+source: archive-skill-refusal-and-required-docs
+updated: 2026-11-30T14:14:13+08:00
+-->
+
+---
+### Requirement: show 與清單的詳細輸出帶待決問題數
+
+`speclink show <change> --json` 的輸出與 `speclink list --json --detail` 的 `changes` 每一項 SHALL 在既有的鍵之外增列選填的 `openQuestions`（整數，鍵名 camelCase）：這個變更的設計文件裡還沒決定的問題數。`show` 的這個鍵 SHALL 不限 `--detail`；`list` 的這個鍵 SHALL 只在帶 `--detail` 時出現。
+
+判定規則：
+
+- 段落：設計文件裡第一個不在圍欄程式碼區塊與 HTML 註解裡、行首沒有空白或 tab、去掉行尾空白之後等於 `## Open Questions` 的行開始這個段落；下一個以 `## ` 開頭的行或文件結尾結束它。後面再出現的 `## Open Questions` SHALL NOT 計入。
+- 計數：段落裡每一個最上層的清單項目算 1。最上層的清單項目是行首沒有任何空白或 tab，並且以 `- `、`* `、`+ ` 開頭，或以一到九位數字接 `.` 或 `)` 再接一個空白開頭的行。
+- 不算的行：行首有空白或 tab 的行（巢狀的子項目與續行）；圍欄程式碼區塊裡的行（以三個以上的反引號或波浪號開頭的行開始一個區塊，下一個以同一種符號三個以上開頭的行結束它；區塊裡以 `## ` 開頭的行 SHALL NOT 結束段落）；HTML 註解裡的行（從去掉行首空白之後以 `<!--` 開頭的行起，到第一個含 `-->` 的行為止）。圍欄程式碼區塊與 HTML 註解 SHALL 從設計文件的開頭判定，不是從段落的開頭：它們裡面的 `## Open Questions` SHALL NOT 開始段落。
+- 引擎 SHALL NOT 判讀清單項目的文字：寫成清單項目的「無」「None」同樣算 1。寫成一句話（不是清單項目）的「無」算 0。
+
+出現條件：設計文件不存在、設計文件沒有 `## Open Questions` 段落，或變更的 metadata 無法解析時，`openQuestions` 這個鍵 SHALL 不出現，SHALL NOT 以 null 或 0 佔位。有這個段落而沒有任何最上層的清單項目時值 SHALL 是 0。`show` 以名稱讀到已封存的變更時 SHALL 以同一規則對封存的設計文件計數。`show` 的對象是正式規格時 SHALL NOT 輸出這個鍵。
+
+這是刻意的輸出變更：變更前兩個輸出都沒有 `openQuestions`；變更後設計文件有這個段落的變更多出它，既有的鍵與值不變。不帶 `--detail` 的 `speclink list --json` 與兩個動詞的人眼輸出 SHALL 維持既有的位元級輸出；`--no-color` 對 JSON 輸出沒有作用；輸出 SHALL 不隨 `locale`（`tw`、`ja`、`en` 或未設定）改變，引擎 SHALL NOT 認得翻譯過的標題。這條需求 SHALL NOT 新增子指令或旗標；兩個動詞都不讀 stdin，成功時 exit code 為 0、JSON 印到 stdout；找不到變更時 `show` SHALL 維持既有的非 0 exit code 與 stderr 訊息。兩個動詞只讀取，SHALL NOT 建立或修改任何檔案（提案、設計、規格差異、metadata 與 `.speclink/` 底下的檔都不動）。
+
+三種執行方式（本機專案、連到遠端的 CLI、宿主套件）對相同的資料 SHALL 輸出相同的 `openQuestions`。連到遠端的 CLI 執行 `show` 時 SHALL 以既有讀到的設計文件算出它，SHALL NOT 另外發請求；執行 `list --json --detail` 時 SHALL 以變更清單的回應取得它，SHALL NOT 對每個變更另外發一次請求。連到不提供這個欄位的舊版 Server 時，清單的這個鍵 SHALL 不出現，指令 SHALL NOT 失敗。兩個動詞不帶 revision 前置條件，SHALL NOT 產生 revision 衝突；離線或認證失效時 SHALL 與加入這個鍵之前相同地失敗。
+
+#### Scenario: 清單的詳細輸出與 show 回報相同的問題數
+
+- **WHEN** 變更 add-demo 的設計文件有 `## Open Questions` 段落，底下是「- 匯出要不要分頁？」與「- 權限跟誰走？」兩行，執行 `speclink list --json --detail` 與 `speclink show add-demo --json`
+- **THEN** 兩者 exit code 為 0；清單裡 add-demo 這一項與 `show` 的輸出都含 `"openQuestions": 2`；兩個輸出既有的鍵與值不變
+
+#### Scenario: 依結構計數
+
+- **WHEN** 變更的設計文件的 `## Open Questions` 段落是下表各列的內容，執行 `speclink show <change> --json`
+- **THEN** `openQuestions` 如下表
+
+##### Example: 段落內容與問題數
+
+| 段落內容 | `openQuestions` | 說明 |
+| --- | --- | --- |
+| 一句話「無。」 | 0 | 一句話不是清單項目 |
+| 一句話「(none)」 | 0 | 同上 |
+| 只有範本的那一行 HTML 註解 | 0 | 註解裡的行不算 |
+| 「- 無。」一個清單項目 | 1 | 引擎不判讀文字 |
+| 「- 甲？」底下縮排兩格的「- 甲的補充」，再一行「- 乙？」 | 2 | 巢狀的子項目不算 |
+| 「1. 甲？」「2. 乙？」「3) 丙？」 | 3 | 編號清單算 |
+| 「* 甲？」「+ 乙？」 | 2 | 三種項目符號都算 |
+| 一行「- 甲？」，接著一個圍欄程式碼區塊，區塊裡有「- 不是問題」與「## 不是標題」，區塊之後一行「- 乙？」 | 2 | 區塊裡的行不算，也不結束段落 |
+| 一行「- 甲？」，下一行是 `## Notes`，再下一行「- 不屬於這一段」 | 1 | 下一個二級標題結束段落 |
+| 一行「- 甲？」，接著一個以三個波浪號開始的圍欄程式碼區塊，區塊裡有一行三個反引號、「- 不是問題」與「- 也不是」，三個波浪號結束區塊之後一行「- 乙？」 | 2 | 另一種符號不結束區塊 |
+| 一行「- 甲？」，接著一行縮排兩格、以 `<!--` 開頭而沒有結尾的註解，下一行「- 註解裡」，再一行 `-->`，之後一行「- 乙？」 | 2 | 註解的起點不看行首空白 |
+
+#### Scenario: 沒有設計文件或沒有這個段落時鍵不出現
+
+- **WHEN** 變更 add-other 沒有設計文件，變更 add-plain 的設計文件只有 `## Context` 與 `## Decisions`，執行 `speclink list --json --detail`、`speclink show add-other --json` 與 `speclink show add-plain --json`
+- **THEN** 三個輸出裡這兩個變更都沒有 `openQuestions` 這個鍵；其他鍵照常輸出
+
+#### Scenario: 只認英文的標題，只算第一個段落
+
+- **WHEN** 變更 a 的設計文件把標題寫成「## 待決問題」並在底下列兩個清單項目；變更 b 的設計文件有兩個 `## Open Questions` 段落，第一個有 1 個清單項目、第二個有 3 個
+- **THEN** `speclink show a --json` 沒有 `openQuestions`；`speclink show b --json` 含 `"openQuestions": 1`
+
+#### Scenario: 圍欄與註解裡的標題不開始段落
+
+- **WHEN** 變更 a 的設計文件先在一個圍欄程式碼區塊裡寫了 `## Open Questions` 與「- 範例」，區塊之後才是 `## Open Questions` 段落，底下是「- 甲？」與「- 乙？」；變更 b 的設計文件只在圍欄程式碼區塊裡有 `## Open Questions`；變更 c 的設計文件只在 HTML 註解裡有 `## Open Questions`
+- **THEN** `speclink show a --json` 含 `"openQuestions": 2`；`speclink show b --json` 與 `speclink show c --json` 沒有 `openQuestions`
+
+#### Scenario: 縮排的標題不開始段落
+
+- **WHEN** 變更 a 的設計文件在一個清單項目底下有一個縮排兩格的圍欄程式碼區塊，區塊裡有一行縮排兩格的 `## Open Questions` 與「- 範例」，之後才是從行首開始的 `## Open Questions` 段落，底下是「- 甲？」；變更 b 的設計文件只有一行縮排兩格的 `## Open Questions`，底下是「- 甲？」
+- **THEN** `speclink show a --json` 含 `"openQuestions": 1`；`speclink show b --json` 沒有 `openQuestions`
+
+#### Scenario: metadata 無法解析時鍵不出現
+
+- **WHEN** 變更 broken 的 metadata 無法解析，它的設計文件的 `## Open Questions` 有 2 個清單項目，執行 `speclink list --json --detail` 與 `speclink show broken --json`
+- **THEN** 兩個輸出裡 broken 都沒有 `openQuestions`；清單照舊帶 `metaError`，指令不失敗
+
+#### Scenario: 不帶 detail 的清單與人眼輸出不變
+
+- **WHEN** 變更 add-demo 的設計文件有 2 個待決問題，執行 `speclink list --json`、`speclink list --no-color` 與 `speclink show add-demo --no-color`
+- **THEN** `list --json` 的輸出沒有 `openQuestions`；三個輸出與這條需求加入之前逐位元相同
+
+#### Scenario: 已封存的變更與正式規格
+
+- **WHEN** 變更 add-demo 帶著 2 個待決問題封存，之後執行 `speclink show add-demo --json` 與 `speclink show auth --item-type spec --json`
+- **THEN** 前者（讀到已封存的 add-demo）含 `"openQuestions": 2`；後者沒有 `openQuestions`，與這條需求加入之前逐位元相同
+
+#### Scenario: 輸出不隨語言改變
+
+- **WHEN** 專案的 `locale` 分別是 `tw`、`ja`、`en` 與未設定，對同一個有 2 個待決問題的變更各執行一次 `speclink show add-demo --json`
+- **THEN** 四次的輸出逐位元相同，都含 `"openQuestions": 2`
+
+#### Scenario: 三種執行方式輸出相同
+
+- **WHEN** 同一份資料分別放在本機專案、一台 Server 與內嵌宿主的儲存裡，各自執行 `speclink list --json --detail` 與 `speclink show add-demo --json`（宿主經 `dispatch`）
+- **THEN** 三個清單的 add-demo 都含 `"openQuestions": 2`，三個 `show` 也是；連到遠端的 CLI 執行 `show` 時發出的請求和這條需求加入之前相同
+
+#### Scenario: 連到舊版 Server
+
+- **WHEN** CLI 連到一台變更清單的回應沒有 `openQuestions` 的舊版 Server，執行 `speclink list --json --detail` 與 `speclink show add-demo --json`
+- **THEN** 兩個指令都成功；清單的每一項都沒有 `openQuestions`，其他鍵照常輸出；`show` 以讀到的設計文件算出 `"openQuestions": 2`
+
+#### Scenario: 找不到變更、離線與認證失效
+
+- **WHEN** 執行 `speclink show missing --json`（沒有這個名稱）；另外在 Server 連不上、以及存取金鑰失效時各執行一次 `speclink list --json --detail`
+- **THEN** 三個指令都以非 0 exit code 結束，錯誤訊息印到 stderr，訊息與 exit code 和這條需求加入之前相同；stdout 沒有 JSON
+
+<!-- @trace
+source: design-open-questions-count
+updated: 2026-12-01T13:56:51+08:00
+-->
+
+---
+### Requirement: 已蓋章關卡的沿用時間
+
+`speclink show <change> --json`（帶或不帶 `--detail`）與 `speclink list --json --detail` 的 `review` 與 `verify` 物件，在章曾於合併時沿用時 SHALL 增列選填的 `carriedAt`。
+
+- 型別為字串，值 SHALL 是 metadata 記下的原樣：RFC 3339、帶時區。
+- 章沒有沿用過時 SHALL 不出現，輸出維持既有的位元級內容。
+- `state` 不是 `stamped` 時 SHALL 不出現。
+- `stampedAt` 與 `stampedAtTime` SHALL 維持當初蓋章的時間。
+- 本機專案、連到遠端的 CLI 與宿主套件對相同的資料 SHALL 輸出相同的值；連到不回報這個欄位的舊版 Server 時 SHALL 不出現，指令 SHALL NOT 失敗。
+- 人眼輸出與不帶 `--detail` 的 `speclink list --json` SHALL 維持不變；`--no-color` 與 `locale` 不影響這個鍵。
+
+#### Scenario: 沿用過的章帶出時間
+
+- **WHEN** demo 的審查章記有 `reviewed_carried_at: 2026-12-24T10:00:00+08:00`，執行 `speclink show demo --json`
+- **THEN** `review` 含 `"carriedAt": "2026-12-24T10:00:00+08:00"`，`stampedAt` 仍是當初蓋章的日期
+
+#### Scenario: 沒有沿用過的章不變
+
+- **WHEN** 章沒有沿用記錄，執行 `speclink show demo --json --detail`
+- **THEN** `review` 沒有 `carriedAt`，輸出與新增這條需求前逐位元相同
+
+#### Scenario: 舊版 Server 沒有這個欄位
+
+- **WHEN** 連到不回報 `carriedAt` 的舊版 Server，執行 `speclink show demo --json`
+- **THEN** exit code 是 0，`review` 沒有 `carriedAt`，其他鍵照常
+
+<!-- @trace
+source: stamp-survives-merge
+updated: 2026-12-24T23:36:02+08:00
+-->
+
+---
+### Requirement: 遠端封存的旗標
+
+在連到遠端的 checkout 執行 `speclink archive <change>` 時，`--skip-specs`、`--no-validate`、`--mark-tasks-complete` SHALL 由 Server 的引擎照做，效果和本機專案相同：
+
+| 旗標 | 效果 |
+| --- | --- |
+| `--skip-specs` | 封存變更，正式規格不變 |
+| `--no-validate` | 略過封存前的結構檢查；合併檢查照舊 |
+| `--mark-tasks-complete` | 先把任務清單全部勾選，再封存 |
+
+- 成功時 exit code SHALL 是 0，stdout SHALL 和本機專案的同一個指令相同；帶與不帶 `--no-color` 都一樣。唯一的例外是「動詞人眼輸出的兩模式同形」分歧清單第 6 項的本機備份行：遠端 SHALL 沒有這一行。
+- 引擎或宿主的執行前掛鉤拒絕時，exit code SHALL 是 1，原因 SHALL 原文印到 stderr，Server 的儲存 SHALL 沒有任何寫入。
+- Server 的握手回應沒有宣告支援封存旗標，而指令帶了三個旗標中的任何一個時，指令 SHALL 以 exit code 1 結束，stderr 點名帶了哪些旗標並說明這台 Server 不支援，stdout 是空的，SHALL NOT 送出封存請求。
+- 沒有帶這三個旗標時，指令的輸出、exit code 與結果 SHALL 和之前逐位元相同，不論 Server 有沒有宣告。
+- 無法連線與登入失效的行為 SHALL 和其他遠端寫入動詞相同：exit code 1，原因印到 stderr，沒有寫入。
+- 封存 SHALL 沒有 `--json` 形式；輸出的文字 SHALL NOT 隨 `locale`（`tw`、`ja`、`en` 或未設定）改變。
+
+#### Scenario: 遠端帶 --skip-specs 封存
+
+- **WHEN** Server 宣告支援封存旗標，變更 demo 的任務全部完成、有一份修改規格 auth 的 delta，在連到遠端的 checkout 執行 `speclink archive demo --skip-specs -y`
+- **THEN** exit code 是 0；demo 在 Server 的封存區；Server 上規格 auth 的內容逐位元不變
+
+#### Scenario: 遠端帶 --mark-tasks-complete 封存
+
+- **WHEN** 變更 demo 有 3 個任務、1 個已勾，在連到遠端的 checkout 執行 `speclink archive demo --mark-tasks-complete -y`
+- **THEN** exit code 是 0；封存後的任務清單 3 個任務都是已勾
+
+#### Scenario: 遠端帶 --no-validate 仍受合併檢查
+
+- **WHEN** 變更 demo 的 delta 用 MODIFIED 改一條正式規格沒有的需求，在連到遠端的 checkout 執行 `speclink archive demo --no-validate -y`
+- **THEN** exit code 是 1；stderr 和本機專案執行同一個指令相同；Server 的儲存沒有寫入
+
+#### Scenario: Server 太舊時不誤封存
+
+- **WHEN** Server 的握手回應沒有宣告支援封存旗標，執行 `speclink archive demo --skip-specs -y`
+- **THEN** exit code 是 1；stdout 是空的；stderr 含 `--skip-specs` 並說明這台 Server 不支援；Server 沒有收到封存請求
+
+#### Scenario: Server 太舊但沒有帶旗標
+
+- **WHEN** Server 的握手回應沒有宣告支援封存旗標，執行 `speclink archive demo -y`
+- **THEN** 封存照常執行，stdout 與 exit code 和之前逐位元相同
+
+#### Scenario: 宿主拒絕跳過檢查
+
+- **WHEN** 宿主的執行前掛鉤在 `skipSpecs` 是 true 時拒絕封存、原因是「封存要套用規格」，執行 `speclink archive demo --skip-specs -y`
+- **THEN** exit code 是 1；stderr 含「封存要套用規格」；demo 仍在進行中的清單裡
+
+#### Scenario: 遠端的結構檢查不通過時印出原因
+
+- **WHEN** 變更 demo 的任務全部完成、結構檢查不通過，在連到遠端的 checkout 執行 `speclink archive demo -y`，再執行 `speclink archive demo --no-validate -y`
+- **THEN** 前者的 exit code 是 1，stderr 和本機專案執行同一個指令相同（文件路徑的本機資料夾除外），列出每一條錯誤；後者的 exit code 是 0，demo 在 Server 的封存區
+
+<!-- @trace
+source: remote-archive-flags
+updated: 2026-12-26T10:50:29+08:00
+-->
+
+---
+### Requirement: 遠端變更的排列順序和本機相同
+
+在連到遠端的 checkout 列出多個變更時，順序 SHALL 和內容、修改時間與建立時間都相同的本機專案一致：
+
+- `speclink list`、`speclink list --sort <值>` 的人眼輸出與 `--json` 的 `changes`：依 `--sort` 的值，沒有帶時依最近修改。
+- `speclink validate` 一次驗多個變更的人眼輸出與 `--json`：依最近修改。
+- 沒有寫變更名稱、而有多個變更可選時的錯誤訊息：依最近修改列出名稱。
+
+修改時間 SHALL 是 Server 的儲存回報的時間，比較到整秒；時間相同時 SHALL 依名稱排序。`--sort` 的值不是 `name`、`created` 或 `modified` 時 SHALL 當成 `modified`，和本機相同。除了順序，這些輸出的文字、`--json` 的欄位、`--no-color` 的行為與 exit code SHALL 不變。
+
+Server 太舊、沒有回報修改時間時，依最近修改的清單 SHALL 依名稱排序，指令 SHALL 照常以 0 結束。這些指令送出的請求 SHALL 不變。
+
+#### Scenario: 預設依最近修改
+
+- **WHEN** Server 上 a 於 10:00 修改、b 於 12:00 修改，執行 `speclink list --json`
+- **THEN** exit code 是 0；`changes` 的順序是 b、a
+
+#### Scenario: 依建立時間
+
+- **WHEN** a 比 b 晚一天建立，但 b 比較晚修改，執行 `speclink list --sort created`
+- **THEN** a 列在 b 前面
+
+#### Scenario: 驗多個變更
+
+- **WHEN** Server 上 a 於 10:00 修改、b 於 12:00 修改，兩者都有效，執行 `speclink validate --changes --json`
+- **THEN** exit code 是 0；結果的順序是 b、a
+
+#### Scenario: Server 沒有回報修改時間
+
+- **WHEN** Server 回傳的 a 與 b 都沒有 `modifiedAt`，執行 `speclink list`
+- **THEN** exit code 是 0；順序是 a、b；stderr 沒有內容
+
+<!-- @trace
+source: remote-checkout-parity
+updated: 2026-12-26T14:04:38+08:00
+-->
+
+---
+### Requirement: 遠端沒有指定變更時的失敗和本機相同
+
+在連到遠端的 checkout 執行 `artifact cat`、`new artifact`、`task done`、`task undone` 時，沒有寫變更名稱，結果 SHALL 依 Server 上進行中的變更決定，並和本機專案執行同一個指令相同：
+
+| 進行中的變更 | 結果 |
+| --- | --- |
+| 沒有 | exit code 1；stderr 是 `Error: No active changes. Create one with: speclink new change <name>`；stdout 是空的 |
+| 正好一個 | 用它，和寫了名稱相同 |
+| 兩個以上 | exit code 1；stderr 列出全部名稱並請使用者指定；stdout 是空的 |
+
+沒有選到變更的兩種結果 SHALL NOT 送出讀取文件或寫入的請求，帶 `--json` 時相同。以前沒有進行中的變更時，這四個動詞在遠端把那一行印到 stdout 並以 0 結束，什麼都沒做；呼叫端會把它當成文件的內容或成功的結果。
+
+沒有寫變更名稱、文件種類也寫錯時，`artifact cat` 與 `new artifact` SHALL 先決定變更、再檢查種類，和本機專案相同：沒有進行中的變更時，錯誤是上表的第一列。`new artifact spec` 沒有寫 capability 的名稱時，錯誤文字 SHALL 和本機專案相同。
+
+`status`、`analyze`、`instructions`、`drift` SHALL 維持不變：沒有進行中的變更時，兩種模式都把那一行印到 stdout 並以 0 結束。
+
+#### Scenario: 沒有進行中的變更時讀取文件
+
+- **WHEN** Server 上沒有進行中的變更，執行 `speclink artifact cat proposal`
+- **THEN** exit code 是 1；stdout 是空的；stderr 和本機專案沒有變更時相同
+
+#### Scenario: 沒有進行中的變更時寫入與勾任務
+
+- **WHEN** Server 上沒有進行中的變更，分別執行 `speclink new artifact proposal --stdin`、`speclink task done 1`、`speclink task undone 1 --json`
+- **THEN** 三者的 exit code 都是 1，stdout 都是空的，stderr 都和本機專案相同；Server 沒有收到寫入的請求
+
+#### Scenario: 種類也寫錯
+
+- **WHEN** Server 上沒有進行中的變更，執行 `speclink artifact cat notes`
+- **THEN** exit code 是 1；stderr 是 `Error: No active changes. Create one with: speclink new change <name>`，和本機專案相同
+
+#### Scenario: 沒有寫 capability 的名稱
+
+- **WHEN** Server 上正好有一個進行中的變更，執行 `speclink new artifact spec`
+- **THEN** exit code 是 1；stderr 以 `Error: Capability name is required for spec type.` 開頭，和本機專案相同
+
+#### Scenario: 查詢動詞維持一行提示
+
+- **WHEN** Server 上沒有進行中的變更，執行 `speclink status`
+- **THEN** exit code 是 0；stdout 是 `No active changes. Create one with: speclink new change <name>`
+
+<!-- @trace
+source: engine-remote-store
+updated: 2026-12-26T18:14:33+08:00
 -->

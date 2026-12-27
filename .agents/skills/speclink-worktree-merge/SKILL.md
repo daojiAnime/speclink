@@ -5,33 +5,70 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
 
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
+
 Merge a finished Speclink worktree branch back into the main branch, then clean up.
 
-This is the wrap-up half of `$speclink-apply-with-worktree`. That skill stops right after committing inside the worktree; this one takes it from there. It is **human-triggered**: merging is a decision, and a conflict is the user's call.
+This is the wrap-up half of `$speclink-apply-with-worktree`. That skill stops right after committing inside the worktree; this one takes it from there. It is **human-triggered**: merging is a decision. Everything that can fail — the rebase, its conflicts, the tests, the check of the stamps — happens on the branch, inside the worktree. The main branch receives the finished result or nothing.
 
 **Input**: Optionally specify a change name (e.g., `$speclink-worktree-merge add-auth`). If omitted, run `git worktree list --porcelain` and offer the `speclink/*` branches found. If more than one is a candidate you MUST ask which one and wait for the answer — never guess.
 
-**Prerequisites**: This skill requires `git` and the `speclink` CLI. Run `git --version`. If git is not available, report it and STOP. Every step below is driven from the **main checkout**; the steps that act on the worktree or its submodules — status checks, submodule fetches/merges, and the rebase — reach them with `-C <path>` rather than moving you there.
+**Prerequisites**: This skill requires `git` and the `speclink` CLI. Run `git --version`. If git is not available, report it and STOP. The merge and the cleanup are driven from the **main checkout**. The steps before them act on the worktree: reach it with `git -C <worktree-path>`, and run the build, the tests and the `speclink` commands of steps 3 to 5 with the worktree as the working directory.
+
+**Asking the user**: ask with the **AskUserQuestion tool**; when that tool is not available, ask the same question with the same options as plain text and wait for the user's response.
 
 **Steps**
 
-1. **Identify the worktree**
+1. **Identify the worktree, and see where an earlier run stopped**
 
    ```bash
    git worktree list --porcelain
    ```
 
-   Find the entry whose branch is `speclink/<change-name>`. If there is none, STOP and tell the user no worktree exists for that change — nothing to merge.
+   Find the entry whose branch is `speclink/<change-name>`. An entry in the middle of a rebase says `detached` and names no branch. To see whether it is this change's, print the path of the file that holds the branch name, and read that file:
 
-   Announce: "Merging worktree for change: <name>" plus the worktree path and branch.
+   ```bash
+   git -C <entry-path> rev-parse --path-format=absolute --git-path rebase-merge/head-name
+   ```
 
-2. **Preflight — all conditions must hold**
+   The entry is this change's when the file holds `refs/heads/speclink/<change-name>`. There is no such file → look for `rebase-apply/head-name` in the same way.
+
+   This skill keeps its progress in local refs. List those of this change:
+
+   ```bash
+   git -C <main-checkout> for-each-ref --format="%(refname) %(objectname)" "refs/speclink/*/<change-name>"
+   ```
+
+   | Ref | What it says |
+   | --- | --- |
+   | `refs/speclink/pre-merge/<change-name>` | A merge of this change did not finish. The commit is the branch as it was before the rebase. |
+   | `refs/speclink/merge-onto/<change-name>` | Step 6 tried the fast-forward. The commit is the pre-merge HEAD of that try. |
+   | `refs/speclink/recheck/<change-name>` | The open tickets belong to the recheck of step 5. |
+
+   The refs stay on this machine: never push them.
+
+   The `merge-onto` ref is there and the branch still exists → first see whether that fast-forward happened. `git -C <main-checkout> merge-base "speclink/<change-name>" HEAD` prints the commit where the branch and the main branch part:
+
+   - It is the commit in the ref → the fast-forward never happened: delete the ref with `git -C <main-checkout> update-ref -d "refs/speclink/merge-onto/<change-name>"`.
+   - It is another commit → the branch landed: keep the ref. It names the start of the whole change, which step 7 needs, also when the branch got new commits after it landed.
+
+   Then, whatever the comparison said, take the first case that applies:
+
+   - **The `merge-onto` ref is still there, and the main branch has every commit of the change**: `git -C <main-checkout> merge-base --is-ancestor "speclink/<change-name>" HEAD` ends with exit code 0, or the branch is gone → the earlier run stopped during the cleanup. The commit in the ref is the pre-merge HEAD. Skip steps 2 to 6, and do what is left of step 7: leave out every line whose worktree or branch is gone.
+   - **No entry is this change's** → STOP and tell the user no worktree exists for that change — nothing to merge.
+   - **The entry is in the middle of a rebase, and the `pre-merge` ref is there** → the earlier run stopped at a conflict. Finish that rebase first, by the rules for a conflict in step 4; the pre-merge HEAD of that rebase is in the file `onto` beside `head-name`. Then go on with step 2.
+   - **The entry is in the middle of a rebase, and the `pre-merge` ref is not there** → stop. This skill did not start that rebase: ask the user to finish it or to abort it.
+   - **None of these** → go on with step 2.
+
+   Announce: "Merging worktree for change: <name>" plus the worktree path and branch, and where the earlier run stopped, if there was one.
+
+2. **Preflight — all three conditions must hold**
 
    Check which branch the main checkout is on:
 
@@ -40,9 +77,9 @@ This is the wrap-up half of `$speclink-apply-with-worktree`. That skill stops ri
    ```
 
    - **A `speclink/*` branch, or empty output (detached HEAD)** — STOP. The main checkout is parked somewhere a merge must never land; tell the user to switch it back to the main branch first. Do **NOT** switch branches on their behalf.
-   - **Anything else** — that branch is the merge target. Announce it (it appears again in step 3 and in the success output), so a wrong destination is visible BEFORE the merge, not after.
+   - **Anything else** — that branch is the merge target. Announce it (it appears again in step 4 and in the success output), so a wrong destination is visible BEFORE the merge, not after.
 
-   Run the worktree preflight inspection and check both working trees plus any active submodules:
+   Check the main checkout's and worktree's status plus worktree preflight and submodules:
 
    ```bash
    speclink worktree preflight "<change-name>" --target "<target-branch>" --json
@@ -51,112 +88,178 @@ This is the wrap-up half of `$speclink-apply-with-worktree`. That skill stops ri
    git -C <main-checkout> submodule status
    ```
 
-   Note: `speclink worktree preflight` exits non-zero when `status` is `needs_cleanup` or `blocked` while still printing JSON — read its `status`, `main`, `worktree`, `submoduleConflicts`, `fileConflicts`, and `blockers` fields.
+   (`speclink worktree preflight` exits non-zero on `needs_cleanup` or `blocked` while printing JSON fields `status`, `main`, `worktree`, `submoduleConflicts`, `fileConflicts`, and `blockers`.)
 
-   - **Worktree not fully committed** (any uncommitted change in `<worktree-path>` or inside any submodule it contains, shown as `dirtySubmodules` or `git -C <worktree-path>/<submodule> status --porcelain`) — STOP. List the dirty files (including dirty submodule paths) and tell the user the change's work must be committed inside the worktree (and inside the submodule first, on branch `speclink/<change-name>`) before merging (`$speclink-apply-with-worktree` does this at its wrap-up). Do **NOT** commit on their behalf.
-   - **Main tree dirty only from already-landed change metadata** (`main.cleanExceptLandedMeta` is true in preflight, meaning every dirty path in `<main-checkout>` is a `speclink/changes/<other>/.meta.yaml` carrying a `landed_commit` from an earlier merge) — do not deadlock on an earlier landing record:
-     - If an entry in `main.dirtyLandedMeta` reports `readyToArchive: true` and the user wants to finish that change first, run `$speclink-archive <other>` and commit its archive changes; otherwise stage each listed landed metadata file individually (`git -C <main-checkout> add "<path>"`) and commit it with a message matching the repo's commit convention (without `--no-verify`, never sweeping unrelated files), then continue once the main tree is clean.
-   - **Main tree not clean** (any other uncommitted change in `<main-checkout>` or inside its submodules `main.dirtySubmodules`) — STOP. List the dirty files and tell the user to commit or stash them first. Do **NOT** stash on their behalf. Do **NOT** commit their unrelated work for them.
-   - **Submodule target branch detached when a submodule merge is needed** — for each path in `submoduleConflicts` (or any `160000` submodule gitlink modified on `speclink/<change-name>` whose target submodule needs merging), verify `git -C <main-checkout>/<submodule> branch --show-current` is non-empty. If detached HEAD, stop and tell the user to check out the submodule's target branch first — do not switch branches on their behalf.
+   - **Main tree dirty only from already-landed change metadata** (`main.cleanExceptLandedMeta` is true — every dirty path in `<main-checkout>` is a landed `speclink/changes/<other>/` metadata file carrying `landed_commit`) — if an entry reports `readyToArchive: true` and the user wants it finished first, run `$speclink-archive <other>` and commit; otherwise stage each listed file individually (`git -C <main-checkout> add "<path>"`) and commit using the repo's commit convention (without `--no-verify`), then continue once clean.
+   - **Main tree not clean** (any uncommitted change, including `main.dirtySubmodules`) — STOP. List the dirty files and tell the user to commit or stash them first. Do **NOT** stash on their behalf. Do **NOT** commit their unrelated work for them.
+   - **Worktree not fully committed** (any uncommitted change in `<worktree-path>` or inside `dirtySubmodules`) — STOP. List the dirty files and tell the user the change's work must be committed inside the worktree (and inside any dirty submodule first, on branch `speclink/<change-name>`) (`$speclink-apply-with-worktree` does this at its wrap-up). Do **NOT** commit on their behalf.
+   - **Submodule target branch detached when a submodule merge is needed** — for each path in `submoduleConflicts` (or modified `160000` gitlinks needing merge), verify `git -C <main-checkout>/<submodule> branch --show-current` is non-empty; if detached HEAD, stop and ask the user to check out that submodule's target branch first.
 
-   Only when preflight passes (or landed metadata cleanup made the main tree clean), continue.
+     One exception: the only uncommitted files are the two tickets of the quality stations, and the `recheck` ref is there. An interrupted recheck left them; go on, step 3 clears them.
 
-3. **Merge into the main branch — rebase first, fast-forward second, with submodule-first resolution**
+     The `pre-merge` ref is there, and `git -C <worktree-path> log --oneline "<target-branch>..HEAD"` prints nothing → the earlier run stopped while step 5 completed the record. `git -C <worktree-path> reflog -5` shows the commit the branch was on. Give the user the two lines that bring the worktree back, to run there. That commit holds the whole change; the second line only puts the task list and the record back to it:
 
-   `speclink/*` branches are local and never pushed, so rewriting their history costs nothing. Replaying the branch onto the target first lets the merge be a fast-forward, which keeps the main branch a straight line instead of collecting one merge node per parallel change.
+     ```bash
+     git reset --soft <that commit>
+     git restore -- "speclink/changes/<change-name>/"
+     ```
 
-   Before anything moves, record the main checkout's HEAD — the **pre-merge HEAD**. Step 5 gives it to the quality stations as their starting point in the main checkout:
+   Only when all three hold, continue.
+
+3. **Record both starting points**
+
+   Before anything moves, record two commits — the **pre-merge HEAD** of the main checkout and the branch's own commit:
 
    ```bash
    git -C <main-checkout> rev-parse HEAD
+   git -C <worktree-path> rev-parse HEAD
    ```
 
-   Also inspect whether `160000` submodule gitlinks diverged or changed (`submoduleConflicts`, `fileConflicts`, and `worktree.submodulesChanged` from step 2's preflight, or `git -C <main-checkout> diff --raw "<target-branch>...speclink/<change-name>"`).
+   The rebase rewrites the branch, so keep the branch's commit in the `pre-merge` ref. It lets a run that stops halfway go on later, and it is the way back to the state before the rebase.
 
-   - **When `fileConflicts` is non-empty** (real superproject content conflicts) — stop now or let step 4 abort any attempted merge; never resolve content conflicts yourself.
-   - **When `submoduleConflicts` is empty** (no `160000` gitlink diverged on both branches):
-     In the worktree, replay the branch onto the target branch verified in step 2:
+   - **The ref was not there in step 1** → make it; the branch's commit is the **stamped commit** of the steps below:
 
      ```bash
-     git -C <worktree-path> rebase "<target-branch>"
+     git -C <worktree-path> update-ref "refs/speclink/pre-merge/<change-name>" "<branch-commit>"
      ```
 
-     - **Rebase succeeds** — in the main checkout, land it without a merge node:
+   - **The ref was there in step 1** → the commit it names is the stamped commit; do not overwrite it.
 
-       ```bash
-       git -C <main-checkout> merge --ff-only "speclink/<change-name>"
-       ```
+   Then list what each side changed since the fork point, the spec folder left out. The first list is this change's, the second the main branch's:
 
-       If the fast-forward is refused, the target branch moved on between the rebase and the merge — another worktree landed first. Fall back to a plain merge as below, and tell the user this one lands as a merge node.
+   ```bash
+   git -C <worktree-path> merge-base "<stamped-commit>" "<pre-merge-HEAD>"
+   git -C <worktree-path> diff --name-only --no-renames "<fork-point>" "<stamped-commit>"
+   git -C <worktree-path> diff --name-only --no-renames "<fork-point>" "<pre-merge-HEAD>"
+   ```
 
-     - **Rebase reports conflicts** — do **NOT** resolve them. Abort, which restores the branch exactly as it was:
+   When the `pre-merge` ref was there in step 1, nobody knows any more which files had a conflict in the earlier run.
+   So the recheck list starts with every file on both lists; otherwise it starts empty.
 
-       ```bash
-       git -C <worktree-path> rebase --abort
-       ```
+   Last, find out which stations have a stamp and which have a ticket. `speclink show "<change-name>" --json` gives the state of `review` and of `verify`: `stamped` is a stamp with no ticket, `inProgress` is a ticket.
 
-       Then fall back to a plain merge in the main checkout, and tell the user this one lands as a merge node:
+   A station that is `inProgress` can have a stamp as well. The data file of the change on the last commit tells: `git -C <worktree-path> show "HEAD:./speclink/changes/<change-name>/.meta.yaml"` has the line `reviewed_at:` for the review station, `verified_at:` for the verify station.
 
-       ```bash
-       git -C <main-checkout> merge "speclink/<change-name>"
-       ```
+   A station has both a stamp and a ticket:
 
-       If that merge reports conflicts only on `160000` submodule gitlinks, continue to the submodule-first path below; if any non-submodule file conflicts, go to step 4 immediately.
+   - **The `recheck` ref was there → an interrupted recheck left the ticket.** Discard it with `speclink review discard "<change-name>"` or `speclink verify discard "<change-name>"`; when git tracked the ticket, commit its removal. Step 5 starts the recheck from the beginning.
+   - **The `recheck` ref was not there → stop.** The ticket is from an ordinary check, and its findings count: never discard it. Ask the user to finish that station or to discard its ticket first, delete the `pre-merge` ref when this run made it, and change nothing else.
 
-   - **When `160000` submodule gitlinks diverged (`submoduleConflicts` non-empty, or fallback merge hit only `160000` gitlink conflicts)**:
-     Do not abort purely because a solvable `160000` submodule pointer moved on both branches.
+   No ticket is left → delete the `recheck` ref: `git -C <worktree-path> update-ref -d "refs/speclink/recheck/<change-name>"`.
 
-     1. If any non-submodule file also conflicts (check `fileConflicts` from preflight, or `git -C <main-checkout> diff --name-only --diff-filter=U` excluding `160000` submodule paths), go straight to step 4 (`merge --abort`) before mutating any submodule.
-     2. Otherwise, merge inside each conflicting submodule repo first:
-        - Get the worktree's submodule commit SHA: `git -C <main-checkout> rev-parse "speclink/<change-name>:<submodule>"` (`<wt-sub-sha>`).
-        - If `git -C <main-checkout>/<submodule> cat-file -e "<wt-sub-sha>^{commit}"` fails, fetch it from `<worktree-path>/<submodule>`:
+4. **Rebase inside the worktree**
 
-          ```bash
-          git -C <main-checkout>/<submodule> fetch "<worktree-path>/<submodule>" "<wt-sub-sha>"
-          ```
+   `speclink/*` branches are local and never pushed, so rewriting their history costs nothing. Replaying the branch onto the target first lets the merge be a fast-forward, which keeps the main branch a straight line. Replay it onto the target branch verified in step 2:
 
-        - Merge `<wt-sub-sha>` into `<main-checkout>/<submodule>`'s target branch:
+   ```bash
+   git -C <worktree-path> rebase "<target-branch>"
+   ```
 
-          ```bash
-          git -C <main-checkout>/<submodule> merge "<wt-sub-sha>"
-          ```
+   No conflict → go on with **After the last commit is replayed** below.
 
-        - If the submodule merge reports real source/content conflicts: run `git -C <main-checkout>/<submodule> merge --abort`, abort any open superproject merge (`git -C <main-checkout> merge --abort`), report the conflicting files inside `<submodule>` verbatim, and go to step 4 to stop.
-        - Verify `git -C <main-checkout>/<submodule> status --porcelain` is empty.
-     3. Land the superproject merge node and stage the resolved `160000` submodule pointers:
-        - If a superproject merge is not already open, run `git -C <main-checkout> merge --no-commit "speclink/<change-name>"`.
-        - Verify `git -C <main-checkout> diff --name-only --diff-filter=U` contains only the resolved submodule paths (if any other file conflicts, run `git -C <main-checkout> merge --abort` and go to step 4).
-        - Stage each resolved submodule pointer (`git -C <main-checkout> add "<submodule>"`) and complete the merge (`git -C <main-checkout> commit --no-edit`), telling the user this one landed as a merge node with submodule-first resolution.
+   **A conflict is yours to resolve, here in the worktree.** Do not resolve a conflict in the main checkout, and do not hand it to the user, except for the one case below. For a solvable `160000` submodule gitlink conflict, fetch the target submodule commit if missing (`git -C <worktree-path>/<submodule> fetch "<main-checkout>/<submodule>" "<main-sub-sha>"`) and merge inside `<worktree-path>/<submodule>` on `speclink/<change-name>`, then `git -C <worktree-path> add "<submodule>"` (aborting on contradiction if real source conflicts occur inside the submodule). For each conflicting file:
 
-   - **Sync any remaining moved submodule checkout after landing** — if `speclink/<change-name>` advanced any other `160000` submodule gitlink (in `worktree.submodulesChanged`) that did not go through submodule-first merge above, sync `<main-checkout>/<submodule>` to `HEAD:<submodule>` before removing the worktree: fetch `<wt-sub-sha>` (`git -C <main-checkout> rev-parse "HEAD:<submodule>"`) from `<worktree-path>/<submodule>` if `cat-file -e` fails, then fast-forward/merge `<wt-sub-sha>` onto `<main-checkout>/<submodule>`'s branch when on a named branch (or `git -C <main-checkout> submodule update --init "<submodule>"` when detached) so `<main-checkout>` stays clean.
+   1. Learn what each side wants: this change's proposal (`speclink artifact cat proposal --change "<change-name>"`) and delta specs (`speclink artifact cat specs/<capability> --change "<change-name>"`), and the commits of the target branch that changed the file (`git -C <worktree-path> log -p "<fork-point>..<pre-merge-HEAD>" -- "<file>"`).
+   2. Both edits can stand → keep both in full. Entries added to a list, imports, and text added at the end of a file are of this kind.
+   3. A file that a command generates, for example a snapshot or a lock file → run the project's command again; do not join it by hand.
+   4. When no conflict marker is left, look for the four problems that git does not report: a name that one side renamed or removed while the other side still uses it; a function whose parameters changed; a definition that is there twice; a version number that both sides raised. A file that had no conflict waits until the last commit is replayed: inside the commit that settles a conflict, nobody can tell that edit from the change's own.
 
-4. **Conflict — stop immediately**
+   Then stage the files and go on with `GIT_EDITOR=true git -C <worktree-path> rebase --continue`. The variable keeps the commit message and opens no editor, also when the user's environment names one. In a shell that takes no variable in front of a command, set it first. The next commit can bring its own conflict: resolve it the same way.
 
-   If the fallback merge or a submodule merge reports real file/content conflicts:
+   **After the last commit is replayed**, and also when there was no conflict:
 
-   - Abort so nothing half-merged is left behind:
+   1. Sync any clean submodule in `<worktree-path>` whose `160000` gitlink moved on the rebased base (`git -C <worktree-path> submodule update --init "<submodule>"`). A file that had no conflict needs an edit to fit the other side → make it now.
+   2. Build the project and run the affected tests after a conflict, after an edit of 1, and always when the `pre-merge` ref was there in step 1: a red test can be why the earlier run stopped. Pick the tests by the three rules of the **Verification gate** in `$speclink-review`.
+   3. Commit in the worktree what you changed in 1 and 2; the message follows the rule of `$speclink-commit`.
+   4. After a conflict, tell the user, file by file, what each side wanted and how you resolved it.
+
+   **The one case for the user**: the two sides ask for opposite things of the same behavior, and both cannot stand. Pause, show what each side asks for and the way you recommend, and ask (see **Asking the user**); one option is to give up the merge. The user gives it up → `git -C <worktree-path> rebase --abort` puts the branch back on its commit from before the rebase. Delete the `pre-merge` ref when that is the commit it names, and stop.
+
+   **You cannot get the build or a test green → stop.** Report the failing command, the files and the stamped commit, which is the branch as it was before the rebase. The main checkout was not touched, and a rerun of this skill goes on from here: it runs the tests first.
+
+5. **Check the stamps before the merge**
+
+   No station has a stamp → skip this step.
+
+   A stamp holds the content of the files it covers, and the rebase can have changed them. This step finds out whether the stamps still hold for the merged content, and has the files checked again where they do not:
+
+   1. **Tests.** A file is on both lists of step 3, and step 4 did not run the tests → build the project, run the affected tests and commit what you changed, as step 4 says. You cannot get them green → stop as step 4 says.
+   2. **Recheck.** The recheck list is what step 3 started it with, plus:
+      - every file that had a conflict, and every file you changed after the rebase;
+      - every file that the change edits now and that is not on its list of step 3: the main branch moved a file away, or somebody edited one after the earlier run stopped. `git -C <worktree-path> diff --name-only --no-renames "<pre-merge-HEAD>" HEAD` prints what it edits now;
+      - every file on both lists that is no longer in the worktree.
+
+      Leave out the spec folder and the files that `speclink task done` never records: the `.gitignore` in the project root, and everything under `.claude/`, `.agents/`, `.cursor/`, `.gemini/` and `.speclink/`. The list is empty → go on with 3. Otherwise:
+
+      - **Complete the record.** The stations see only the files that `files` of `speclink evidence show "<change-name>" --json` lists. A file on the list is still in the worktree and is not in `files` → run these lines in the worktree, in one command, for one finished code task the file relates to. `<branch-commit>` is what `git rev-parse HEAD` prints before the first line; run the last line also when one before it fails:
+
+        ```bash
+        git reset --soft "<pre-merge-HEAD>"
+        speclink task undone --change "<change-name>" <task-id>
+        speclink task done --change "<change-name>" <task-id>
+        git reset --soft "<branch-commit>"
+        ```
+
+        `speclink task done` records uncommitted files only. The first line makes every edit of the branch look uncommitted, the last one puts the branch back, and no file changes its content. Then commit the record.
+      - **Mark the recheck**, so that nobody takes its tickets for those of an ordinary check: `git -C <worktree-path> update-ref "refs/speclink/recheck/<change-name>" HEAD`.
+      - Both stations have a stamp → run `$speclink-quality`. Only one station has a stamp → run `speclink review prepare "<change-name>" --base "<pre-merge-HEAD>"`, then that station, `$speclink-review` or `$speclink-verify`; when the command fails, report its message word for word and stop. Call it as a **merge recheck** and give it the pre-merge HEAD and the recheck list. This call is a step of this skill, not a hand-off: when it comes back clean, commit the edits its fixes made, the tickets left out, and go on with 3.
+      - The user stops at a must-fix finding → list every must-fix finding that is left, word for word, discard the tickets of the recheck (`speclink review discard "<change-name>"`, `speclink verify discard "<change-name>"`), delete its mark (`git -C <worktree-path> update-ref -d "refs/speclink/recheck/<change-name>"`), and stop. Do not merge. The stamps stay as they were.
+   3. **Carry the stamps over.** Run this in the worktree:
+
+      ```bash
+      speclink review carry "<change-name>" --base "<pre-merge-HEAD>" --stamped "<stamped-commit>" --json
+      ```
+
+      - **`unchanged`** (exit 0) → the stamps still hold and nothing was written. Go on with step 6.
+      - **`carried`** (exit 0) → the stamps now hold for the merged content, and the tickets of the recheck are used up. Delete its mark: `git -C <worktree-path> update-ref -d "refs/speclink/recheck/<change-name>"`. In the worktree, commit the change of the stamps; the message follows the rule of `$speclink-commit`. Go on with step 6.
+      - **`needsRecheck`** (exit 1) → add the files with the status `changed` to the recheck list, discard the tickets of an earlier recheck, and go back to 2.
+
+      The command refuses, with a message and no JSON:
+
+      - **It names a file that is not committed** → commit it in the worktree, and run the command again.
+      - **It says that the stamped commit does not have the stamped content. The `pre-merge` ref was there in step 1** → the stations landed new stamps after the earlier run. Move the ref to the branch's commit that step 3 recorded, take that commit as the stamped commit, and run the command once more.
+      - **Any other refusal** → report the message word for word. Discard the tickets of the recheck and delete its mark (`git -C <worktree-path> update-ref -d "refs/speclink/recheck/<change-name>"`), take the stamps as no longer valid and go on with the merge; step 8 recommends the quality stations in the main checkout.
+
+6. **Fast-forward the main branch**
+
+   Note the pre-merge HEAD first: once the branch has landed, a rerun cannot find it any more.
+
+   ```bash
+   git -C <main-checkout> update-ref "refs/speclink/merge-onto/<change-name>" "<pre-merge-HEAD>"
+   git -C <main-checkout> merge --ff-only "speclink/<change-name>"
+   ```
+
+   The `merge-onto` ref is still there from step 1 → leave out its line, and do not delete it when git refuses: it names the pre-merge HEAD of the first landing.
+
+   This is the only way the branch lands: it leaves no merge node, and the main branch gets exactly the content that was tested and checked.
+
+   Git refuses → delete that note (`git -C <main-checkout> update-ref -d "refs/speclink/merge-onto/<change-name>"`), then compare the main checkout's HEAD with the pre-merge HEAD:
+
+   - **It moved**: another change got there first. Move the `pre-merge` ref to the branch's current commit, which is ready to land:
 
      ```bash
-     git -C <main-checkout> merge --abort
+     git -C <worktree-path> update-ref "refs/speclink/pre-merge/<change-name>" "speclink/<change-name>"
      ```
 
-     (and `git -C <main-checkout>/<submodule> merge --abort` if a submodule merge conflicted).
+     Then go back to step 3 with a new pre-merge HEAD. In that redo, take the commit the ref now names as the stamped commit.
+     Start the recheck list empty: the files of the first try are checked.
 
-   - Report the conflicting file list to the user, verbatim.
-   - Do **NOT** edit conflict markers, do **NOT** pick a side, do **NOT** commit a partial merge.
-   - STOP and wait for the user to decide how to resolve it.
+     The second refusal ends the run: say that the main branch keeps moving, and that a rerun goes on from here.
+   - **It did not move** → report git's message and stop.
 
-   The main checkout (and its submodules) must end up exactly as they were before step 3.
+7. **Report the landing, carry the quality baseline over, then clean up**
 
-5. **Report the landing, carry the quality baseline over, then clean up**
-
-   After a successful merge — fast-forward or merge node alike — the target branch's HEAD is where this change's code landed. Record it first. Take the commit from `git -C <main-checkout> rev-parse HEAD` and pass it, from the main checkout:
+   After a successful merge the target branch's HEAD is where this change's code landed. First sync any moved `160000` submodule checkout in `<main-checkout>` (`git -C <main-checkout> rev-parse "HEAD:<submodule>"`, fetching from `<worktree-path>/<submodule>` if missing and fast-forwarding/updating `<main-checkout>/<submodule>`) so `<main-checkout>` stays clean, then record landing. Take the commit from `git -C <main-checkout> rev-parse HEAD` and pass it, from the main checkout:
 
    ```bash
    speclink change landed "<change-name>" --commit "<commit>" --branch "speclink/<change-name>"
    ```
 
+   Step 1 found the change landed already → pass the commit of `speclink/<change-name>` instead: the main branch can have moved on since.
+
    When the verb is refused (for example, a Server that has no such route), tell the user its message and go on with the rest of this step. The merge stays as it is: do not revert it.
+
+   The report updates the change's own data file, so the main checkout has that one modified file from here on (`git -C <main-checkout> status --porcelain -- "speclink/changes/<change-name>/.meta.yaml"`). When the change is not archived immediately after cleanup, commit that landed metadata file explicitly (`git add` + `git commit` per the repo's commit convention, without `--no-verify`) — do not leave it uncommitted to block the next parallel worktree merge, so the main checkout returns clean.
 
    Then, before the worktree is removed, run this from the main checkout:
 
@@ -164,50 +267,42 @@ This is the wrap-up half of `$speclink-apply-with-worktree`. That skill stops ri
    speclink review prepare "<change-name>" --base "<pre-merge-HEAD>" --from "<worktree-path>"
    ```
 
-   It writes the quality stations' Apply baseline in the main checkout and carries over both stations' snapshots from the worktree, so `$speclink-review`, `$speclink-verify` and `$speclink-quality` work in the main checkout with no `--base` from the user. From the pre-merge HEAD to the merged HEAD is exactly what this change brought in, conflict resolutions included. If the command fails, report its error and stop here: do not remove the worktree — the snapshots still live there. The merge has already landed, so the way back is not this skill: once the cause is cleared (an open ticket stamped or discarded, a failed copy retried), run that same `speclink review prepare` line again with the pre-merge HEAD recorded in step 3, then run the cleanup below. A second run of this skill would record the merged HEAD as the pre-merge HEAD, and the baseline would then hide every change this merge brought in.
+   Here `<pre-merge-HEAD>` is the commit that the `merge-onto` ref names. The command writes the quality stations' Apply baseline in the main checkout and carries over both stations' snapshots from the worktree, so `$speclink-review`, `$speclink-verify` and `$speclink-quality` work in the main checkout with no `--base` from the user. From the pre-merge HEAD to the merged HEAD is exactly what this change brought in, conflict resolutions included. If the command fails, report its error and stop here: do not remove the worktree — the snapshots still live there. The merge has already landed, and the `merge-onto` ref still holds the pre-merge HEAD: once the cause is cleared (an open ticket stamped or discarded, for example), a rerun of this skill finds the landed change and goes on from this step.
 
-   Then remove the worktree and delete the branch:
+   Then remove the worktree, delete the branch (and any merged `speclink/<change-name>` branch inside submodules), and delete the refs:
 
    ```bash
    git -C <main-checkout> worktree remove "<worktree-path>"
    git -C <main-checkout> branch -d "speclink/<change-name>"
+   git -C <main-checkout> update-ref -d "refs/speclink/pre-merge/<change-name>"
+   git -C <main-checkout> update-ref -d "refs/speclink/merge-onto/<change-name>"
    ```
 
-   Also delete any merged `speclink/<change-name>` branch inside submodules (`git -C <main-checkout>/<submodule> branch --list "speclink/<change-name>"` → `git -C <main-checkout>/<submodule> branch -d "speclink/<change-name>"`).
-
-   If `worktree remove` refuses because the worktree is dirty, do NOT force it — report what is uncommitted there and STOP. If `branch -d` refuses, report it and STOP: an unmerged commit means step 3 did not carry everything.
-
-   The report updates that change's metadata file in the main checkout; do not leave it uncommitted to block the next parallel worktree merge. Inspect the change's state (`speclink show "<change-name>" --json`, `speclink instructions apply --change "<change-name>" --json`, and `speclink plan --json`):
-
-   - **Ready to finish now** (both quality stamps are already landed and fresh — or the user explicitly chose to skip quality stations — no unchecked `[M]` manual tasks remain, no unstamped tickets exist, and `plan` shows no `archiveAfter` order blocker or conflict): you may run `$speclink-archive <change-name>` in the main checkout and commit all resulting archive changes (deltas merged into specs, change directory moved to archive, and metadata) using the repository's commit convention without `--no-verify`.
-
-   - **Otherwise** (quality stations still need to run in the main checkout, `[M]` tasks remain, or another change archives first): when `git -C <main-checkout> status --porcelain` lists `speclink/changes/<change-name>/.meta.yaml`, commit that landed metadata file explicitly now so the main checkout returns clean before handing off.
-
-     ```bash
-     git -C <main-checkout> add "speclink/changes/<change-name>/.meta.yaml"
-     git -C <main-checkout> commit -m "<conventional commit recording the landing of <change-name>>"
-     ```
-
-     Match the repository's commit convention (for example commitizen / conventional-commit format) and never pass `--no-verify`. Verify `git -C <main-checkout> status --porcelain` is empty.
+   If `worktree remove` refuses because the worktree is dirty, do NOT force it — report what is uncommitted there and STOP. If `branch -d` refuses, report it and STOP: an unmerged commit means step 6 did not carry everything.
 
    After removal the main checkout's `speclink list` no longer shows the `[worktree]` marker for this change, and its task counts read from the main copy again.
 
-6. **Confirm and hand off**
+8. **Confirm and hand off**
 
-   Tell the user the wrap-up is done: the branch is merged (with submodule-first resolution if applicable), the landing is reported (or its refusal message), the quality baseline is carried over, the worktree and branch are removed, and the main checkout is clean. Then hand off by the change's state. Read the manual tasks from `speclink instructions apply --change "<change-name>" --json` (`remaining` above `codeRemaining` means unchecked `[M]` tasks); ask the user when you cannot tell whether the quality stations already ran.
+   Tell the user the wrap-up is done: the branch is merged, what became of the stamps, the landing is reported (or its refusal message), the quality baseline is carried over, the worktree is removed, and the branch is deleted. Then hand off by the change's state. `speclink show "<change-name>" --json` gives the state of both stations (`stamped` is a stamp), and `speclink instructions apply --change "<change-name>" --json` the manual tasks (`remaining` above `codeRemaining` means unchecked `[M]` tasks).
 
-   - **Already archived in step 5** — report the archive summary and the `next` recommendation from `speclink plan --json`.
-   - **The quality stations already ran in the worktree** (their stamps came along with the merge and remain fresh):
+   - **The stamps still hold, and no `[M]` task is open**:
 
-     > This change has been merged back into the main branch, and the quality stations already ran in the worktree. Next step: run `$speclink-archive` in the main checkout.
+     > This change is merged back into the main branch, and its quality stamps still hold. Next step: run `$speclink-archive` in the main checkout.
 
-   - **The quality stations have not run (or stamps went stale after a submodule/main merge), and no `[M]` task is open**:
+   - **The quality stations have not run, and no `[M]` task is open**:
 
-     > This change has been merged back into the main branch, and the quality stations' starting point has been carried over to the main checkout. If you want to run them, run `$speclink-review` (craft quality) ∥ `$speclink-verify` (spec compliance), or `$speclink-quality` (both stations together) right here — whether to run them is your call; then run `$speclink-archive`.
+     > This change is merged back into the main branch, and the quality baseline has been carried over to the main checkout. Run `$speclink-review` (craft quality) ∥ `$speclink-verify` (spec compliance), or `$speclink-quality` (both stations together) — whether to run them is your call — then run `$speclink-archive`.
+
+   - **The stamps were not carried over** (step 5 ended in a refusal):
+
+     > This change is merged back into the main branch, but the stamps were not carried over: <step 5 refusal message>. Re-run the stamped quality stations here before archiving: `$speclink-review` ∥ `$speclink-verify`, or `$speclink-quality`.
 
    - **Unchecked `[M]` manual tasks remain**:
 
-     > This change has been merged back into the main branch, and the quality stations' starting point has been carried over to the main checkout. Run `$speclink-review` ∥ `$speclink-verify`, or `$speclink-quality` here, complete and check off the manual tasks, then run `$speclink-archive`.
+     > This change is merged back into the main branch and still has unchecked manual tasks: <task list>. Complete and check them off, then run `$speclink-archive`.
+
+     No stamp holds → put the quality stations before the manual tasks, in the main checkout: run `$speclink-review` ∥ `$speclink-verify`, or `$speclink-quality` here first.
 
 **Output On Success**
 
@@ -216,15 +311,15 @@ This is the wrap-up half of `$speclink-apply-with-worktree`. That skill stops ri
 
 **Change:** <change-name>
 **Branch:** speclink/<change-name> → <main-branch> ✓
-**Landed as:** fast-forward (straight line) — or "merge node (rebase fell back)" / "merge node (submodule-first)"
-**Submodules:** none — or "<submodule> merged first → <sha> ✓"
+**Conflicts:** none — or each file with how it was resolved
+**Stamps:** still valid / carried over / not carried over: <message> / none
 **Landing reported:** ✓ — or the verb's refusal message
 **Quality baseline:** carried over to the main checkout ✓
 **Worktree:** <path> (removed)
 **Branch deleted:** ✓
-**Main tree:** clean ✓ (or archived ✓)
+**Main tree:** clean ✓
 
-Next: <step 6 hand-off — already archived → report next from plan; quality stations done → $speclink-archive in the main checkout; not run / invalidated → run the quality stations directly in the main checkout, then archive; unchecked manual tasks remain → run the quality stations in the main checkout, finish manual tasks, then archive>
+Next: <step 8 hand-off — stamps still hold → $speclink-archive in main checkout; not run or stamps were not carried over → run quality stations in main checkout then archive; unchecked manual tasks → finish manual tasks then archive, running quality stations first if no stamp holds>
 ```
 
 **Output On Stop**
@@ -233,33 +328,34 @@ Next: <step 6 hand-off — already archived → report next from plan; quality s
 ## Merge stopped
 
 **Change:** <change-name>
-**Reason:** <preflight failure, conflict, or baseline carry failed after the merge landed>
+**Reason:** <preflight failure, contradicting sides, failing tests, a must-fix finding of the recheck, a main branch that keeps moving, or baseline carry failed after the merge landed>
 
-<dirty file list, conflicting file list (including submodule files if applicable), or the prepare error verbatim>
+<dirty file list, both sides' demands, the failing command, the findings left, or the prepare error verbatim>
+**Main branch:** unchanged — or landed, when the baseline carry failed
+**Branch before the rebase:** <stamped commit>
 
 **What you need to do:**
-<the specific action — commit/stash in the main tree or submodule, commit in the worktree or submodule, resolve the conflict, or clear the prepare error and rerun that one prepare line with the recorded pre-merge HEAD <sha>, then the cleanup>
+<the specific action — commit/stash in the main tree, commit in the worktree, decide between the two sides, fix what is left in the worktree, commit it and rerun this skill, or clear the prepare error and rerun this skill>
 ```
 
 **Guardrails**
 
 Check these before you report:
 
-- [ ] Never stash or commit unrelated user work on the user's behalf — in the main checkout, submodules, or worktree (step 2)
-- [ ] Never resolve merge conflicts yourself; abort the merge (and any failed submodule merge) and report (step 4)
-- [ ] Never abort purely on a solvable `160000` submodule gitlink divergence when the submodule repo merges cleanly (step 3)
-- [ ] Never resolve rebase conflicts yourself; `rebase --abort` and fall back to the plain merge (step 3)
-- [ ] Never leave a half-finished merge state behind in the superproject or any submodule (step 4)
-- [ ] Never force-remove a worktree that still has uncommitted work (step 5)
-- [ ] The pre-merge HEAD was recorded before the rebase, and the worktree was removed only after `speclink review prepare --base --from` succeeded (steps 3 and 5)
-- [ ] Never merge a change whose worktree or submodule you did not verify is fully committed (step 2)
-- [ ] Never leave the landed `.meta.yaml` uncommitted in the main checkout after wrap-up (step 5)
+- [ ] Never stash or commit work of the user that was uncommitted when the run started — in the main checkout or in the worktree (step 2). The commits that steps 3 to 5 ask for hold only edits of this run, and this rule does not touch them
+- [ ] A rerun first found out where the earlier run stopped, and ran the tests before the fast-forward (steps 1 and 4)
+- [ ] The branch landed as a fast-forward only, and the main branch has no merge node (step 6)
+- [ ] The main checkout was not touched before the check of the stamps and the tests passed (steps 3 to 5)
+- [ ] Only tickets of a recheck were discarded; the ticket of an ordinary check stopped the run (step 3)
+- [ ] Every conflict was resolved in the worktree and explained file by file; only contradicting demands went to the user (step 4)
+- [ ] Never force-remove a worktree that still has uncommitted work (step 7)
+- [ ] Both starting points were recorded before the rebase; the worktree was removed only after `speclink review prepare --base --from` succeeded, and the refs of this change after it (steps 3 and 7)
+- [ ] Never merge a change whose worktree you did not verify is fully committed (step 2)
 
 ## Next steps
 
 Suggestions only. This skill NEVER invokes any of them — report where things stand and stop; the user decides what runs next.
 
-- Already archived in step 5 → report the `next` suggestion from `speclink plan --json`
-- The quality stations already ran in the worktree → `$speclink-archive <change-name>` **from the main checkout** — archiving inside a linked worktree is refused by the engine
-- The quality stations have not run (or went stale after merge) → run them in the main checkout, where step 5 carried their baseline over: `$speclink-review` ∥ `$speclink-verify`, or `$speclink-quality` for both; then `$speclink-archive <change-name>`
-- Unchecked `[M]` manual tasks remain → the quality stations in the main checkout, then the manual tasks, then `$speclink-archive <change-name>`
+- The stamps still hold → `$speclink-archive <change-name>` **from the main checkout** — archiving inside a linked worktree is refused by the engine
+- The quality stations have not run, or the stamps were not carried over → run them in the main checkout, where step 7 carried their baseline over: `$speclink-review` ∥ `$speclink-verify`, or `$speclink-quality` for both; then `$speclink-archive <change-name>`
+- Unchecked `[M]` manual tasks remain → the manual tasks, then `$speclink-archive <change-name>`; no stamp holds → the quality stations in the main checkout first

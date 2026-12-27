@@ -197,6 +197,22 @@ export const TO_ZH = {
   "No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.":
     "暂无 agent 上报状态。agent 上报后会显示在这里。旧版本或 tmux 内的 agent 可能不会上报。",
   "Add machine": "添加机器",
+  // Herdr 0.1.19 新外观的侧栏和标签页栏。
+  "Search or run": "搜索或运行",
+  "Fold sidebar": "折叠侧栏",
+  "Hide sidebar": "隐藏侧栏",
+  "Expand sidebar": "展开侧栏",
+  "Show sidebar": "显示侧栏",
+  "Sort agents: Priority": "排序方式：按状态",
+  "Sort agents: Grouped by space": "排序方式：按工作区分组",
+  "Agents show up here once they report their status.": "agent 上报状态后会显示在这里。",
+  "Older versions and agents inside tmux may not report it.": "旧版本或 tmux 内的 agent 可能不会上报。",
+  "Show helpers": "显示子 agent",
+  "Hide helpers": "隐藏子 agent",
+  "Manage machines": "管理机器",
+  "Couldn't connect.": "无法连接。",
+  "Close tab": "关闭标签页",
+  "Show all panes": "显示所有窗格",
 };
 
 export const TO_EN = {
@@ -337,6 +353,7 @@ export const TO_EN = {
   扫描代码寻找改进点: "Scan the code for improvements",
   找出代码中的安全问题: "Find security problems in the code",
   追溯某项能力的来龙去脉: "Trace how a capability came to be",
+  查规格现在怎么写: "Look up what the specs say now",
   从规范生成操作手册: "Generate a manual from the specs",
   从现有代码生成初始规范: "Generate initial specs from the code",
   整理项目说明与产出规则: "Organize project context and artifact rules",
@@ -423,6 +440,9 @@ export const TO_EN = {
 const ZH_PATTERNS = [
   [/^(\d+) agents$/, "{0} 个 agent"],
   [/^· (\d+) needs you$/, "· {0} 个需要你"],
+  // 0.1.19 侧栏 Agent 标题旁的数字。
+  [/^(\d+) needs? you$/, "{0} 个需要你"],
+  [/^Zoomed · (\d+) panes$/, "已放大 · {0} 个窗格"],
   [/^(.+) {2}commands$/, "{0}  命令"],
   [/^([\d,]+) files$/, "{0} 个文件"],
   [/^Theme: (.+)$/, "主题：{0}"],

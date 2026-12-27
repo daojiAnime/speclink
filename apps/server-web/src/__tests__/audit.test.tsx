@@ -44,23 +44,23 @@ describe("稽核紀錄頁", () => {
 
   it("換頁列取自回應：「第 1–20 筆，共 45 筆」與頁碼鈕 1–3", async () => {
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit: vi.fn(async () => PAGE_ONE) }));
-    expect(await screen.findByText("第 1–20 筆，共 45 筆")).toBeTruthy();
+    expect(await screen.findByText("第 1–20 条，共 45 条")).toBeTruthy();
     for (const n of [1, 2, 3]) {
-      expect(screen.getByRole("button", { name: `第 ${n} 頁` })).toBeTruthy();
+      expect(screen.getByRole("button", { name: `第 ${n} 页` })).toBeTruthy();
     }
-    expect(screen.getByRole("combobox", { name: "每頁 20 個" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "每页 20 条" })).toBeTruthy();
   });
 
   it("按第 2 頁以 page=2 重新呼叫", async () => {
     const getAdminAudit = vi.fn(async () => PAGE_ONE);
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit }));
-    await screen.findByText("第 1–20 筆，共 45 筆");
+    await screen.findByText("第 1–20 条，共 45 条");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "第 2 頁" }));
+    await user.click(screen.getByRole("button", { name: "第 2 页" }));
     await waitFor(() =>
       expect(getAdminAudit).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, limit: 20 })),
     );
-    expect(await screen.findByText("第 21–40 筆，共 45 筆")).toBeTruthy();
+    expect(await screen.findByText("第 21–40 条，共 45 条")).toBeTruthy();
   });
 
   it("換頁時列表卡與換頁列不卸載：載入期間照舊顯示上一頁，回應到了才替換", async () => {
@@ -75,18 +75,18 @@ describe("稽核紀錄頁", () => {
           }),
       );
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit }));
-    await screen.findByText("第 1–20 筆，共 45 筆");
+    await screen.findByText("第 1–20 条，共 45 条");
     const user = userEvent.setup();
-    const pageTwo = screen.getByRole("button", { name: "第 2 頁" });
+    const pageTwo = screen.getByRole("button", { name: "第 2 页" });
     await user.click(pageTwo);
     await waitFor(() => expect(getAdminAudit).toHaveBeenCalledTimes(2));
     // 載入中：表格、換頁列與剛按的頁碼鈕都還在（焦點不會掉回頁首）。
     expect(screen.getByRole("table")).toBeTruthy();
     expect(pageTwo.isConnected).toBe(true);
-    expect(screen.queryByText("載入中…")).toBeNull();
+    expect(screen.queryByText("加载中…")).toBeNull();
     release({ ...PAGE_ONE, entries: [PAGE_ONE.entries[1]] });
     await waitFor(() => expect(screen.queryByText("new@example.com")).toBeNull());
-    expect(screen.getByText("第 21–40 筆，共 45 筆")).toBeTruthy();
+    expect(screen.getByText("第 21–40 条，共 45 条")).toBeTruthy();
   });
 
   // 換頁列在重抓期間仍可按：若點了舊頁碼列上較後面的頁、而新結果的頁數更少，伺服器會回空頁。
@@ -105,18 +105,18 @@ describe("稽核紀錄頁", () => {
           }),
       );
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit }));
-    await screen.findByText("第 1–20 筆，共 45 筆");
+    await screen.findByText("第 1–20 条，共 45 条");
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "第 3 頁" }));
+    await user.click(screen.getByRole("button", { name: "第 3 页" }));
     await waitFor(() =>
       expect(getAdminAudit).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 })),
     );
     expect(getAdminAudit).toHaveBeenCalledTimes(3);
     // 越界的空回應不當成「上一份」：重抓期間照舊顯示上一頁，不閃出空狀態。
-    expect(screen.queryByText(/沒有符合/)).toBeNull();
+    expect(screen.queryByText(/没有符合/)).toBeNull();
     expect(screen.getByText("new@example.com")).toBeTruthy();
     release(lastPage);
-    expect(await screen.findByText("第 1–3 筆，共 3 筆")).toBeTruthy();
+    expect(await screen.findByText("第 1–3 条，共 3 条")).toBeTruthy();
     expect(screen.queryByText("new@example.com")).toBeNull();
     expect(screen.getByText("demo")).toBeTruthy();
   });
@@ -124,28 +124,28 @@ describe("稽核紀錄頁", () => {
   it("停在第 3 頁時改每頁 50 筆，以 page=1、limit=50 重新呼叫", async () => {
     const getAdminAudit = vi.fn(async () => PAGE_ONE);
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit }));
-    await screen.findByText("第 1–20 筆，共 45 筆");
+    await screen.findByText("第 1–20 条，共 45 条");
     // 每頁筆數是 Radix Select：關掉 userEvent 的 pointer-events 檢查（jsdom 沒有命中測試）。
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.click(screen.getByRole("button", { name: "第 3 頁" }));
-    await screen.findByText("第 41–45 筆，共 45 筆");
-    await user.click(screen.getByRole("combobox", { name: "每頁 20 個" }));
-    await user.click(await screen.findByRole("option", { name: "每頁 50 個" }));
+    await user.click(screen.getByRole("button", { name: "第 3 页" }));
+    await screen.findByText("第 41–45 条，共 45 条");
+    await user.click(screen.getByRole("combobox", { name: "每页 20 条" }));
+    await user.click(await screen.findByRole("option", { name: "每页 50 条" }));
     await waitFor(() =>
       expect(getAdminAudit).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, limit: 50 })),
     );
-    expect(await screen.findByText("第 1–45 筆，共 45 筆")).toBeTruthy();
+    expect(await screen.findByText("第 1–45 条，共 45 条")).toBeTruthy();
   });
 
   it("任一篩選變更回到第 1 頁，篩選值送進 browser API", async () => {
     const getAdminAudit = vi.fn(async () => PAGE_ONE);
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit }));
-    await screen.findByText("第 1–20 筆，共 45 筆");
+    await screen.findByText("第 1–20 条，共 45 条");
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.click(screen.getByRole("button", { name: "第 2 頁" }));
+    await user.click(screen.getByRole("button", { name: "第 2 页" }));
     await waitFor(() => expect(getAdminAudit).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
-    await user.click(screen.getByRole("combobox", { name: "動作" }));
-    await user.click(await screen.findByRole("option", { name: "邀請使用者" }));
+    await user.click(screen.getByRole("combobox", { name: "操作" }));
+    await user.click(await screen.findByRole("option", { name: "邀请用户" }));
     await waitFor(() =>
       expect(getAdminAudit).toHaveBeenLastCalledWith(
         expect.objectContaining({ action: "user-invited", page: 1 }),
@@ -158,9 +158,9 @@ describe("稽核紀錄頁", () => {
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit }));
     await screen.findByRole("table");
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "搜尋" }), "demo");
+    await user.type(screen.getByRole("textbox", { name: "搜索" }), "demo");
     await user.type(screen.getByLabelText("起始日期"), "2026-01-01");
-    await user.type(screen.getByLabelText("結束日期"), "2026-01-31");
+    await user.type(screen.getByLabelText("结束日期"), "2026-01-31");
     await waitFor(() =>
       expect(getAdminAudit).toHaveBeenLastCalledWith(
         expect.objectContaining({ q: "demo", from: "2026-01-01", to: "2026-01-31", page: 1 }),
@@ -174,40 +174,40 @@ describe("稽核紀錄頁", () => {
     const card = table.closest("[data-list-card]");
     expect(card).toBeTruthy();
     const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent);
-    expect(headers).toEqual(["時間", "動作", "對象", "操作者", "來源"]);
+    expect(headers).toEqual(["时间", "操作", "对象", "操作者", "来源"]);
     const head = table.querySelector("thead") as HTMLElement;
     expect(head.className).toContain("sticky");
     expect(within(table).getAllByRole("row")).toHaveLength(3); // 表頭 + 兩筆
-    expect(within(table).getByText("瀏覽器").className).toContain("bg-muted");
+    expect(within(table).getByText("浏览器").className).toContain("bg-muted");
   });
 
   it("篩選後沒有事件時呈現空狀態、工具列仍在、沒有換頁列", async () => {
     const getAdminAudit = vi.fn(async () => ({ entries: [], totalPages: 0, total: 0 }));
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit }));
-    expect(await screen.findByText(/沒有符合/)).toBeTruthy();
+    expect(await screen.findByText(/没有符合/)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     // 篩選控制項仍在，使用者才能改回來。
-    expect(screen.getByRole("textbox", { name: "搜尋" })).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "動作" })).toBeTruthy();
-    expect(screen.queryByText(/^第 .+ 筆，共 .+ 筆$/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "搜索" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "操作" })).toBeTruthy();
+    expect(screen.queryByText(/^第 .+ 条，共 .+ 条$/)).toBeNull();
   });
 
   it("沒有舊的「第 n / m 頁」與上一頁／下一頁文字鈕", async () => {
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit: vi.fn(async () => PAGE_ONE) }));
-    await screen.findByText("第 1–20 筆，共 45 筆");
+    await screen.findByText("第 1–20 条，共 45 条");
     expect(screen.queryByText(/第 1 \/ 3 頁/)).toBeNull();
   });
 
   it("窄螢幕：每筆一列（日期、動作名稱、「對象 · 操作者」、來源籤），換頁列為窄版", async () => {
     setViewport(true);
     renderAt("/admin/audit", makeAdminClient({ getAdminAudit: vi.fn(async () => PAGE_ONE) }));
-    const row = (await screen.findByText("邀請使用者")).closest("[data-audit]") as HTMLElement;
+    const row = (await screen.findByText("邀请用户")).closest("[data-audit]") as HTMLElement;
     expect(screen.queryByRole("table")).toBeNull();
     expect(row.getAttribute("role")).toBeNull();
     expect(row.textContent).toContain("2026-01-03");
     expect(row.querySelector("[data-desc]")?.textContent).toBe("new@example.com · a1");
-    expect(within(row).getByText("瀏覽器")).toBeTruthy();
-    expect(screen.getByText("第 1–20 筆，共 45 筆")).toBeTruthy();
+    expect(within(row).getByText("浏览器")).toBeTruthy();
+    expect(screen.getByText("第 1–20 条，共 45 条")).toBeTruthy();
     expect(screen.getByText("1 / 3")).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: /每頁/ })).toBeNull();
   });

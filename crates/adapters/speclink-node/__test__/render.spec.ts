@@ -66,6 +66,13 @@ describe('skills.list', () => {
     expect(propose.description).toMatch(/^Use when /)
     expect(propose.description).toContain('planning, proposing or designing')
   })
+
+  // spec lookup-skill「技能資產發佈」：SDK 列得到這支技能。
+  it('lists the lookup skill with a trigger-first description', () => {
+    const lookup = skills.list().find((s: { name: string }) => s.name === 'lookup')
+    expect(lookup).toBeDefined()
+    expect(lookup.description).toMatch(/^Use when /)
+  })
 })
 
 describe('skills.render — render matrix', () => {
@@ -183,6 +190,16 @@ describe('skills.render — render matrix', () => {
     expect(s).toContain('speclink archive <name>')
   })
 
+  // spec archive-skill「worktree 環境的技能敘述」與「封存被拒絕時的技能敘述」。
+  it('specInCheckout false leaves out bulk archive and keeps the refusal handling', () => {
+    const s = skills.render('archive', { target: 'neutral', invocation: 'tool-call', specInCheckout: false })
+    expect(s).not.toContain('speclink archive --all')
+    expect(s).not.toContain('Bulk archive')
+    expect(s).toContain('**If the archive is refused for another reason**')
+    expect(s).toContain('word for word and in full in the body of your answer, as a block quote')
+    expect(s).toContain('Do not retry with a flag you added yourself')
+  })
+
   it('specInCheckout false matches the remote neutral tool-call snapshot', () => {
     const section = remoteSnapshot().get('.xyz/skills/speclink-archive/SKILL.md')
     expect(section).toBeDefined()
@@ -273,6 +290,24 @@ describe('skills.render — harness limits', () => {
     expect(before + after).not.toBe(skills.render('discuss', base))
   })
 
+  // spec lookup-skill「唯讀且不依賴其他技能」的 scenario「宿主只提供這一支技能」.
+  it('renders lookup for a host that provides only lookup and has no checkout', () => {
+    const base = { target: 'neutral', invocation: 'tool-call' } as const
+    const rendered = skills.render('lookup', { ...base, checkout: false, skills: ['lookup'] })
+    const [before, section, after] = aroundLimits(rendered)
+    expect(new Set(section.match(/speclink-[a-z-]+/g))).toEqual(new Set(['speclink-lookup']))
+    expect(before + after).toBe(skills.render('lookup', { ...base, specInCheckout: false }))
+    const steps = after.slice(after.indexOf('**Steps**'), after.indexOf('**Output**'))
+    expect(steps.length).toBeGreaterThan(0)
+    expect(steps).not.toContain('speclink-trace')
+    expect(steps).not.toContain('speclink-manual')
+  })
+
+  // spec lookup-skill「技能資產發佈」：不認得的技能名稱照舊被拒絕。
+  it('refuses a skill name next to lookup like any unknown name', () => {
+    expect(() => skills.render('lookups', { target: 'neutral' })).toThrow(/Unknown skill/)
+  })
+
   it('puts the skills item first when both options are given', () => {
     const rendered = skills.render('trace', {
       target: 'neutral',
@@ -351,7 +386,8 @@ describe('skills.render — harness limits', () => {
     const omitted = skills.render('trace', base)
     expect(skills.render('trace', { ...base, gitHistory: true })).toBe(omitted)
     expect(skills.render('trace', { ...base, checkout: true, gitHistory: true })).toBe(omitted)
-    expect(omitted).not.toContain('## Harness limits')
+    // The heading line only: the skill's own checklist names the section.
+    expect(omitted).not.toMatch(/^## Harness limits$/m)
   })
 
   it('leaves the specInCheckout default alone', () => {

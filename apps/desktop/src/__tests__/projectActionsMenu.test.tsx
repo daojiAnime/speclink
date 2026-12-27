@@ -79,12 +79,12 @@ describe("ProjectActionItems", () => {
   it("本機專案：六個動作項與一條分隔線，順序固定", () => {
     renderDropdown(LOCAL);
     expect(itemNames()).toEqual([
-      "在 Finder 顯示",
-      "在終端機開啟",
-      "以編輯器開啟",
-      "複製路徑",
-      "重新整理",
-      "關閉專案",
+      "在 Finder 中显示",
+      "在终端打开",
+      "用编辑器打开",
+      "复制路径",
+      "刷新",
+      "关闭项目",
     ]);
     expect(screen.getAllByRole("separator")).toHaveLength(1);
   });
@@ -93,12 +93,12 @@ describe("ProjectActionItems", () => {
     const actions = renderDropdown(LOCAL);
     const key = "local:/work/alpha";
     for (const [label, fn] of [
-      ["在 Finder 顯示", actions.reveal],
-      ["在終端機開啟", actions.openTerminal],
-      ["以編輯器開啟", actions.openEditor],
-      ["複製路徑", actions.copyPath],
-      ["重新整理", actions.refresh],
-      ["關閉專案", actions.close],
+      ["在 Finder 中显示", actions.reveal],
+      ["在终端打开", actions.openTerminal],
+      ["用编辑器打开", actions.openEditor],
+      ["复制路径", actions.copyPath],
+      ["刷新", actions.refresh],
+      ["关闭项目", actions.close],
     ] as const) {
       fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${label}`) }));
       expect(fn).toHaveBeenCalledTimes(1);
@@ -108,23 +108,23 @@ describe("ProjectActionItems", () => {
 
   it("複製路徑右端顯示路徑尾段；快捷鍵以 <kbd> 顯示；關閉專案為紅字", () => {
     renderDropdown(LOCAL);
-    expect(screen.getByRole("menuitem", { name: /^複製路徑/ }).textContent).toContain("alpha");
+    expect(screen.getByRole("menuitem", { name: /^复制路径/ }).textContent).toContain("alpha");
     expect(screen.getByText("⌘R").tagName).toBe("KBD");
     expect(screen.getByText("⌘W").tagName).toBe("KBD");
-    expect(screen.getByRole("menuitem", { name: /^關閉專案/ }).className).toContain("text-destructive");
+    expect(screen.getByRole("menuitem", { name: /^关闭项目/ }).className).toContain("text-destructive");
   });
 
   it("remote 無 checkout：只有重新整理與關閉專案", () => {
     renderDropdown(REMOTE_NO_CHECKOUT);
-    expect(itemNames()).toEqual(["重新整理", "關閉專案"]);
+    expect(itemNames()).toEqual(["刷新", "关闭项目"]);
     expect(screen.queryByRole("separator")).toBeNull();
   });
 
   it("remote 有 checkout：四個檔案系統項目在、路徑尾段取 checkout", () => {
     const actions = renderDropdown(REMOTE_CHECKOUT);
     expect(itemNames()).toHaveLength(6);
-    expect(screen.getByRole("menuitem", { name: /^複製路徑/ }).textContent).toContain("web");
-    fireEvent.click(screen.getByRole("menuitem", { name: /^以編輯器開啟/ }));
+    expect(screen.getByRole("menuitem", { name: /^复制路径/ }).textContent).toContain("web");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^用编辑器打开/ }));
     expect(actions.openEditor).toHaveBeenCalledWith("remote:c1/demo/web");
   });
 
@@ -138,10 +138,10 @@ describe("ProjectActionItems", () => {
   });
 
   it.each([
-    ["macos", "在 Finder 顯示", "⌘R"],
-    ["windows", "在檔案總管顯示", "Ctrl+R"],
-    ["linux", "在檔案管理員顯示", "Ctrl+R"],
-  ] as const)("%s：檔案管理員名稱與快捷鍵隨平台", (platform, reveal, shortcut) => {
+    ["macos", "在 Finder 中显示", "⌘R"],
+    ["windows", "在文件资源管理器中显示", "Ctrl+R"],
+    ["linux", "在文件管理器中显示", "Ctrl+R"],
+  ] as const)("%s：文件管理員名稱與快捷鍵隨平台", (platform, reveal, shortcut) => {
     renderDropdown(LOCAL, { platform });
     expect(itemNames()[0]).toBe(reveal);
     expect(screen.getByText(shortcut)).toBeTruthy();

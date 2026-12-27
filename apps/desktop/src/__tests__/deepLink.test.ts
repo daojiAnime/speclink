@@ -246,9 +246,9 @@ describe("installDeepLinks", () => {
   });
 
   it.each([
-    ["變更", "speclink://change/no-such-change?project=%2FUsers%2Fdev%2Fspeclink", "deepLink.changeNotFound", "no-such-change"],
-    ["討論", "speclink://discussion/no-such-topic?project=%2FUsers%2Fdev%2Fspeclink", "deepLink.discussionNotFound", "no-such-topic"],
-  ])("(e) 找不到%s：主區切回看板（關掉詳情頁），toast 含專案名稱與目標名稱", async (_label, url, key, target) => {
+    ["变更", "speclink://change/no-such-change?project=%2FUsers%2Fdev%2Fspeclink", "deepLink.changeNotFound", "no-such-change"],
+    ["讨论", "speclink://discussion/no-such-topic?project=%2FUsers%2Fdev%2Fspeclink", "deepLink.discussionNotFound", "no-such-topic"],
+  ])("(e) 找不到%s：主區切回看板（關掉詳情頁），toast 含项目名稱與目標名稱", async (_label, url, key, target) => {
     const h = harness({ launch: [url] });
     await flush();
     const message = APP_MESSAGES["zh-TW"][key].replace("{project}", "speclink").replace("{name}", target);
@@ -260,7 +260,7 @@ describe("installDeepLinks", () => {
   it("(e2) 專案名稱含 {name} 字樣時照原字顯示，不被當成佔位符", async () => {
     harness({ launch: ["speclink://change/x?project=%2FUsers%2Fdev%2Fspeclink"], projectName: "a{name}b" });
     await flush();
-    expect(toastError).toHaveBeenCalledWith("在 a{name}b 找不到變更 x");
+    expect(toastError).toHaveBeenCalledWith("在 a{name}b 中找不到变更 x");
   });
 
   it("(f) 格式錯誤：只喚起主視窗並出 toast，不開專案", async () => {
@@ -292,8 +292,8 @@ describe("installDeepLinks", () => {
   // 不帶名稱的網址：開專案後切畫面（store 測試驗 openRoadmap、openBoard 本身）；沒有找不到目標
   // 的情形，不出 toast。
   describe.each([
-    { label: "路線圖網址", url: ROADMAP_URL, open: "openRoadmap", other: "openBoard" },
-    { label: "專案網址", url: PROJECT_URL, open: "openBoard", other: "openRoadmap" },
+    { label: "路线图網址", url: ROADMAP_URL, open: "openRoadmap", other: "openBoard" },
+    { label: "项目網址", url: PROJECT_URL, open: "openBoard", other: "openRoadmap" },
   ] as const)("$label", ({ url, open, other }) => {
     it("依序喚起主視窗、開專案、切畫面，不出 toast", async () => {
       const h = harness({ launch: [url] });

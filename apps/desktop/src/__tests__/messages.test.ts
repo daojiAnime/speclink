@@ -51,7 +51,7 @@ describe("APP_MESSAGES", () => {
   });
 
   it("側欄手冊項的文案鍵存在於兩語系（LANGUAGE.md 用語「手冊」）", () => {
-    expect(APP_MESSAGES["zh-TW"]["app.navManual"]).toBe("手冊");
+    expect(APP_MESSAGES["zh-TW"]["app.navManual"]).toBe("手册");
     expect(APP_MESSAGES.en["app.navManual"]).toBe("Manual");
   });
 

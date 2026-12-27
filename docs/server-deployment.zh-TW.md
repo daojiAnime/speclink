@@ -56,7 +56,7 @@ npx @speclink/server
 2. 預設用 SQLite，資料放在 `./speclink-data/`。
 3. 啟動 server，只聽 `127.0.0.1:<SPECLINK_PORT>`。
 
-帶了參數時，啟動器把參數原封不動交給 server binary，例如 `npx @speclink/server invite --config ./speclink-data/config.yaml …`。想要固定的 `speclink-server` 指令，可以 `npm i -g @speclink/server`。
+帶了參數時，啟動器把參數原封不動交給 server binary，例如 `npx @speclink/server invite --config ./speclink-data/config.yaml …`。設了 `SPECLINK_CONFIG` 而你沒給 `--config` 時，啟動器會替你加上 `--config` 與那個檔。想要固定的 `speclink-server` 指令，可以 `npm i -g @speclink/server`。
 
 npx 預設只有本機連得到。要讓其他電腦連線，建議改用 Docker Compose，並在前面架 [HTTPS 反向代理](#https)。如果一定要用 npx，請自己維護一份組態檔，用 `npx @speclink/server --config <檔案> --addr 0.0.0.0:8080` 啟動；帶 `--config` 時，啟動器不會改寫你的組態檔。
 
@@ -185,6 +185,7 @@ server 本身不處理 TLS。要讓其他電腦連線時，請在前面架一層
 
 - 提供 HTTPS，把請求轉給 server 的埠。
 - 把 `public_url` 設成使用者實際開的 HTTPS 網址。協定、主機或埠不一致時，瀏覽器送出的寫入請求會被拒（`403`，`same_origin_required`）。
+- 把 server 放在網域根，例如 `https://speclink.example.com/`。示範用 server 與它的網頁不支援掛在共用主機名的路徑前綴底下（例如 `https://host.example.com/speclink/`）：網頁的 API 位址、資源路徑與裝置登入的核准頁都從網域根算起。要和別的系統共用主機時，給它自己的主機名。見[已知缺口](product-status.zh-TW.md#known-gaps)。
 - 不要緩衝 `/api/speclink/v1/projects/<專案代號>/events`。這是長時間開著的事件串流（Server-Sent Events），server 每 15 秒送一次心跳；代理的閒置逾時要比這個長。
 
 ## <a id="manage"></a>管理指令

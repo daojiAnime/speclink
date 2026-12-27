@@ -50,39 +50,39 @@ vi.mock("@tauri-apps/plugin-positioner", () => ({
 
 const fakeT = (key: string): string =>
   (({
-    "tray.open": "開啟 Speclink",
-    "tray.settings": "設定",
-    "tray.quit": "結束",
-    "app.navProjectSettings": "專案設定",
-    "tray.discussions": "討論 {n}",
-    "tray.discussionsHeader": "討論",
-    "tray.promotedHeader": "已轉出",
-    "tray.more": "還有 {n} 個…",
-    "tray.openChange": "開啟此變更",
-    "tray.copyName": "複製名稱",
-    "tray.openDiscussion": "開啟此討論",
-    "tray.copySlug": "複製 slug",
-    "tray.noChanges": "尚無進行中變更",
-    "tray.recovery.active": "作用中",
-    "tray.recovery.restoring": "正在連線",
-    "tray.recovery.offline": "離線（最後資料）",
-    "tray.recovery.needsReauth": "需要重新登入",
-    "tray.recovery.unreachable": "無法連線",
-    "tray.recovery.accessDenied": "沒有存取權限",
-    "tray.recovery.retry": "重新連線",
-    "tray.recovery.open": "查看問題",
-    "tray.recovery.settings": "伺服器設定",
-    "tray.recovery.reauthenticate": "重新登入",
+    "tray.open": "打开 Speclink",
+    "tray.settings": "设置",
+    "tray.quit": "退出",
+    "app.navProjectSettings": "项目设置",
+    "tray.discussions": "讨论 {n}",
+    "tray.discussionsHeader": "讨论",
+    "tray.promotedHeader": "已转出",
+    "tray.more": "还有 {n} 个…",
+    "tray.openChange": "打开此变更",
+    "tray.copyName": "复制名称",
+    "tray.openDiscussion": "打开此讨论",
+    "tray.copySlug": "复制 slug",
+    "tray.noChanges": "暂无进行中变更",
+    "tray.recovery.active": "活跃",
+    "tray.recovery.restoring": "正在连接",
+    "tray.recovery.offline": "离线（最后数据）",
+    "tray.recovery.needsReauth": "需要重新登录",
+    "tray.recovery.unreachable": "无法连接",
+    "tray.recovery.accessDenied": "没有访问权限",
+    "tray.recovery.retry": "重新连接",
+    "tray.recovery.open": "查看问题",
+    "tray.recovery.settings": "服务器设置",
+    "tray.recovery.reauthenticate": "重新登录",
     "stage.proposed": "提案中",
-    "stage.in-progress": "進行中",
-    "stage.ready": "已就緒",
+    "stage.in-progress": "进行中",
+    "stage.ready": "已就绪",
   } as Record<string, string>)[key] ?? key);
 
 function change(over: Partial<ChangeItem> & { name: string }): ChangeItem {
   return { status: "", totalTasks: 0, completedTasks: 0, ...over };
 }
 
-/** 典型快照：兩分頁（p1 作用中）、一提案／一進行中／一已就緒、兩討論。 */
+/** 典型快照：兩分頁（p1 活跃）、一提案／一进行中／一已就绪、兩討論。 */
 function snapshot(over: Partial<TraySnapshot> = {}): TraySnapshot {
   return {
     tabs: [
@@ -140,7 +140,7 @@ describe("buildTrayModel", () => {
   it("每個非空階段一個分區標題（header），依 proposed/in-progress/ready 序", () => {
     const headers = byKind(buildTrayModel(snapshot(), fakeT).items, "header");
     // 三階段皆非空＋討論 header
-    expect(headers.map((h) => h.label)).toEqual(["提案中", "進行中", "已就緒", "討論"]);
+    expect(headers.map((h) => h.label)).toEqual(["提案中", "进行中", "已就绪", "讨论"]);
   });
 
   it("變更列帶進度條標籤，子選單動作依序為「開啟此變更」「複製名稱」", () => {
@@ -168,8 +168,8 @@ describe("buildTrayModel", () => {
     const stampedRow = byKind(stamped.items, "change").find((c) => c.name === "inprog")!;
     expect(stampedRow.label).toBe("inprog  ▓▓░░░░░░ 3/12");
     expect(inprog.actions).toEqual([
-      { kind: "open-change", label: "開啟此變更" },
-      { kind: "copy-name", label: "複製名稱" },
+      { kind: "open-change", label: "打开此变更" },
+      { kind: "copy-name", label: "复制名称" },
     ]);
     // ready 全滿
     expect(changes.find((c) => c.name === "rdy")!.label).toBe("rdy  ▓▓▓▓▓▓▓▓ 4/4");
@@ -223,41 +223,41 @@ describe("buildTrayModel", () => {
       ["d2", "d2", "討論二"],
     ]);
     expect(disc[0].actions).toEqual([
-      { kind: "open-discussion", label: "開啟此討論" },
-      { kind: "copy-slug", label: "複製 slug" },
+      { kind: "open-discussion", label: "打开此讨论" },
+      { kind: "copy-slug", label: "复制 slug" },
     ]);
   });
 
   it("無變更時顯示空狀態", () => {
     const items = buildTrayModel(snapshot({ changes: [] }), fakeT).items;
     expect(byKind(items, "change")).toHaveLength(0);
-    expect(byKind(items, "empty").some((e) => e.label === "尚無進行中變更")).toBe(true);
+    expect(byKind(items, "empty").some((e) => e.label === "暂无进行中变更")).toBe(true);
   });
 
   it("無討論時顯示「討論 0」", () => {
     const items = buildTrayModel(snapshot({ discussions: [] }), fakeT).items;
     expect(byKind(items, "discussion")).toHaveLength(0);
-    expect(byKind(items, "empty").some((e) => e.label === "討論 0")).toBe(true);
+    expect(byKind(items, "empty").some((e) => e.label === "讨论 0")).toBe(true);
   });
 
   it("討論分流：已轉出討論列於「已轉出」分區、討論中列於「討論」分區", () => {
     const items = buildTrayModel(
       snapshot({
         discussions: [
-          { slug: "open-d", topic: "討論中的", promoted: false },
-          { slug: "prom-d", topic: "已轉出的", promoted: true },
+          { slug: "open-d", topic: "讨论中的", promoted: false },
+          { slug: "prom-d", topic: "已转出的", promoted: true },
         ],
       }),
       fakeT,
     ).items;
     const headers = byKind(items, "header").map((h) => h.label);
-    expect(headers).toContain("討論");
-    expect(headers).toContain("已轉出");
+    expect(headers).toContain("讨论");
+    expect(headers).toContain("已转出");
     // 順序：討論 header → open-d → 已轉出 header → prom-d
     const labels = items.map((i) => ("label" in i ? i.label : i.kind));
-    const iDisc = labels.indexOf("討論");
+    const iDisc = labels.indexOf("讨论");
     const iOpen = labels.indexOf("open-d");
-    const iProm = labels.indexOf("已轉出");
+    const iProm = labels.indexOf("已转出");
     const iPromD = labels.indexOf("prom-d");
     expect(iDisc).toBeLessThan(iOpen);
     expect(iOpen).toBeLessThan(iProm);
@@ -269,14 +269,14 @@ describe("buildTrayModel", () => {
 
   it("無已轉出討論時不出現「已轉出」分區；無討論中仍顯示「討論 0」且已轉出照列", () => {
     const none = buildTrayModel(snapshot(), fakeT).items;
-    expect(byKind(none, "header").map((h) => h.label)).not.toContain("已轉出");
+    expect(byKind(none, "header").map((h) => h.label)).not.toContain("已转出");
 
     const onlyPromoted = buildTrayModel(
-      snapshot({ discussions: [{ slug: "prom-d", topic: "已轉出的", promoted: true }] }),
+      snapshot({ discussions: [{ slug: "prom-d", topic: "已转出的", promoted: true }] }),
       fakeT,
     ).items;
-    expect(byKind(onlyPromoted, "empty").some((e) => e.label === "討論 0")).toBe(true);
-    expect(byKind(onlyPromoted, "header").map((h) => h.label)).toContain("已轉出");
+    expect(byKind(onlyPromoted, "empty").some((e) => e.label === "讨论 0")).toBe(true);
+    expect(byKind(onlyPromoted, "header").map((h) => h.label)).toContain("已转出");
     expect(byKind(onlyPromoted, "discussion").map((d) => d.slug)).toEqual(["prom-d"]);
   });
 
@@ -291,13 +291,13 @@ describe("buildTrayModel", () => {
     items = buildTrayModel(snapshot({ changes: mk(6), discussions: [] }), fakeT).items;
     expect(byKind(items, "change")).toHaveLength(5);
     let overflow = byKind(items, "overflow")[0];
-    expect(overflow.label).toBe("還有 1 個…");
+    expect(overflow.label).toBe("还有 1 个…");
     expect(overflow.items).toHaveLength(1);
     // 20 → 5＋還有 15 個，內嵌項目保有完整動作（同構 change 模型）
     items = buildTrayModel(snapshot({ changes: mk(20), discussions: [] }), fakeT).items;
     expect(byKind(items, "change")).toHaveLength(5);
     overflow = byKind(items, "overflow")[0];
-    expect(overflow.label).toBe("還有 15 個…");
+    expect(overflow.label).toBe("还有 15 个…");
     expect(overflow.items).toHaveLength(15);
     const nested = overflow.items[0] as Extract<TrayMenuItem, { kind: "change" }>;
     expect(nested.kind).toBe("change");
@@ -308,7 +308,7 @@ describe("buildTrayModel", () => {
     const ds = Array.from({ length: 7 }, (_, i) => ({ slug: `d${i}`, topic: `t${i}`, promoted: false }));
     const items = buildTrayModel(snapshot({ discussions: ds }), fakeT).items;
     expect(byKind(items, "discussion")).toHaveLength(5);
-    expect(byKind(items, "overflow")[0].label).toBe("還有 2 個…");
+    expect(byKind(items, "overflow")[0].label).toBe("还有 2 个…");
   });
 
   it("模型不含數字徽章欄位（系統匣不顯示數字）", () => {
@@ -342,7 +342,7 @@ describe("buildTrayModel", () => {
     const items = buildTrayModel(snapshot(), fakeT).items;
     const ps = byKind(items, "project-settings");
     expect(ps).toHaveLength(1);
-    expect(ps[0].label).toBe("專案設定");
+    expect(ps[0].label).toBe("项目设置");
   });
 
   it("共用狀態投影讓 restoring／error／needs-reauth 成為原生復原項，且 active error 不顯示舊資料", () => {
@@ -439,7 +439,7 @@ describe("buildTrayModel", () => {
     expect(project).toEqual({
       kind: "project",
       key,
-      label: "demo — 沒有存取權限",
+      label: "demo — 没有访问权限",
       checked: true,
       source: "remote",
       status: "access-denied",
@@ -587,7 +587,7 @@ describe("initTray 接線（選單）", () => {
       "Demo/backend",
       "remote:conn-1/demo/backend",
     ],
-  ])("點非作用中 %s 專案以 locator key 呼叫 activateTab", async (_kind, locator, name, key) => {
+  ])("點非活跃 %s 项目以 locator key 呼叫 activateTab", async (_kind, locator, name, key) => {
     const bag = makeStore();
     bag.emit({
       tabs: [
@@ -655,7 +655,7 @@ describe("initTray 接線（選單）", () => {
     expect(JSON.stringify(buildTraySnapshot(bag.store.getState()))).not.toContain("帳號已停用");
 
     await initTray(bag.store, { platform: "macos" });
-    const item = lastItems.find((i) => i.text === "demo — 沒有存取權限");
+    const item = lastItems.find((i) => i.text === "demo — 没有访问权限");
     expect(item).toBeDefined();
     expect("checked" in item).toBe(true);
     expect(Array.isArray(item.items)).toBe(false);
@@ -713,11 +713,11 @@ describe("initTray 接線（選單）", () => {
       Array.isArray(item.items) && item.text.includes("Demo/backend"),
     );
     expect(recovery.items.map((item: AnyItem) => item.text)).toEqual([
-      "作用中",
-      "需要重新登入",
-      "重新登入",
-      "查看問題",
-      "伺服器設定",
+      "活跃",
+      "需要重新登录",
+      "重新登录",
+      "查看问题",
+      "服务器设置",
     ]);
 
     recovery.items[2].action();
@@ -790,7 +790,7 @@ describe("initTray 接線（選單）", () => {
     const bag = makeStore();
     await initTray(bag.store, { platform: "macos" });
     const alpha = lastItems.find((i) => Array.isArray(i.items) && (i.text ?? "").startsWith("alpha"));
-    expect(alpha.items.map((a: AnyItem) => a.text)).toEqual(["開啟此變更", "複製名稱"]);
+    expect(alpha.items.map((a: AnyItem) => a.text)).toEqual(["打开此变更", "复制名称"]);
     await alpha.items[1].action();
     expect(writeText).toHaveBeenCalledWith("alpha");
     expect(win.show).not.toHaveBeenCalled();
@@ -805,14 +805,14 @@ describe("initTray 接線（選單）", () => {
     expect(disc.items[0].text).toBe("t1");
     expect(disc.items[0].enabled).toBe(false);
     // 開啟此討論 → 主視窗＋openDiscussion（開啟該討論的詳情頁）
-    expect(disc.items[1].text).toBe("開啟此討論");
+    expect(disc.items[1].text).toBe("打开此讨论");
     disc.items[1].action();
     // openMainWindow 為 async（hide_tray_panel → unminimize → show → setFocus）：沖洗微任務後再斷言
     await new Promise((r) => setTimeout(r, 0));
     expect(win.show).toHaveBeenCalled();
     expect(bag.openDiscussion).toHaveBeenCalledWith("d1");
     // 複製 slug → 剪貼簿為 slug
-    expect(disc.items[2].text).toBe("複製 slug");
+    expect(disc.items[2].text).toBe("复制 slug");
     await disc.items[2].action();
     expect(writeText).toHaveBeenCalledWith("d1");
   });
@@ -830,7 +830,7 @@ describe("initTray 接線（選單）", () => {
   it("點「開啟 Speclink」顯示視窗並取得焦點", async () => {
     const { store } = makeStore();
     await initTray(store, { platform: "macos" });
-    const open = lastItems.find((i) => i.text === "開啟 Speclink");
+    const open = lastItems.find((i) => i.text === "打开 Speclink");
     await open.action();
     expect(win.show).toHaveBeenCalled();
     expect(win.setFocus).toHaveBeenCalled();
@@ -839,7 +839,7 @@ describe("initTray 接線（選單）", () => {
   it("點「設定」開主視窗、取得焦點並切換至設定頁", async () => {
     const bag = makeStore();
     await initTray(bag.store, { platform: "macos" });
-    const settings = lastItems.find((i) => i.text === "設定");
+    const settings = lastItems.find((i) => i.text === "设置");
     expect(settings).toBeDefined();
     settings.action();
     // openMainWindow 為 async（hide_tray_panel → unminimize → show → setFocus）：沖洗微任務後再斷言
@@ -852,7 +852,7 @@ describe("initTray 接線（選單）", () => {
   it("點「專案設定」開主視窗、取得焦點並切換至專案設定頁", async () => {
     const bag = makeStore();
     await initTray(bag.store, { platform: "macos" });
-    const ps = lastItems.find((i) => i.text === "專案設定");
+    const ps = lastItems.find((i) => i.text === "项目设置");
     expect(ps).toBeDefined();
     ps.action();
     // openMainWindow 為 async（hide_tray_panel → unminimize → show → setFocus）：沖洗微任務後再斷言
@@ -1031,11 +1031,11 @@ describe("initTray 接線（選單）", () => {
     });
     await vi.advanceTimersByTimeAsync(50);
     vi.useRealTimers();
-    const more = lastItems.find((i) => i.text === "還有 2 個…");
+    const more = lastItems.find((i) => i.text === "还有 2 个…");
     expect(more).toBeDefined();
     expect(more.items).toHaveLength(2);
     // 內嵌項目仍是完整變更子選單（開啟此變更＋複製名稱）
-    expect(more.items[0].items.map((a: AnyItem) => a.text)).toEqual(["開啟此變更", "複製名稱"]);
+    expect(more.items[0].items.map((a: AnyItem) => a.text)).toEqual(["打开此变更", "复制名称"]);
   });
 
   it("面板事件接線：訂閱 ready/action、去抖推送快照、動作回流 store", async () => {
@@ -1195,8 +1195,8 @@ describe("TraySnapshot 的討論分區判準（conclusion-gated-discussion-archi
     bag.emit({
       discussions: {
         active: [
-          { slug: "mid", topic: "未結論轉出", promotedTo: ["cut-a"], concluded: false },
-          { slug: "done", topic: "已結論轉出", promotedTo: ["cut-b"], concluded: true },
+          { slug: "mid", topic: "未结论轉出", promotedTo: ["cut-a"], concluded: false },
+          { slug: "done", topic: "已定案轉出", promotedTo: ["cut-b"], concluded: true },
           { slug: "legacy", topic: "舊 server 無欄位", promotedTo: ["cut-c"] },
           { slug: "plain", topic: "未轉出", promotedTo: [], concluded: false },
           { slug: "held", topic: "保留中", promotedTo: ["cut-d"], concluded: true, hold: true },
@@ -1402,11 +1402,11 @@ describe("TraySnapshot 的 connection 狀態（沒有 session 的遠端分頁）
     remoteOnly(bag, "offline");
     const tab = buildTraySnapshot(bag.store.getState()).tabs[0];
     expect(tab).toEqual(expect.objectContaining({ key, status: "offline", hasSession: false }));
-    expect(tabStatusLabel(tab, zhT)).toBe("離線");
+    expect(tabStatusLabel(tab, zhT)).toBe("离线");
     // 原生選單的專案項附同一段文字。
     const project = byKind(buildTrayModel(buildTraySnapshot(bag.store.getState()), zhT).items, "project");
     expect(project.find((item) => item.key === key)).toEqual(
-      expect.objectContaining({ label: "Demo/backend — 離線" }),
+      expect.objectContaining({ label: "Demo/backend — 离线" }),
     );
   });
 
@@ -1431,6 +1431,6 @@ describe("TraySnapshot 的 connection 狀態（沒有 session 的遠端分頁）
     });
     const tab = buildTraySnapshot(bag.store.getState()).tabs[0];
     expect(tab).toEqual(expect.objectContaining({ status: "offline", hasSession: true }));
-    expect(tabStatusLabel(tab, zhT)).toBe("離線（最後資料）");
+    expect(tabStatusLabel(tab, zhT)).toBe("离线（最后数据）");
   });
 });

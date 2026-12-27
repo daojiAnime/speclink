@@ -22,7 +22,7 @@ const inLocale = (locale: UiLocale, ui: ReactElement) => (
   </I18nProvider>
 );
 const KIND_LABELS = {
-  "zh-TW": { features: "新功能", fixes: "修正", improvements: "改善" },
+  "zh-TW": { features: "新功能", fixes: "修复", improvements: "改进" },
   en: { features: "New features", fixes: "Fixes", improvements: "Improvements" },
 } as const;
 
@@ -42,25 +42,25 @@ function updaterProps(state: UpdaterState, over: Partial<AppSettingsUpdaterProps
 }
 
 const row = (label: string) => screen.getByRole("group", { name: label });
-const installCard = () => screen.queryByRole("region", { name: "下載與安裝" });
+const installCard = () => screen.queryByRole("region", { name: "下载与安装" });
 
 describe("UpdatesPage", () => {
   it("頁標題「更新」右側「檢查更新」回呼 onCheck、檢查中停用；版本卡有目前版本列（等寬）", () => {
     const onCheck = vi.fn();
     const { rerender } = render(<UpdatesPage updater={updaterProps({ phase: "idle" }, { onCheck })} />);
     expect(screen.getByRole("heading", { level: 2, name: "更新" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "檢查更新" }));
+    fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
     expect(onCheck).toHaveBeenCalledTimes(1);
-    expect(within(row("目前版本")).getByText("0.1.0").className).toContain("font-mono");
+    expect(within(row("当前版本")).getByText("0.1.0").className).toContain("font-mono");
     rerender(<UpdatesPage updater={updaterProps({ phase: "checking", manual: true })} />);
-    expect((screen.getByRole("button", { name: "檢查更新" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "检查更新" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it.each<[string, UpdaterState, string, string]>([
-    ["閒置", { phase: "idle" }, "—", "尚未檢查"],
-    ["檢查中", { phase: "checking", manual: true }, "", "檢查中"],
+    ["閒置", { phase: "idle" }, "—", "尚未检查"],
+    ["检查中", { phase: "checking", manual: true }, "", "检查中"],
     ["已是最新", { phase: "upToDate" }, "0.1.0", "已是最新"],
-    ["檢查失敗", { phase: "checkFailed" }, "", "無法檢查"],
+    ["檢查失敗", { phase: "checkFailed" }, "", "无法检查"],
     ["待同意", { phase: "available", version: "0.2.0" }, "0.2.0", "有新版本"],
     ["下載中", { phase: "downloading", version: "0.2.0" }, "0.2.0", "有新版本"],
     ["待重啟", { phase: "restartPending", version: "0.2.0" }, "0.2.0", "有新版本"],
@@ -76,8 +76,8 @@ describe("UpdatesPage", () => {
     const { rerender } = render(<UpdatesPage updater={updater} />);
     const card = installCard()!;
     expect(within(card).getByRole("group", { name: "Speclink 0.2.0" })).toBeTruthy();
-    expect(card.textContent).toContain("安裝後會重新啟動");
-    fireEvent.click(within(card).getByRole("button", { name: "下載" }));
+    expect(card.textContent).toContain("安装后会重启");
+    fireEvent.click(within(card).getByRole("button", { name: "下载" }));
     expect(updater.onAccept).toHaveBeenCalledTimes(1);
     rerender(<UpdatesPage updater={updaterProps({ phase: "idle" })} />);
     expect(installCard()).toBeNull();
@@ -86,8 +86,8 @@ describe("UpdatesPage", () => {
   it("下載中、待重啟與失敗：卡內承載對應控制", () => {
     for (const [state, label] of [
       [{ phase: "downloading", version: "0.2.0" }, "取消"],
-      [{ phase: "restartPending", version: "0.2.0" }, "安裝並重新啟動"],
-      [{ phase: "error", message: "invalid signature" }, "重試"],
+      [{ phase: "restartPending", version: "0.2.0" }, "安装并重启"],
+      [{ phase: "error", message: "invalid signature" }, "重试"],
     ] as const) {
       const { unmount } = render(<UpdatesPage updater={updaterProps(state)} />);
       expect(within(installCard()!).getByRole("button", { name: label })).toBeTruthy();
@@ -98,7 +98,7 @@ describe("UpdatesPage", () => {
   it("更新日誌卡：最新版本為第一列並展開分組列點；較舊版本每列「檢視」與底列「全部更新日誌」開瀏覽模式", () => {
     const onShowReleaseNotes = vi.fn();
     render(<UpdatesPage updater={updaterProps({ phase: "idle" }, { onShowReleaseNotes })} />);
-    const card = screen.getByRole("region", { name: "更新日誌" });
+    const card = screen.getByRole("region", { name: "更新日志" });
     const [latest, ...older] = RELEASE_NOTES;
     const first = within(card).getAllByRole("group")[0];
     expect(first.textContent).toContain(latest.version);
@@ -109,11 +109,11 @@ describe("UpdatesPage", () => {
     }
     // 舊版本列的摘要是該版首條的繁中文字。
     expect(within(card).getAllByRole("group")[1].textContent).toContain(older[0].sections[0].items[0]["zh-TW"]);
-    const views = within(card).getAllByRole("button", { name: "檢視" });
+    const views = within(card).getAllByRole("button", { name: "查看" });
     expect(views).toHaveLength(older.length);
     // 舊版本列的「檢視」帶該列版號（開啟後捲到該版）；「全部更新日誌」不帶版號（自頂端呈現）。
     fireEvent.click(views[0]);
-    fireEvent.click(within(card).getByRole("button", { name: "全部更新日誌" }));
+    fireEvent.click(within(card).getByRole("button", { name: "全部更新日志" }));
     expect(onShowReleaseNotes.mock.calls).toEqual([[older[0].version], []]);
   });
 
@@ -137,7 +137,7 @@ describe("UpdatesPage", () => {
     const page = <UpdatesPage updater={updaterProps({ phase: "idle" })} />;
     const { rerender } = rtlRender(inLocale("zh-TW", page));
     const top = RELEASE_NOTES[0].sections[0];
-    expect(screen.getByRole("region", { name: "更新日誌" }).textContent).toContain(top.items[0]["zh-TW"]);
+    expect(screen.getByRole("region", { name: "更新日志" }).textContent).toContain(top.items[0]["zh-TW"]);
     rerender(inLocale("en", page));
     const card = screen.getByRole("region", { name: "Changelog" });
     expect(card.textContent).toContain(top.items[0].en);
@@ -148,13 +148,13 @@ describe("UpdatesPage", () => {
   it("自動檢查卡：開關反映偏好、切換回呼 onAutoCheckChange", () => {
     const onAutoCheckChange = vi.fn();
     const { rerender } = render(<UpdatesPage updater={updaterProps({ phase: "idle" }, { onAutoCheckChange })} />);
-    const sw = screen.getByRole("switch", { name: "啟動時在背景檢查新版本" });
+    const sw = screen.getByRole("switch", { name: "启动时在后台检查新版本" });
     expect(sw.getAttribute("aria-checked")).toBe("true");
-    expect(row("啟動時在背景檢查新版本").textContent).toContain("只檢查，不會自動下載");
+    expect(row("启动时在后台检查新版本").textContent).toContain("仅检查，不会自动下载");
     fireEvent.click(sw);
     expect(onAutoCheckChange).toHaveBeenCalledWith(false);
     rerender(<UpdatesPage updater={updaterProps({ phase: "idle" }, { autoCheck: false, onAutoCheckChange })} />);
-    expect(screen.getByRole("switch", { name: "啟動時在背景檢查新版本" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("switch", { name: "启动时在后台检查新版本" }).getAttribute("aria-checked")).toBe("false");
   });
 
   it("focus 為 true 時捲到「下載與安裝」卡一次並回呼；無該卡時捲到版本卡", () => {

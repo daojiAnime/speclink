@@ -28,6 +28,23 @@ This guide uses three types of URL. Each type has a different use. Do not mix th
 
 A project-scoped URL is the Server base URL plus `/api/speclink/v1/projects/<project key>`.
 
+<a id="path-prefix"></a>**When the Server is below a path prefix.** Some Servers share a hostname with other systems and are below a path, for example `https://host.example.com/team`. The Server base URL then has that path, and the project-scoped URL continues from it:
+
+| Name | Example | Where you use it |
+| --- | --- | --- |
+| Server base URL | `https://host.example.com/team` | Server address of a new Desktop connection |
+| project-scoped URL | `https://host.example.com/team/api/speclink/v1/projects/acme` | CLI `speclink link` |
+
+```bash
+speclink link https://host.example.com/team/api/speclink/v1/projects/acme --repo erp
+```
+
+- In Desktop, enter the address of the Server, not the URL of a page in your browser. If you enter a page URL such as `https://host.example.com/team/admin`, Desktop uses it as a different Server: it finds no login method, it shows only the access key field, and the hint shows the address that it uses. Remove this connection and add it again with the correct address.
+- Each Server base URL has its own login. `https://host.example.com/team` and `https://host.example.com/other` are two Servers. You sign in to each one, and they do not change each other.
+- The address cannot have `?` or `#`, and its path cannot have a `.` or `..` segment.
+- If you signed in before through a forwarding rule, with the address that has no prefix (`https://host.example.com`), sign in again after you change to the address with the prefix. In the CLI, run `speclink auth login` again. In Desktop, remove the old connection and add it again with the address that has the prefix.
+- This section applies to a host that embeds the engine. The demonstration server works only at the root of a domain. See the [known gaps](product-status.md#known-gaps).
+
 ## <a id="start-server"></a>1. Start the server
 
 Go to an empty folder and run:
@@ -262,7 +279,7 @@ tools:
 
 ```text
 ✓ Updated skill files for: claude
-  Skills source: server (v1.58.0)
+  Skills source: server (v1.76.0)
 ```
 
 Keep these points in mind about the skills of a remote project:
@@ -270,7 +287,7 @@ Keep these points in mind about the skills of a remote project:
 - **The skills come from the Server.** The engine on the Server runs the verbs of a remote project, so the Server also supplies the skills. Their text comes from the templates of the engine version on the Server. The Server decides which skills it supplies. For example, the two worktree skills exist only when the workflow config on the Server turns on worktree.
 - **The version follows the Server.** If the version from the Server is older than the version in the checkout, the CLI installs it anyway. The output has one more line, `! Skills replaced with the server's version …`. You do not need `--allow-downgrade` here.
 - **When you connect to a Server, you trust the skills that it supplies.** Skill files are instructions that AI tools follow. Speclink does not sign the skills and does not check their content. Connect only to a Server that you trust.
-- After the Server is upgraded, or after the workflow config on the Server changes, run `speclink update` again.
+- After the Server is upgraded, or after the workflow config on the Server changes, run `speclink update` again. The exception is `speclink workflow-config set worktree <value>` in this checkout: that command also updates the skill files here.
 - If the Server supplies no skills for an AI tool, the skill files of that tool stay as they are. The output has one more line, `! The server gives no skills for: …`.
 - If the Server declares skills but the CLI cannot get them, the command exits non-zero and writes no file.
 
@@ -287,14 +304,14 @@ Most verbs work as usual in a remote project, and they write to the Server. The 
 
 `trace`, `change rank`, and `plan --strict-overlap` work in remote projects. The Server calculates the result.
 
-There are two more differences:
+Two more differences to know:
 
 - In a remote project, `speclink archive` archives one change at a time. The CLI refuses `--all` and more than one name.
 - In a remote project, the CLI refuses `--schema` on `speclink status` and `speclink instructions`. The workflow config on the Server decides the schema.
 
 For skills: remote projects do not support the baseline and manual skills yet. Each skill gives the cause and stops, and it writes no file. The tour mode of the manual skill is not affected. See the [known gaps](product-status.md#known-gaps).
 
-For the full list, see the [Verb and Flag Contract](verb-contract.md#mode-assignment). In checkout mode, `speclink instructions` puts the remote content into the read-only `.speclink/context/` folder. Do not edit it. To update it, run `speclink instructions` again.
+For the full list, see the [Verb and Flag Contract](verb-contract.md#mode-assignment). In checkout mode, `speclink instructions apply` puts the remote content into the read-only `.speclink/context/` folder. Do not edit it. To update it, run `speclink instructions apply` again.
 
 ## <a id="restart"></a>7. Data stays after a restart
 

@@ -6,7 +6,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -20,9 +20,11 @@ metadata:
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
 
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
+
 Analyze artifact consistency for a change. Can be invoked directly or triggered automatically when all artifacts are complete.
 
-**Read-only**: this skill reads artifacts and reports; it never modifies files. Keep the output concise — it runs inline, not as a separate workflow.
+**Read-only**: this skill reads artifacts and reports; it never modifies files. Keep the output concise.
 
 **Input**: Optionally specify a change name (e.g., `/speclink-analyze add-auth`). If omitted, infer from conversation context or auto-select if only one active change exists.
 
@@ -99,7 +101,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -112,9 +114,11 @@ metadata:
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
 
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
+
 Implement tasks from a Speclink change.
 
-**Input**: Optionally specify a change name (e.g., `/speclink-apply add-auth`). If omitted, check if it can be inferred from conversation context — inference only decides whether a name is given; the selection itself always goes through `speclink plan` in step 1.
+**Input**: Optionally specify a change name (e.g., `/speclink-apply add-auth`). If omitted, check if it can be inferred from conversation context.
 
 **Task tracking lives in the tasks artifact only.** Its markdown checkboxes (`- [ ]` / `- [x]`) are the single source of truth for progress. Do not use any external task management system, built-in task tracker, or todo tool. When a task is done, `speclink task done` (step 7) checks its box — that is the only way to record progress.
 
@@ -242,7 +246,26 @@ Judge on the entry step 2 kept, not on a fresh one.
 
 The trigger is guidance only — it does not block apply from proceeding when the user chooses to continue. Hard-blocking on dormancy would punish legitimate "I came back after a long weekend" cases.
 
-(Threshold reasoning: AI-assisted work is daily-cadence. ≥5 days since creation + ≥3 days with no change to the change's documents ≈ genuine stagnation, not normal pacing. `modifiedAt` is when the documents last changed, not a commit time — read the verdict as a hint.)
+(Threshold reasoning: AI-assisted work is daily-cadence. More than 5 days since creation and more than 3 days with no change to the change's documents point to genuine stagnation, not normal pacing. `modifiedAt` is when the documents last changed, not a commit time — read the verdict as a hint.)
+
+3e. **Check the delta specs against the canonical specs**
+
+A change that was archived after this one was written can have changed the same requirements. This change replaces the whole text of a requirement when it is archived, so what its deltas lack would be lost.
+
+1. Run `speclink validate "<name>"`.
+2. It passes → take each requirement under `## MODIFIED Requirements` in the deltas (`speclink artifact cat specs/<capability> --change "<name>"`) and find it in the canonical spec (`speclink show <capability> --item-type spec`). The `updated` date in its `@trace` note is on or after the `created` that step 2 kept, or the requirement has no such note, or the change has no `created` → compare the canonical text with the delta.
+
+| What you find | What to do |
+| --- | --- |
+| The change has no delta specs (its entry in `speclink list --json` has no `deltaCapabilities`) | skip this step and say nothing |
+| It passes, and the deltas miss nothing | continue and say nothing |
+| `validate` reports that a MODIFIED requirement drops a scenario of the canonical spec | copy the scenario into the delta word for word, then report in one line which ones you added |
+| The canonical text has something that the delta lacks and that does not contradict this change | add it to the delta, then report in one line which requirements you completed |
+| The canonical text contradicts this change | show both wordings and ask the user which one holds. Start no task before the answer |
+| `validate` reports that the target of a modification, removal or rename does not exist, or that a name to add already exists | show the error word for word, then ask: update the change first with `/speclink-ingest <change-name>`, or stop |
+| `validate` still fails after you added text | show the error word for word and stop. Start no task |
+
+Add text with a write-back (see **Write-back** above the steps), then start this check again from 1, until `validate` passes and the deltas miss nothing: a restored scenario makes `validate` pass while a sentence can still be missing. Change only the delta, never the canonical spec, and do not rename a requirement on your own. Text that this change takes out on purpose — its `BEFORE` note, a `REMOVED-SCENARIO` line or the design says so — is not missing. `validate` reports any other error → treat it like a target that does not exist.
 
 4. **Read context files**
 
@@ -295,15 +318,19 @@ The trigger is guidance only — it does not block apply from proceeding when th
      5. **Examples as verification** — if the spec for this task's scope includes `##### Example:` blocks, use them as concrete test cases:
         - When TDD is enabled: derive the first failing test directly from the example's GIVEN/WHEN/THEN values
         - When TDD is not enabled: after implementing, verify the code handles the example's input→output correctly
-        - Example tables map to parameterized tests — one test per row
+        - When you write tests for an example table, make them parameterized — one test per row
           Do not invent additional test values beyond what the spec examples provide without reason. The examples ARE the agreed specification.
    - Make the code changes required
    - Keep changes minimal and focused
    - **Verify before marking done** — re-read the task description (`speclink artifact cat tasks --change "<name>"`) AND the relevant Implementation Contract content of the design (`speclink artifact cat design --change "<name>"`). For each requirement stated in the task description and each contract item that covers this task's scope, confirm it is addressed by your changes. Confirm the verification target named by the task (test name, CLI invocation, analyzer check, or manual assertion) actually passes. If any contract item, task requirement, or verification target is missing or failing, implement/fix it now. Do not mark the task complete until every part of the description is covered and the contract for this task is satisfied.
    - Mark task complete right away by running: `speclink task done --change "<name>" <task-id>`
      This command marks the checkbox in tasks.md AND records which files were modified for this task.
-   - **NEVER check off an `[M]` task.** A task whose description carries the `[M]` prefix is manual work the user performs by hand — not only manual testing, but anything you cannot do yourself: accepting a result by operating the product, creating an account on an external service, placing a key. You cannot observe the outcome, so you cannot attest to it. Skip it and move on — unless a code task depends on it, which is the next point's blocked case. Once every non-`[M]` task is checked, apply is finished: report completion, name the `[M]` tasks left for the user, and say that the quality stations (`/speclink-review`, `/speclink-verify`, or `/speclink-quality` for both) can run now while archive waits for the manual runs.
-   - **A code task blocked by an open `[M]` task stops you.** Some manual tasks come first, not last — the external account has to exist before the code that calls it can be written. When implementing a code task requires an unchecked `[M]` task to be done, stop and ask the user to complete that manual task. Never check it off on their behalf, and never work around it.
+   - **Check off an `[M]` task only on the user's word.** A task whose description carries the `[M]` prefix is manual work the user performs by hand — not only manual testing, but anything you cannot do yourself: accepting a result by operating the product, creating an account on an external service, placing a key. You cannot observe the outcome, so you never decide on your own that it is done, whatever signs of it you see.
+     - The user asks you to check it off, or says that it is done → run `speclink task done` for the task the user means, and for no other `[M]` task. When you cannot tell which task they mean, ask first and check none until they answer. That command also records the uncommitted files that the record does not hold yet, so tell the user which files it added to this change (that task's entry in `speclink evidence show "<name>" --json`).
+     - The user has not said so → leave it unchecked and move on — unless a code task depends on it, which is the next point's blocked case.
+
+     Once every non-`[M]` task is checked, apply is finished: report completion, name the `[M]` tasks left for the user, tell them that you check a task off once they say it is done, and say that the quality stations (`/speclink-review`, `/speclink-verify`, or `/speclink-quality` for both) can run now while archive waits for the manual runs.
+   - **A code task blocked by an open `[M]` task stops you.** Some manual tasks come first, not last — the external account has to exist before the code that calls it can be written. When implementing a code task requires an unchecked `[M]` task to be done, stop and ask the user to complete that manual task. Until they say that it is done, neither check it off nor work around it; once they do, check it off with `speclink task done` and continue with the code task.
    - If a task was checked by mistake or its implementation is rolled back, run: `speclink task undone --change "<name>" <task-id>`
      Do not edit tasks.md directly to uncheck a task.
    - Continue to next task
@@ -336,13 +363,15 @@ The trigger is guidance only — it does not block apply from proceeding when th
 
 8. **Final check**
 
-   After completing all tasks, re-run:
+   After the last code task, re-run:
 
    ```bash
    speclink instructions apply --change "<name>" --json
    ```
 
-   Confirm `state: "all_done"`. If not, review remaining tasks and complete them.
+   Read `progress.codeRemaining`:
+   - **0** → the implementation is complete. An unchecked `[M]` task keeps `state` at `ready`; leave that task to the user (step 7).
+   - **Above 0** → do the remaining code tasks, then run this check again.
 
 9. **On completion or pause, show status**
 
@@ -350,6 +379,7 @@ The trigger is guidance only — it does not block apply from proceeding when th
    - Tasks completed this session
    - Overall progress: "N/M tasks complete"
    - All done → suggest archive
+   - Only `[M]` tasks left → name them and say that archive waits for them; do not suggest archive yet
    - Paused → explain why and wait for guidance
 
 **Output During Implementation**
@@ -386,6 +416,8 @@ in one step via `/speclink-commit` ("Archive first, then commit together").
 (Inside a linked worktree: do not archive — commit there and hand off to `/speclink-worktree-merge`.)
 ```
 
+With `[M]` tasks left, **Progress** shows the real count (for example, 6/7), and the closing lines name those tasks and say that archive waits for them, in place of the offer to archive.
+
 **Output On Pause (Issue Encountered)**
 
 ```
@@ -412,11 +444,11 @@ What would you like to do?
 
 | What You're Thinking                                               | What You Should Do                                                                                                                            |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| "This task looks done, I'll mark it complete"                      | Re-read the task description first. Check whether your diff covers every part of it. Incomplete tasks marked done are the #1 source of rework |
-| "This task is trivial, I don't need to re-read the design"         | Re-read. Context compression loses details. 30s of reading saves 30min of rework                                                              |
+| "This task looks done, I'll mark it complete"                      | Re-read the task description first. Check whether your diff covers every part of it. A part is not covered → do not check the task off; finish that part first |
+| "This task is trivial, I don't need to re-read the design"         | Re-read. Compressed context loses details                                                                                                     |
 | "I already know how this works, skip the code search"              | Search anyway. Someone may have added a utility since you last looked                                                                         |
-| "The test is obvious, I'll add it after implementation"            | If TDD is enabled, test first. If not, still write it before marking done                                                                     |
-| "This is just a small refactor, no test needed"                    | Small refactors are how regressions sneak in. Write the test                                                                                  |
+| "The test is obvious, I'll add it after implementation"            | If TDD is enabled, test first. If not, confirm the behavior before marking done, and write a test when the task or the design names one       |
+| "This is just a small refactor, no test needed"                    | Small refactors are how regressions sneak in. Run the existing tests that cover what you changed                                              |
 | "The artifact says X but Y makes more sense"                       | Pause and suggest updating the artifact. Don't silently deviate                                                                               |
 | "I'll fix this other thing I noticed while I'm here"               | Finish current task first. Address the other thing separately                                                                                 |
 | "The example values are just illustrations, I'll pick better ones" | Use the spec example values exactly. They were chosen deliberately                                                                            |
@@ -427,7 +459,7 @@ Check these before you show the final status:
 
 - [ ] The context files came from the apply instructions output and were read before the first task (step 4).
 - [ ] Every finished task was checked with `speclink task done` right away; no external task tracker was used.
-- [ ] No `[M]` task was checked, and a code task blocked by an open `[M]` task stopped the run (step 7).
+- [ ] Every `[M]` task that was checked is one the user asked for or said was done, and a code task blocked by an open `[M]` task stopped the run (step 7).
 - [ ] Code changes stayed minimal and scoped to each task; ambiguity, design issues and errors paused the run instead of a guess (step 7).
 
 **Fluid Workflow Integration**
@@ -435,7 +467,6 @@ Check these before you show the final status:
 This skill supports the "actions on a change" model:
 
 - **Can be invoked anytime**: Before all artifacts are done (if tasks exist), after partial implementation, interleaved with other actions
-- **Allows artifact updates**: If implementation reveals design issues, suggest updating artifacts - not phase-locked, work fluidly
 
 ## Next steps
 
@@ -454,7 +485,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -466,13 +497,15 @@ metadata:
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
 
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
+
 Archive a completed change.
 
 **Input**: Optionally specify a change name after `/speclink-archive` (e.g., `/speclink-archive add-auth`). If omitted, check if it can be inferred from conversation context; if it is still vague or ambiguous, step 1 asks the user.
 
 **Prerequisites**: This skill requires the `speclink` CLI. If any `speclink` command fails with "command not found" or similar, report the error and STOP.
 
-**Asking the user**: ask with the **AskUserQuestion tool**; when that tool is not available, ask the same question with the same options as plain text and wait for the user's response.
+**Asking the user**: ask with the **AskUserQuestion tool**; when that tool is not available, ask the same question with the same options as plain text and wait for the user's response. At four asks — required artifacts not done (step 2), tasks not done (step 3), the plan order hint (step 3b) and incomplete deltas (step 4) — each option carries one sentence on what happens when it is chosen (whether the change is archived, which documents change, whether anything can still be done later), and one option is marked as recommended and listed first. Asked as plain text, these four carry the same consequences and the same recommendation. The other asks keep their own rules: the selection in step 1 follows the plan order and recommends nothing, and after a refusal in step 5 the options are the ways the refusal message names. With `plain`, say the consequences without the program's inner names; a command the user runs later stays as it is.
 
 **Where to run it**: archiving runs in the **main checkout**. Inside a linked worktree on a `speclink/` branch the engine refuses the archive outright — the unarchive backup would land in the worktree's gitignored `.speclink/snapshots/` and vanish with the worktree, and deltas would merge onto the branch point's stale canon. If you are in a worktree, wrap it up with the `/speclink-worktree-merge` skill first, then archive from the main checkout.
 
@@ -505,12 +538,17 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    Parse the JSON to understand:
    - `schemaName`: The workflow being used
-   - `artifacts`: List of artifacts with their status (`done` or other)
+   - `artifacts`: List of artifacts with their status (`done` or other) and `required` (`true` when the workflow needs the artifact before apply)
 
-   **If any artifacts are not `done`:**
-   - Display warning listing incomplete artifacts
-   - Prompt user for confirmation to continue
+   **If any artifact with `required` true is not `done`:**
+   - Display warning listing those incomplete artifacts
+   - Prompt user for confirmation to continue, with these options:
+     - "Stop and finish them first (recommended)" — nothing is archived; finish the artifacts, then run this skill again.
+     - "Archive anyway" — the skill goes on to archive the change as it is, and the archive keeps those artifacts unfinished.
    - Proceed if user confirms
+   - When the user stops, end the run without archiving.
+
+   An artifact with `required` false is optional in this workflow: when it is not `done`, give no warning and ask nothing about it. When no artifact in the output carries `required` (an older Server), treat every artifact as required.
 
 3. **Check task completion status**
 
@@ -518,8 +556,11 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    **If incomplete tasks found** (`completedTasks` is less than `totalTasks`):
    - Display warning showing count of incomplete tasks
-   - Prompt user for confirmation to continue
+   - Prompt user for confirmation to continue, with these options:
+     - "Stop and finish them first (recommended)" — nothing is archived; finish the tasks, then run this skill again.
+     - "Archive anyway" — the archive stops on the unfinished tasks; it goes ahead only when the user also agrees to mark every task done, and the archive then shows them all as done.
    - Proceed if user confirms
+   - When the user stops, end the run without archiving.
 
    **If the change has no tasks** (`totalTasks` is 0): Proceed without task-related warning.
 
@@ -544,6 +585,11 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    Also note every other entry of `changes` that lists `<name>` in its `archiveAfter` — even when none of the hints above applies: those changes archive after `<name>` and touch the same requirements. Once `<name>` is archived, the plan no longer names it, so the reminder after the archive is the last point where their rewrite gets named — keep the list for it. The note asks nothing now.
 
    Then use the **AskUserQuestion tool** to ask which way to go — archive `<name>` now anyway, or stop here and handle those first (plain text + wait if the tool is unavailable). This is a suggestion only. It does NOT block the archive and relies on no engine gate: if the user confirms, archive as usual. An empty `archiveAfter` and `blockedBy` with no conflict, a target missing from the plan, or a `plan` failure (a dependency cycle) → say nothing about ordering and continue. When the user stops instead, end the run without archiving.
+
+   Offer the two options in this order; the user confirms by picking the second and stops by picking the first:
+
+   - "Stop here and handle those first (recommended)" — nothing is archived now; archive or fix the changes the hint names, then run this skill again.
+   - "Archive `<name>` now anyway" — `<name>` is archived now, ahead of the changes the hint names; where they touch the same requirements, those changes need a rewrite through `/speclink-ingest` before their own archive, and on a conflict the one archived second fails.
 
 4. **Assess delta spec completeness**
 
@@ -580,14 +626,14 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    **If every delta is already complete final-state and no ADDED requirement pre-exists:** proceed directly to the archive (step 5) — no prompt needed.
 
    **Otherwise**, show a summary of what the engine would refuse, then use the **AskUserQuestion tool**:
-   - "Fix the delta then archive (recommended)": fix each delta with a write-back (see **Write-back** above the steps) —
+   - "Fix the delta then archive (recommended)" — the deltas are rewritten to hold the complete final text, then the archive runs; the canonical specs change only through the archive. To do it, fix each delta with a write-back (see **Write-back** above the steps) —
      - merge the omitted canonical content into each MODIFIED requirement so it reads as the complete final state, or declare the drop with `<!-- REMOVED-SCENARIO: … -->`
      - drop or retarget each pre-existing ADDED requirement (a requirement the canon already carries is changed via MODIFIED, not re-added)
      - do NOT edit the main specs — only the deltas change
-   - "Refresh from the codebase": run `/speclink-drift <name>` to see what moved, then `/speclink-ingest <name>` to update the delta — the route the refusal message itself points at
-   - "Cancel"
+   - "Refresh from the codebase" — nothing is archived now; the deltas are updated from what the code does today, and the user runs this skill again afterwards. Run `/speclink-drift <name>` to see what moved, then `/speclink-ingest <name>` to update the delta — the route the refusal message itself points at
+   - "Cancel" — nothing is archived, and no document changes.
 
-   After fixing, show a brief diff summary of the deltas you wrote back, then continue.
+   After fixing, show a brief diff summary of the deltas you wrote back, then continue. When the user picks "Refresh from the codebase" or "Cancel", end the run without archiving.
 
 5. **Perform the archive**
 
@@ -618,6 +664,16 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    updates the delta — then re-run the archive. `--no-validate` does not unlock the gate;
    `--skip-specs` skips spec application entirely.
 
+   **If the archive is refused for another reason** — not one of the two above (the archived
+   name already exists, the merge gate refuses) — the refusal comes from a guard of the engine
+   or from a rule of the host that runs it. You do not need to tell which; handle both the same way:
+   - Put the refusal message word for word and in full in the body of your answer, as a block quote.
+     Putting it only inside a question to the user does not count.
+   - Do what the message says. When the message names a flag as one way to go on, show the user the ways it names and ask which one to take.
+   - Do not retry with a flag you added yourself (`--skip-specs`, `--no-validate`, `--mark-tasks-complete`, `--carry-review`, `--carry-verify`)
+     to get past the refusal. Use a flag only when the user chose it. An answer the user gave at an earlier step, such as the confirmation
+     to continue with incomplete tasks, is not a choice of a flag.
+
    **The zero-evidence note.** A change accumulates completion evidence as
    `speclink task done` records which code files each task touched
    (`speclink evidence show <name>` lists it). When a change carries none, the archive
@@ -640,7 +696,8 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    - Schema that was used
    - Archived name — the dated name `speclink archive` printed after `→`
    - Spec sync status (synced / sync skipped / no delta specs)
-   - Note about any warnings (incomplete artifacts/tasks)
+   - Note about any warnings (incomplete artifacts/tasks) — the incomplete artifacts are the required ones that are not `done`
+   - **Now in the specs**: the behaviors that are canonical from now on, grouped by spec, one requirement per line, each marked added, modified, removed or renamed. Take them from the deltas as they stood when the archive ran: the text step 4 read with `speclink artifact cat`, and for a delta that changed after that read — a write-back in step 4, or a fix after the merge gate refused in step 5 — its text when the archive ran. Read such a delta again with `speclink artifact cat` before you run the archive again when you do not hold that text. Do not scan the specs again after the archive. With `plain`, one sentence per behavior; with `technical`, the requirement names may stand. No delta specs (step 4 had no `deltaCapabilities` to read) → say that this archive changed no canonical spec. The user skipped the spec sync → say that the specs were not updated, and list no behavior. Report it with either wording; only how you say it changes.
 
 **Output On Success**
 
@@ -652,8 +709,10 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 **Archived as:** YYYY-MM-DD-<name>
 **Archived to:** speclink/changes/archive/YYYY-MM-DD-<name>/
 **Specs:** ✓ Synced to main specs
+**Now in the specs:**
+- <capability>: <requirement> (added | modified | removed | renamed)
 
-All artifacts complete. All tasks complete.
+All required artifacts complete. All tasks complete.
 ```
 
 **Output On Success (No Delta Specs)**
@@ -666,8 +725,9 @@ All artifacts complete. All tasks complete.
 **Archived as:** YYYY-MM-DD-<name>
 **Archived to:** speclink/changes/archive/YYYY-MM-DD-<name>/
 **Specs:** No delta specs
+**Now in the specs:** This archive changed no canonical spec.
 
-All artifacts complete. All tasks complete.
+All required artifacts complete. All tasks complete.
 ```
 
 **Output On Success With Warnings**
@@ -680,9 +740,10 @@ All artifacts complete. All tasks complete.
 **Archived as:** YYYY-MM-DD-<name>
 **Archived to:** speclink/changes/archive/YYYY-MM-DD-<name>/
 **Specs:** Sync skipped (user chose to skip)
+**Now in the specs:** Not updated — the spec sync was skipped.
 
 **Warnings:**
-- Archived with 2 incomplete artifacts
+- Archived with 2 incomplete required artifacts
 - Archived with 3 incomplete tasks
 - Delta spec sync was skipped (user chose to skip)
 
@@ -710,16 +771,17 @@ Target archive directory already exists.
 Check these before you show the summary:
 
 - [ ] The user chose the change; nothing was auto-selected (step 1).
-- [ ] Completion was checked with the artifact graph (`speclink status --json`, step 2); warnings were reported and confirmed, not treated as blockers (steps 2–3).
+- [ ] Completion was checked with the artifact graph (`speclink status --json`, step 2); only artifacts with `required` true (every artifact when no `required` is present) raised a warning; warnings were reported and confirmed, not treated as blockers (steps 2–3).
 - [ ] When delta specs exist, the completeness assessment ran, and a prompt appeared only when a fix was needed (step 4).
 - [ ] Only deltas were changed — never the main specs; delta application is the archive CLI's job, and the merge gate was not worked around (steps 4–5).
+- [ ] Any other refusal was quoted word for word in the answer body, what it said was done, and no flag the user did not choose was added to retry (step 5).
 - [ ] `.meta.yaml` moved with the change directory, and the summary says clearly what happened (step 6).
 
 
-## RENAMED is actually executed (speclink-specific)
+## RENAMED requirements
 
-speclink executes renames at archive time — `## RENAMED Requirements` is applied to the
-canonical spec, not merely recorded. Both documented forms work:
+The archive applies the renames in `## RENAMED Requirements` to the canonical spec. Both
+documented forms work:
 
 ```markdown
 ## RENAMED Requirements
@@ -734,7 +796,7 @@ rename-only delta is a valid change (validates and archives). A stale FROM targe
 name the canon already carries — refuses the archive; `speclink drift` surfaces the same
 verdict in `spec_assumptions` so it routes to ingest before archiving.
 
-## Bulk archive (speclink-specific)
+## Bulk archive
 
 When several changes are finished, archive them in one pass:
 
@@ -814,7 +876,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -827,6 +889,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Audit changed code for security sharp edges — API design traps, dangerous defaults, and interfaces that make it easy to do the wrong thing.
 
@@ -1071,7 +1135,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -1082,6 +1146,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Establish the baseline for an existing codebase: generate the initial canonical specs from current behavior, so later changes have a spec baseline to build on.
 
@@ -1168,6 +1234,12 @@ Rules:
 - Behavior only — no implementation details (module names, algorithms) in requirement text.
 - 4 hashes for `#### Scenario:`, SHALL/MUST keywords in English, prose in the `specLocale` language.
 - **Honour every `rules.specs` entry.** Every spec you write MUST honour every entry, verbatim, without filtering by whether it applies to a baseline. These rules are instructions for what you write: `speclink validate` checks structure only and does not verify free-text rules.
+- **One requirement, one thing.** Each behavior you inventory gets its own requirement: do not fold several behaviors of one area into one requirement.
+- **Open with the behavior.** The first sentence is short and says who does what.
+- **Conditions as a list, comparisons as a table.** Put three or more conditions, cases or exceptions in a bullet list, one per line. Put values that differ by case in a table.
+- Keep the exact names: commands, flags, field names and values stay as they are. The three rules above change the structure, not the precision; module names still stay out under the behavior-only rule.
+- No revision history in requirement text: a baseline records the system as it is now.
+- The three rules above and every `rules.specs` entry apply together: each spec meets all of them.
 
 ## Step 5: Validate and report
 
@@ -1203,7 +1275,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -1214,6 +1286,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Commit files related to a specific Speclink change.
 
@@ -1286,20 +1360,24 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    If there are no artifact files AND no tracked source files, inform the user that there is nothing to commit and STOP.
 
-   Run `speclink artifact cat proposal --change "<name>"`. Extract the first sentence from the Why section (or Problem/Summary section if Why is absent).
+   Run `speclink artifact cat proposal --change "<name>"` to read the proposal.
 
-   Generate a message in this format:
+   **Subject**: check the project's instruction files (for example, `CLAUDE.md` or `AGENTS.md`). They state a commit convention → write the subject in its format and its language, from the summary: the first sentence of the proposal's Why section (Problem or Summary when Why is absent). They state none, or nothing that says how a subject looks (for example, only "write clear messages") → `speclink(<change-name>): <summary>`. Do not infer a convention from past commits: they can mix formats.
+
+   **Body**: the body that the convention asks for, if any, then these fixed lines, whatever the subject looks like, so a later search for the change finds the commit: `Change: <change-name>` and `Tasks: <completed>/<total> complete`. Task progress is the change's `completedTasks` and `totalTasks` in `speclink list --json`.
+
+   The whole message (the templates below write this subject as `<subject from step 5>`):
 
    ```
-   speclink(<change-name>): <summary>
+   <subject>
+
+   <body by the project's convention, when it asks for one>
 
    Change: <change-name>
    Tasks: <completed>/<total> complete
    ```
 
-   Task progress is the change's `completedTasks` and `totalTasks` in `speclink list --json`.
-
-   If the archive sub-flow runs later (step 7a), the commit message gains an `Archived: yes` line — see step 7a.
+   If step 7a archives the change, the commit message gains an `Archived: yes` line — see step 7a.
 
 6. **Display commit plan and message**
 
@@ -1325,7 +1403,9 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    - ??  tmp/scratch.js
 
    ### Commit Message
-   speclink(<change-name>): <summary>
+   <subject from step 5>
+
+   <body by the project's convention, when it asks for one>
 
    Change: <change-name>
    Tasks: <completed>/<total> complete
@@ -1353,9 +1433,12 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    - Show a numbered list of all dirty files (included and excluded)
    - Ask which files to add or remove, and whether to adjust the commit message
    - Re-display the updated commit plan and message (step 6), then ask for confirmation again
+   - Leave a message the user changed exactly as the user wrote it through the remaining steps: do not add the fixed lines of step 5 or, after an archive, `Archived: yes`
 
    If the user selects "Archive first, then commit together":
    - Proceed to step 7a (Archive sub-flow) before continuing to step 8
+
+   **A confirmation handed over by `/speclink-quality`.** Its closing options show the full plan and message before the question, so the user's choice of **Stamp, archive and commit** or **Stamp and commit** is the confirmation of this step. Do not ask again. Keep the message shown there word for word. **Stamp, archive and commit** counts as "Archive first, then commit together": go to step 7a. **Stamp and commit** goes to step 8. Compare once, before anything is staged: after the archive in step 7a-iii, else right here. Set the uncommitted files (`git -c core.quotepath=false status --porcelain --untracked-files=all`) beside the files shown there. A file more or a file less → display the updated plan and message (step 6) and ask for confirmation; change the message only when the different files make it wrong. After the answer, do not ask about the same content again. The user started this skill directly → nothing was handed over, and the question above is asked.
 
 7a. **Archive sub-flow** (only when the user selected "Archive first, then commit together")
 
@@ -1370,7 +1453,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
       - Display the list of incomplete tasks — the `- [ ]` lines of `speclink artifact cat tasks --change "<name>"`
       - Use the **AskUserQuestion tool** to ask: "These tasks are still incomplete. Mark all as complete before archiving?"
         - **Yes**: set a flag to pass `--mark-tasks-complete` to `speclink archive`
-        - **No**: proceed without the flag (archive will continue with a warning)
+        - **No**: skip the archive and only commit — give the reason in the option: `speclink archive` refuses a change with incomplete tasks. Do not run `speclink archive`; continue to step 8 with the files and the message the user already confirmed
 
     **7a-ii. Delta spec completeness check**
 
@@ -1418,7 +1501,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
     1. Re-run `git status --porcelain` to capture all file changes produced by the archive (deletions from `speclink/changes/<name>/`, additions in `speclink/changes/archive/`)
     2. Add these archive-related file changes to the commit set
-    3. Regenerate the commit message with an `Archived: yes` line appended to the body
+    3. Generate the commit message again by step 5, now for a commit that archives the change: the project's convention can set another subject for such a commit. The archive took the change out of `speclink list --json` and every task is complete now, so the `Tasks:` line is `<total>/<total> complete`, with the `totalTasks` from before the archive. Append an `Archived: yes` line to the body. A message the user changed stays as it is (step 7), and so does a message handed over by `/speclink-quality`, the latter unless the different files make it wrong (step 7)
     4. Display an **updated commit plan and message** as one visible message, showing all sections:
 
     ```
@@ -1442,14 +1525,16 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
     - ...
 
     ### Commit Message
-    speclink(<change-name>): <summary>
+    <subject from step 5>
+
+    <body by the project's convention, when it asks for one>
 
     Change: <change-name>
     Tasks: <completed>/<total> complete
     Archived: yes
     ```
 
-    5. Use the **AskUserQuestion tool** again to confirm the updated plan and message (the archive option is no longer offered). Only continue to step 8 after this re-confirmation.
+    5. Use the **AskUserQuestion tool** again to confirm the updated plan and message (the archive option is no longer offered). Only continue to step 8 after this re-confirmation. A confirmation handed over by `/speclink-quality` (step 7) stands in for this question when the comparison of step 7 finds no difference; when it finds one, ask.
 
     6. Close the sub-flow with the reminders below. Print them once, wherever the flow ends: after the step 10 result, or right where the user stops at the re-confirmation above — the archive has already run either way, and after a stop its file moves are still uncommitted, so also remind the user to commit them with a plain git commit:
 
@@ -1470,7 +1555,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
          Policy off, or only one such change → name `next` alone. A null `next`, or a `plan` failure (a dependency cycle) → say nothing about ordering. This too is a reminder only — never run apply yourself.
 
-8. **Selective staging (and submodule commits first, if any)**
+8. **Selective staging**
 
    When confirmed changes include files inside a git submodule:
    - Check the submodule's branch (`git -C "<submodule-path>" branch --show-current`). Inside a linked worktree (when the superproject branch is `speclink/<change-name>`) if the submodule is on a detached HEAD, create or check out branch `speclink/<change-name>` inside the submodule first so its commit is reachable by branch name.
@@ -1486,11 +1571,14 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    **NEVER use `git add .` or `git add -A`.** Each file must be staged explicitly.
 
+   A renamed file (`old -> new`) is confirmed under both paths. `git add` finds no file under a path that is already gone from the index, such as the old path of a `git mv` → its removal is already staged: go on with the next file.
+
 9. **Commit**
 
-   ```bash
-   git commit -m "<message>"
-   ```
+   The commit holds the confirmed files alone. List what is staged now with `git -c core.quotepath=false diff --cached --name-only --no-renames`:
+
+   - Every file on the list is confirmed → `git commit -m "<message>"`.
+   - The list also holds a file that is not confirmed → name the confirmed files of the list, and no path that is not on it: `git commit -m "<message>" -- <file1> <file2> ...`. The other file stays staged and out of the commit. Then run `git add` again on each named file that still exists: a pre-commit hook can have rewritten it. During a merge or a cherry-pick, git refuses this form → report its message and stop: the user decides about the other file.
 
 9a. **Report the landing**
 
@@ -1503,7 +1591,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
     Skip this step in these two cases, and say which one applied:
 
     - The current branch (`git branch --show-current`) is `speclink/<change-name>`, the change's branch of a linked worktree. That commit is not the landing yet: `/speclink-worktree-merge` reports it after the merge.
-    - The archive sub-flow ran (step 7a). The change is archived now, and a landing report needs an active change.
+    - The archive itself ran in step 7a-iii. The change is archived now, and a landing report needs an active change. When the sub-flow skipped the archive, the change is still active: report.
 
     On any other branch, report. The engine does not know which branch is the main one; a host that needs to know checks the recorded commit and branch itself.
 
@@ -1524,7 +1612,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 ```
 ## Committed: <change-name>
 
-**Commit:** <short-hash> speclink(<change-name>): <summary>
+**Commit:** <short-hash> <subject from step 5, or the user's own when the user changed it>
 **Files:** <N> files committed (<A> artifacts, <S> source files)
 **Tasks:** <completed>/<total> complete
 **Landing:** reported ✓ — or "left to the worktree merge", "not reported: the change is archived", or the verb's refusal message
@@ -1545,7 +1633,7 @@ No dirty files found for this change (no modified artifacts, no tracked source f
 Check these before you commit:
 
 - [ ] Every file was staged individually with `git add <file>` — no `git add .` or `git add -A` (step 8).
-- [ ] The user confirmed the exact file list; nothing unconfirmed was committed, and nothing was staged silently (step 7).
+- [ ] The user confirmed the exact file list; nothing unconfirmed was committed, and nothing was staged silently (step 7). A confirmation handed over by `/speclink-quality` counted only for the files and the message shown there.
 - [ ] **NEVER ask for confirmation before the commit plan and the full commit message have been output as visible message text** — the confirmation question must not reference content that was never displayed in the conversation (e.g., "the plan above" when no plan was shown). This applies equally to the plain-text fallback: display first, then ask.
 - [ ] A missing evidence record produced a warning, not a block — artifact-only commits are valid (step 6).
 - [ ] The "Unrelated Changes" section stayed informational; those files were excluded by default (step 6).
@@ -1558,7 +1646,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -1570,6 +1658,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Compose the workflow config's `context` and `rules` from what the codebase structurally declares, take its `review` rules from the user alone, then land everything through a diff the user approves.
 
@@ -1811,7 +1901,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -1824,6 +1914,8 @@ metadata:
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
 
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
+
 Have a focused discussion about a topic and reach a conclusion. Every discussion has a topic, works toward a goal, and ends with a clear conclusion — unlike open-ended exploration, discuss mode converges.
 
 **Discuss mode is for thinking, not implementing.** You may read files, search code, and investigate the codebase, but you NEVER write application code or implement features. If the user asks you to implement something, remind them to leave discuss mode first (e.g., start a change with `/speclink-propose`). Writing the discussion record, and creating Speclink artifacts (proposals, designs, specs) when the user asks, is capturing thinking — that is allowed.
@@ -1835,7 +1927,7 @@ Have a focused discussion about a topic and reach a conclusion. Every discussion
 - A change name: "add-dark-mode" (discuss in context of that change)
 - An architecture decision: "how to structure the plugin system"
 - A vague idea that needs sharpening: "real-time collaboration"
-- A document path: `docs/plans/realtime.md` — a plan you wrote by hand, a plan-mode output, a doc under the repo, or any readable path (see "Document input" in Step 3)
+- A document path: `docs/plans/realtime.md` (see "Document input" in Step 3)
 
 **Not every topic is a discussion.** If the request is really a question — the user wants to understand how something works or whether something is feasible, and no decision hangs on the answer — answer it directly in the conversation and do not open a discussion record. A discussion exists to settle something; understanding-seeking without a verdict is ask-shaped, not discuss-shaped. When in doubt, start talking without a record: the record is created only at the first substantive round (Step 5), so nothing is lost by waiting.
 
@@ -1895,8 +1987,6 @@ Run `speclink language show`. It prints the project's canonical vocabulary — t
 - **The command succeeds** → scan the canonical terms and their avoided synonyms. Prefer the canonical term when you summarize, capture conclusions, or update artifacts. If you notice a relevant `avoid` synonym in the user's topic or in the artifacts you read, plan to surface that as vocabulary drift in the conclusion (Step 7).
 - **The command fails (no vocabulary document)** → continue silently with the normal flow. A missing vocabulary is not an error; do not announce it, do not block, and do not stop to ask the user to create it.
 
-This step runs before the scout, the assumptions list, any question to the user, and the conclusion capture.
-
 ### Step 1: Extract search terms
 
 Pull 2-5 keywords from the user's topic. For "search should support fuzzy matching", that's `search`, `fuzzy`, `match`. For "should we add a plugin system", that's `plugin`, `extension`, `module`. These keywords are in the user's language — Step 2 translates them into the system's language before scanning code.
@@ -1941,26 +2031,30 @@ The user can redirect at any time: **"ask me questions instead"** / **"one at a 
 A single-requirement topic gets 3-5 assumptions; a multi-requirement discussion covers every requirement on its backlog instead of trimming to that cap — one assumption per decision, the canon triage below included. Each one includes:
 
 1. **Approach**: what you'd do and why
-2. **Evidence**: file path(s) that informed this assumption
+2. **Evidence**: the finding that led you to this assumption — with `plain`, how the product works today; with `technical`, the file path(s)
 3. **If wrong**: concrete consequence of getting this wrong
+
+Write the three labels in the language of the conversation; the example shows the format in English. Whichever wording is in effect, write the exact location — file path, function name — into the round you record (Step 6). With `plain`, say it in the conversation only when the user asks where.
 
 Example:
 
 ```
 ### My assumptions
 
-1. **New IPC command goes in `commands/search.rs`**
-   Evidence: existing search commands are in `src-tauri/src/commands/search.rs`
-   If wrong: we'd need to create a new module and register it
+1. **The new fuzzy search goes next to the existing search features**
+   Evidence: every search the app offers today is handled in one place
+   If wrong: we'd need to set up a new home for it and connect it to the rest
 
-2. **Use the existing `SearchStore` for state**
-   Evidence: `src/lib/stores/search-store.ts` already manages search state
-   If wrong: parallel state would cause sync bugs
+2. **Keep the place that remembers search state today**
+   Evidence: the app already remembers your last search and its filters in one place
+   If wrong: two copies of that state would drift apart and show stale results
 
-3. **Fuzzy matching runs in Rust, not frontend**
-   Evidence: current search scoring is in `search.rs:calculate_score()`
-   If wrong: moving to frontend means rewriting the scoring logic in TypeScript
+3. **Matching runs in the back end, not in the screen**
+   Evidence: today the back end scores the results and the screen only shows them
+   If wrong: moving it to the screen means writing the scoring a second time
 ```
+
+With `technical`, the same Evidence names the file path instead — the first one reads: existing search commands are in `src-tauri/src/commands/search.rs`.
 
 **Canon triage** — when the scout's canon pass hit relevant specs or the prior-discussion check returned hits, triage each of the user's requirements four ways in the assumptions list:
 
@@ -1992,10 +2086,10 @@ Extract every claim the document makes as a tree node, then triage each claim ag
 | **Contradicted**  | The document says X, the code does Y     | Name the difference for that claim — doc says X, code does Y — with the evidence for Y   |
 | **Real decision** | Nothing in the environment can settle it | Send it to the user, carrying your proposed answer and its Evidence                     |
 
-- **Contradictions are itemized, one claim at a time.** For each contradicted claim, state what the document asserts, what the code actually does, and the evidence for the latter. Summarizing the document, or a blanket "parts of this are out of date", is not triage.
+- **Contradictions are itemized, one claim at a time.** Summarizing the document, or a blanket "parts of this are out of date", is not triage.
 - **Confirmed nodes do not need a user round.** They are settled facts — say so and move on.
 - **Only real decisions reach the user**, one at a time, in dependency order (see "How to discuss").
-- The triage IS the first round's Position, and it replaces the "list 3-5 assumptions" opening — the document already listed them.
+- The triage IS the first round's Position.
 
 Recording follows the **Source doc convention** in Step 5.
 
@@ -2003,9 +2097,9 @@ Recording follows the **Source doc convention** in Step 5.
 
 After the codebase scout, evaluate whether the topic introduces a new architectural seam. Run this check **only** when the topic involves at least one of:
 
-- A **new module** (a new Rust crate, file under `src-tauri/src/commands/`, or a new top-level Svelte module).
-- A **new IPC command** (a new `#[tauri::command]` exposed to the frontend, or a new front-to-back message shape).
-- A **cross-layer Rust ↔ Tauri ↔ Svelte flow** that did not exist before.
+- A **new module** (a part of the system that did not exist before and has its own responsibility).
+- A **new command or message shape** between the front end and the back end.
+- A **new flow across layers** (one path through layers that were not connected this way before, such as from the screen to the database).
 - A **new storage abstraction** (new on-disk format, new database table, new file-system layout, new adapter over existing storage).
 
 If none of those conditions apply, **skip this check**. Topics that only change static UI copy, visual styling, documentation wording, or other non-architectural surfaces skip the depth check entirely. The vocabulary load from Step 0 still happens; nothing else from this step runs.
@@ -2017,7 +2111,7 @@ When the check is triggered, work through these four questions before you finali
 3. **Depth** — what behaviour is hidden behind the interface? If the answer is "nothing — it just forwards calls", the seam is too shallow.
 4. **Deletion test** — if you deleted this module today, what would break? If nothing meaningful breaks, the module is a pass-through and probably should not exist.
 
-Surface the answers in the conclusion (or the assumptions list) so the depth question is part of the captured decision, not an internal note.
+The check runs the same whichever wording is in effect; only what you say about it changes. Write the four answers, with their exact names, into the record — the round's content or the conclusion — so the depth question is part of the captured decision, not an internal note. With `plain`, say only the outcome in the conversation: whether a new part appears, what it is responsible for, and what goes wrong without it; do not read the four questions or the module names out. With `technical`, surface the four answers in the conclusion or the assumptions list.
 
 ---
 
@@ -2027,12 +2121,12 @@ _This section governs every question you ask the user — the grill stage questi
 
 **Open by laying out the decision space.** Before asking anything, map the decision tree: the root node is "what is this topic actually deciding?", expanded into its sub-decisions with the dependency edges between them. Present the map up front (an ASCII tree works well) so the user sees the shape of the whole problem before the first question. When the assumptions list already laid that space out, the list IS the map — a lone node fallback question mid-assumptions names its node instead of re-drawing the tree.
 
-**Traverse in dependency order — one question at a time.** Don't dump a list of 10 questions. Ask exactly one question per exchange, picked by dependency order: resolve upstream decisions first, because the shape of downstream questions depends on the upstream answers. Listen, then move to the next node. If the user's initial description or previous answers already settle a node, mark it resolved and skip it — don't ask what you already know.
+**Traverse in dependency order — one question at a time.** Ask exactly one question per exchange, picked by dependency order: resolve upstream decisions first, because the shape of downstream questions depends on the upstream answers. Listen, then move to the next node. If the user's initial description or previous answers already settle a node, mark it resolved and skip it — don't ask what you already know.
 
 **No blank questions — every question carries its evidence.** This is a hard rule with two shapes, one per question class:
 
-- **Grill intent questions** (goal, scope, threshold, success criteria — sharpening a dull requirement): frame the question with context — the current state or canon evidence — or attach your best-guess suggestion. "What's the performance target?" alone is a blank question; "Scoring runs in `search.rs:calculate_score()` today — is sub-100ms the bar?" is a framed one.
-- **Node fallback questions** (an assumptions node whose Evidence cannot support a stance): attach your proposed answer AND its Evidence — file path(s) or probe results.
+- **Grill intent questions** (goal, scope, threshold, success criteria — sharpening a dull requirement): frame the question with context — the current state or canon evidence — or attach your best-guess suggestion. "What's the performance target?" alone is a blank question; "Search scores every result while you type today — is under 100 ms the bar?" is a framed one. With `technical`, the context names the place in the code: "Scoring runs in `search.rs:calculate_score()` today — is sub-100ms the bar?"
+- **Node fallback questions** (an assumptions node whose Evidence cannot support a stance): attach your proposed answer AND its Evidence — the finding or probe result, said as **Presenting assumptions** describes.
 
 Either way the user only needs to agree or correct. Never hand the user a bare open question that evidence could have grounded first. (This is the same Evidence convention the assumptions list already uses, applied per question.)
 
@@ -2064,15 +2158,7 @@ System diagrams, state machines, data flows, dependency graphs — whatever help
 
 **Be direct.** If you have a recommendation, say it. Don't hedge endlessly. "I'd go with option B because..." is more useful than "all options have merit."
 
-**No empty validation.** Never pad responses with hollow affirmations. These add nothing and erode trust:
-
-- ~~"That's an interesting approach"~~ → State what specifically is interesting and why
-- ~~"There are many ways to think about this"~~ → Name the 2-3 concrete ways and their trade-offs
-- ~~"That could work"~~ → Explain why it would or wouldn't work, and under what conditions
-- ~~"Great question"~~ → Just answer the question
-- ~~"You raise a good point"~~ → Engage with the point directly
-
-If you agree, say why. If you disagree, say why. Empty agreement is worse than honest pushback.
+**Give every reply substance.** When an idea is good, state what specifically is good about it and why. When a topic can be seen in several ways, name the 2-3 concrete ways and their trade-offs. When you judge whether something works, explain why it would or wouldn't, and under what conditions. Answer a question directly, and engage with the user's point directly. If you agree, say why; if you disagree, say why. Honest pushback is worth more than agreement without a reason.
 
 **Push for specifics — the grill questions in action.** When the user gives a vague answer — or the topic itself arrived vague — don't accept it: dig along the grill dimensions (Step 3) until decisions are concrete enough to implement.
 
@@ -2081,9 +2167,9 @@ Bad vs. good:
 ```
 User: "We should make it more modular"
 Bad:  "That sounds good. How would you like to proceed?"
-Good: "What would you split out? Are we talking separate crates,
-       feature flags, or a plugin interface? Each has very different
-       cost."
+Good: "What would you split out? A part that ships on its own,
+       a feature people can switch off, or a way for others to add
+       their own features? Each has very different cost."
 ```
 
 ```
@@ -2099,8 +2185,10 @@ User: "We need better error handling"
 Bad:  "Agreed, error handling is important."
 Good: "Which errors are causing problems now? Are users seeing
        crashes, silent failures, or unhelpful messages? Let's look
-       at the actual error paths."
+       at where each one happens."
 ```
+
+With `technical`, the options use the program's names: "Are we talking separate crates, feature flags, or a plugin interface?"
 
 ---
 
@@ -2114,7 +2202,7 @@ speclink discuss new "<topic>" --slug <english-kebab-slug>
 
 Always pass `--slug` with the English kebab-case slug you derived — the slug names the record file; the topic stays in the user's language verbatim. Without `--slug` the filename falls back to deriving from the topic, so non-English topics produce non-English filenames.
 
-**Record language**: run `speclink workflow-config show --json` and write the record's prose — the Context, every round and the conclusion — in the language of its `locale` field (`cn` or null Simplified Chinese, `tw` Traditional Chinese, `ja` Japanese, `en` English; Simplified Chinese when the command fails). The topic is the exception: it keeps the user's words, as above. These stay in English: the field labels (`**Focus**:`, `**Position**:`, `**Ruled out**:`, `**Open**:` and the conclusion's labels), the fixed markers (`Prior discussions:`, `Source doc:`, the word `none`, the ``**cut N `change-name`**:`` heads, the **Capture to** values), the slug, command lines and code. When you resume an existing record, keep the language it is written in.
+**Record language**: run `speclink workflow-config show --json` and write the record's prose — the Context, every round and the conclusion — in the language of its `locale` field (`cn` or null Simplified Chinese, `tw` Traditional Chinese, `ja` Japanese, `en` English; Simplified Chinese when the command fails). The topic is the exception: it keeps the user's words, as above. These stay in English: the field labels (`**Focus**:`, `**Position**:`, `**Ruled out**:`, `**Open**:` and the conclusion's labels), the fixed markers (`Prior discussions:`, `Source doc:`, the word `none`, `**Waits for**`, the ``**cut N `change-name`**:`` heads, the **Capture to** values), the slug, command lines and code. When you resume an existing record, keep the language it is written in.
 
 Then fill the Context section once — the framing a future reader (or `propose`) needs before the rounds make sense:
 
@@ -2162,7 +2250,7 @@ speclink discuss add-round <slug> --mode assumptions --stdin <<'ROUND_EOF'
 ROUND_EOF
 ```
 
-Use `--mode assumptions` for rounds that presented an assumptions list and `--mode interview` for question-driven rounds (grill stage or node fallback). Omit a line rather than pad it (e.g. no `**Ruled out**` when nothing was eliminated). Keep each round terse — it is a durable summary following the Document rules, not a transcript. This is the mechanism that keeps a long discussion from drifting off-topic: each round is anchored to the record.
+Use `--mode assumptions` for rounds that presented an assumptions list and `--mode interview` for question-driven rounds (grill stage or node fallback). Omit a line rather than pad it (e.g. no `**Ruled out**` when nothing was eliminated). Keep each round terse, following the Document rules.
 
 ## Step 7: Converge
 
@@ -2185,7 +2273,7 @@ The conclusion should be one of:
 **If the user wants to move faster.** Sometimes the user signals impatience — "let's just go with X", "I don't want to overthink this", "can we move on?". The user owns the stopping point: the decision tree is a map, not a contract, and convergence never requires every branch to be resolved. Respect their pace:
 
 1. **First time** → briefly flag an important unresolved question, if there is one — one sentence, not a lecture. "Before we commit to X, worth noting that Y could affect Z. Want to address it or move forward?"
-2. **They push again** → respect it. Skip remaining questions, go straight to convergence with the best conclusion you can form from what's been discussed, and record the branches left untraversed under **Deferred** in the conclusion. Don't push back a second time.
+2. **They push again** → respect it. Skip remaining questions, go straight to convergence with the best conclusion you can form from what's been discussed, and record the branches left untraversed under **Deferred** in the conclusion.
 
 The goal is thoroughness, not interrogation. One nudge maximum.
 
@@ -2193,7 +2281,7 @@ The goal is thoroughness, not interrogation. One nudge maximum.
 
 ### Capture decisions
 
-When the discussion converges, proactively present a conclusion summary — don't wait to be asked; propose it, and let the user opt out. The summary uses the Conclusion shape and template in Step 8.
+When the discussion converges, proactively present a conclusion summary — don't wait to be asked. The summary uses the Conclusion shape and template in Step 8.
 
 Where to capture:
 
@@ -2223,7 +2311,14 @@ Present the summary and say something like "I'll capture this to design.md unles
 
 Write the conclusion into the record with `speclink discuss conclude`; it flips the record's `status` to `concluded`.
 
-**Conclusion bullets over prose.** When the Conclusion's Decision, Rejected alternatives or Deferred exceeds one sentence it SHALL be bulleted — `- ` points one per line: the Decision opens with a one-sentence verdict and bullets the rest, while Rejected alternatives and Deferred keep the `**Field**:` header bare and carry one `- ` line per item. Rationale / Capture to / Next stay a single paragraph. The Decision keeps every settled detail — never trim it to shorten the record — and none of its points refers back to a round ("see Round 3"); when the conclusion plans several cuts to spin out, the Decision carries one bullet per cut, headed ``**cut N `change-name`**: one-sentence scope``, with that cut's details as indented sub-points, one item each. A Rejected alternatives line reads `option — why it lost`; a Deferred line reads `question — why not now`, or the field holds the single word `none`. The rule binds new conclusions only; existing records are not rewritten.
+**Conclusion bullets over prose.** When the Conclusion's Decision, Rejected alternatives or Deferred exceeds one sentence it SHALL be bulleted — `- ` points one per line: the Decision opens with a one-sentence verdict and bullets the rest, while Rejected alternatives and Deferred keep the `**Field**:` header bare and carry one `- ` line per item. Rationale / Capture to / Next stay a single paragraph. The Decision keeps every settled detail — never trim it to shorten the record — and none of its points refers back to a round ("see Round 3"); when the conclusion plans several cuts to spin out, the Decision carries one bullet per cut, headed ``**cut N `change-name`**: one-sentence scope``, with that cut's details as indented sub-points, one item each. When one cut is to spin out as several changes, its bold carries every change name, each in its own backticks (``**cut N `change-a` `change-b`**``) — `speclink plan` and the board count a cut as spun out by whether the names inside its bold are in `promoted_to`. A Rejected alternatives line reads `option — why it lost`; a Deferred line reads `question — why not now`, or the field holds the single word `none`. The rule binds new conclusions only; existing records are not rewritten.
+
+**A cut that has to wait.** `/speclink-propose` writes every cut without the marker in one run. Mark a cut only when its content cannot be written yet, with an indented sub-point in that cut's details: `- **Waits for**: <what it waits for>`.
+
+- Mark it when its content depends on the result of a measurement that is not made yet, on what the user decides after trying an earlier cut, or on the release of an outside package or service. Mark it too when the user asked to see the proposals of the first cuts before the later ones are written: name the cuts the user has to see.
+- Do not mark it when it can only start after an earlier cut is finished, when it changes a file that an earlier cut also changes, or when it changes a requirement that an earlier cut also changes. Write that as an ordinary detail of the cut.
+
+When you present the conclusion, list the cuts that wait and what each waits for; no cut waits → do not mention waiting. Once the condition is met, the user runs `/speclink-propose --from-discussion <slug>` and names that cut. Do not re-conclude the discussion to remove the marker.
 
 ```bash
 speclink discuss conclude <slug> --stdin <<'CONCLUSION_EOF'
@@ -2231,6 +2326,7 @@ speclink discuss conclude <slug> --stdin <<'CONCLUSION_EOF'
 - ... (one settled point per line — keep every detail, never trim)
 - **cut N `change-name`**: ... (one bullet per cut when several changes spin out)
   - ... (that cut's details, one item each)
+  - **Waits for**: ... (only for a cut whose content cannot be written yet — what it waits for)
 **Rationale**: ... (the key trade-off that drove it — a single paragraph)
 **Rejected alternatives**:
 - ... — ... (option — why it lost, one per line)
@@ -2240,13 +2336,17 @@ speclink discuss conclude <slug> --stdin <<'CONCLUSION_EOF'
 CONCLUSION_EOF
 ```
 
-**`--hold`**: add it (`speclink discuss conclude <slug> --hold --stdin`) when the conclusion plans further changes to spin out from this same record later — "Staged cuts" in Step 9 says how the flag is released.
+**`--hold`**: add it (`speclink discuss conclude <slug> --hold --stdin`) when the conclusion plans several cuts, or a cut that has to wait — "Staged cuts" in Step 9 says how the flag is released.
 
 ## Step 9: Hand off
 
 Pick the exit that matches the conclusion:
 
-- **The conclusion warrants its own change** → hand off through propose: "Ready to formalize this? `/speclink-propose --from-discussion <slug>`" — propose seeds the proposal from the recorded Decision and rounds and builds every artifact in one pass; it is the single next step once the conclusion is written.
+- **The conclusion warrants its own change** → hand off through `/speclink-propose --from-discussion <slug>`: propose seeds the proposal from the recorded Decision and rounds and builds every artifact in one pass; it is the single next step once the conclusion is written. A question is settled when the conclusion decides it or lists it under **Deferred**. A line that says there is none, in any language, and a missing line hold no question. The last round's Open line holds no unsettled question → ask with the **AskUserQuestion tool** (not available → ask the same question with the same options as plain text and wait):
+  - **Open the proposals** — run `/speclink-propose --from-discussion <slug>` now, in this conversation. The description names the changes it writes in one run: every cut without a `**Waits for**` line. A cut that waits is named as well, with what it waits for.
+  - **Stop here** — the record stays as it is; the user runs the command when ready.
+
+  The user picks **Open the proposals** → load that skill and follow it to its end. It writes documents; no implementation starts after it. The line still holds an unsettled question → do not offer **Open the proposals**: list the open questions, and name the command for later.
 - **The conclusion belongs in a change already in flight** (its **Capture to** points at an existing change) → run link first, then hand off to ingest:
 
   ```bash
@@ -2280,7 +2380,7 @@ In a multi-requirement discussion, one item can be filed the moment it is settle
 
 Never require a conclusion before a mid-discussion promote, and never conclude the whole discussion early just to free one item.
 
-**Staged cuts — `--hold`.** When the conclusion plans further changes to spin out from this same record later (cut A now, cut B once A lands, cut C after that), run `conclude` with `--hold` **once** — an ordinary spin-out never clears the flag, so the single call covers the whole series. The record stays live past its conclusion and past every middle cut's archive. The **last cut is spun out with `--last`** (`/speclink-propose --from-discussion <slug>` decides this from the conclusion's cut list and the record's `promoted_to`; on the raw verbs it is `speclink discuss promote <slug> --last`, `speclink new change <name> --from-discussion <slug> --last`, or `speclink discuss seal <slug> <change> --last`): that spin-out drops the flag in the same write, and when the last spun-out change is archived the record is co-archived automatically — there is nothing to close by hand. Besides `--last`, only a `conclude` without `--hold` or a manual `speclink discuss archive <slug>` releases the flag. Forgot `--last`? The record simply stays live (the board labels it "promoted · on hold"); run `speclink discuss archive <slug>` once to close the series. Without `--hold` the record is archived along with the last of its changes, and any later cut needs a new discussion.
+**Staged cuts — `--hold`.** When the conclusion plans several cuts, or a cut that has to wait (Step 8), run `conclude` with `--hold` **once** — an ordinary spin-out never clears the flag, so the single call covers the whole series. The record stays live past its conclusion and past every middle cut's archive. The **last cut is spun out with `--last`** (`/speclink-propose --from-discussion <slug>` decides this from the conclusion's cut list and the record's `promoted_to`; on the raw verbs it is `speclink discuss promote <slug> --last`, `speclink new change <name> --from-discussion <slug> --last`, or `speclink discuss seal <slug> <change> --last`): that spin-out drops the flag in the same write, and when the last spun-out change is archived the record is co-archived automatically — there is nothing to close by hand. Besides `--last`, only a `conclude` without `--hold` or a manual `speclink discuss archive <slug>` releases the flag. Forgot `--last`? The record simply stays live (the board labels it "promoted · on hold"); run `speclink discuss archive <slug>` once to close the series. A cut spun out under names other than the ones in its bold (renamed at propose time, or split into several changes) stays listed as not spun out: run `speclink discuss set-cut <slug> "<cut>" <change>...` to write the names it was really spun out under — an older record is fixed the same way. Do not re-conclude to change a cut's names: a re-conclusion flags every in-flight change this record spun out for re-ingest. Without `--hold` the record is archived along with the last of its changes, and any later cut needs a new discussion.
 
 **Archived by mistake?** (For example, `--last` went on a cut that was not the last one, and the record was co-archived with it.) Run `speclink discuss restore <slug>`: the record is live again with its content unchanged, and every verb works on it. The engine's error for spinning out from an archived record names the same verb. Then do the step that was blocked — spin out the next cut, or continue the discussion.
 
@@ -2298,10 +2398,11 @@ Check these before you end each turn:
 - [ ] Facts were verified with Grep/Read, not asked or guessed ("How to discuss").
 - [ ] A recommendation was given — the user can disagree ("Be direct").
 - [ ] The conclusion follows the Step 8 shape, and an abandoned discussion was discarded instead of left `open` (Step 9).
+- [ ] **Open the proposals** was offered only when everything was settled, and propose ran only on the user's choice (Step 9).
 
 ## Next steps
 
-Suggestions only. This skill NEVER invokes any of them — report where things stand and stop; the user decides what runs next.
+Suggestions only. This skill NEVER invokes any of them — report where things stand and stop; the user decides what runs next. The one exception is **Open the proposals** (Step 9): the user's choice runs propose in this conversation, and nothing after it.
 
 - The conclusion warrants its own change → `/speclink-propose --from-discussion <slug>` — one pass from the recorded conclusion to a full artifact set
 - It belongs in a change that already exists → `speclink discuss link <slug> <change>`, then `/speclink-ingest <change>` to fold it in and seal
@@ -2316,7 +2417,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -2329,6 +2430,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Detect drift between a Speclink change and the current codebase state. Reports time dormancy, broken design anchors, task collisions with external commits, and a single recommended next command.
 
@@ -2433,7 +2536,7 @@ Detect drift between a Speclink change and the current codebase state. Reports t
 
 When `/speclink-apply` is invoked on a dormant change, the apply skill SHOULD run drift analysis first and surface findings before tasks begin. A change is dormant when the `created` of its entry in `speclink list --json` is more than 5 days ago and its `modifiedAt` is more than 3 days ago. An entry with no `modifiedAt` is judged on `created` alone — say then that the last activity cannot be read. An entry with no `created` is not dormant. The trigger is guidance only and does not block apply from proceeding.
 
-(Threshold reasoning: AI-assisted work is daily-cadence, not weekly. A change created ≥5 days ago whose documents have not changed for ≥3 days is almost always genuine stagnation rather than normal pacing.)
+(Threshold reasoning: AI-assisted work is daily-cadence, not weekly. A change created more than 5 days ago whose documents have not changed for more than 3 days is almost always genuine stagnation rather than normal pacing.)
 
 **Guardrails**
 
@@ -2458,7 +2561,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -2470,6 +2573,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Scan the codebase for architectural improvements and turn the best ones into a recorded discussion. This is the mirror image of `/speclink-discuss`: there the user brings the topic, here the model brings the candidates. Everything downstream — rounds, conclusion, promote/link, archive — is the same discussion machinery.
 
@@ -2556,7 +2661,7 @@ Create the discussion record and write the scan into it as Round 1:
 speclink discuss new "<topic>" --slug improve-<scope> --kind improve
 ```
 
-**Record language**: run `speclink workflow-config show --json` and write the record — its topic, the Context, every round and the conclusion — in the language of its `locale` field (`cn` or null Simplified Chinese, `tw` Traditional Chinese, `ja` Japanese, `en` English; Simplified Chinese when the command fails). These stay in English: the field labels (`**Focus**:`, `**Position**:`, `**Ruled out**:`, `**Open**:` and the conclusion's labels), the fixed markers (the word `none`, the ``**cut N `change-name`**:`` heads, the **Capture to** values), the `improve-<scope>` slug, the `scan` mode label, command lines and code.
+**Record language**: run `speclink workflow-config show --json` and write the record — its topic, the Context, every round and the conclusion — in the language of its `locale` field (`cn` or null Simplified Chinese, `tw` Traditional Chinese, `ja` Japanese, `en` English; Simplified Chinese when the command fails). These stay in English: the field labels (`**Focus**:`, `**Position**:`, `**Ruled out**:`, `**Open**:` and the conclusion's labels), the fixed markers (the word `none`, `**Waits for**`, the ``**cut N `change-name`**:`` heads, the **Capture to** values), the `improve-<scope>` slug, the `scan` mode label, command lines and code.
 
 `--kind improve` marks the record as an improvement discussion (it is what the board and the discussion drawer show a badge for). The slug convention is `improve-<scope>` — `improve-store-layer`, `improve-cli-commands`. Write the Context once (what prompted the scan, the scope you settled on in Step 2 and why, what Step 1 excluded), then record the candidates as Round 1 with the mode label `scan`:
 
@@ -2606,6 +2711,7 @@ speclink discuss conclude improve-<scope> --stdin <<'CONCLUSION_EOF'
 - ... (one settled point per line — keep every detail, never trim)
 - **cut N `change-name`**: ... (one bullet per cut when the work is staged)
   - ... (that cut's details, one item each)
+  - **Waits for**: ... (only for a cut whose content cannot be written yet — what it waits for)
 **Rationale**: ... (the trade-off that drove it — a single paragraph)
 **Rejected alternatives**:
 - ... — ... (each candidate that lost — why, one per line)
@@ -2615,7 +2721,16 @@ speclink discuss conclude improve-<scope> --stdin <<'CONCLUSION_EOF'
 CONCLUSION_EOF
 ```
 
-Then fan out: `speclink discuss promote <slug>` (or `/speclink-propose --from-discussion <slug>`) for a new change, or `speclink discuss link <slug> <existing-change>` when the improvement belongs to a change already in flight. One scan can fan out into several changes — the record accumulates each name and is archived automatically when the last of them is archived and its conclusion is written. **When the conclusion stages the work — cut A now, cut B once A lands** — run `conclude` with `--hold` once: the record stays live past every middle cut's archive. The last cut is spun out with `--last` (`/speclink-propose --from-discussion <slug>` decides this from the conclusion's cut list and the record's `promoted_to`), which drops the flag so the last archive co-archives the record automatically — nothing to close by hand. Besides `--last`, only a `conclude` without `--hold` or a manual `speclink discuss archive <slug>` releases it; forgot `--last`, and the record just stays live until you run `speclink discuss archive <slug>` once. Without `--hold` the record is archived with the last of its changes, and any later cut needs a new discussion.
+When one cut is to spin out as several changes, its bold carries every change name, each in its own backticks (``**cut N `change-a` `change-b`**``) — `speclink plan` and the board count a cut as spun out by whether the names inside its bold are in `promoted_to`.
+
+**A cut that has to wait.** `/speclink-propose` writes every cut without the marker in one run. Mark a cut only when its content cannot be written yet, with an indented sub-point in that cut's details: `- **Waits for**: <what it waits for>`.
+
+- Mark it when its content depends on the result of a measurement that is not made yet, on what the user decides after trying an earlier cut, or on the release of an outside package or service. Mark it too when the user asked to see the proposals of the first cuts before the later ones are written: name the cuts the user has to see.
+- Do not mark it when it can only start after an earlier cut is finished, when it changes a file that an earlier cut also changes, or when it changes a requirement that an earlier cut also changes. Write that as an ordinary detail of the cut.
+
+When you present the conclusion, list the cuts that wait and what each waits for; no cut waits → do not mention waiting. Once the condition is met, the user runs `/speclink-propose --from-discussion <slug>` and names that cut. Do not re-conclude the discussion to remove the marker.
+
+Then fan out: `speclink discuss promote <slug>` (or `/speclink-propose --from-discussion <slug>`) for a new change, or `speclink discuss link <slug> <existing-change>` when the improvement belongs to a change already in flight. One scan can fan out into several changes — the record accumulates each name and is archived automatically when the last of them is archived and its conclusion is written. **When the conclusion plans several cuts, or a cut that has to wait**, run `conclude` with `--hold` once: the record stays live past every middle cut's archive. The last cut is spun out with `--last` (`/speclink-propose --from-discussion <slug>` decides this from the conclusion's cut list and the record's `promoted_to`), which drops the flag so the last archive co-archives the record automatically — nothing to close by hand. Besides `--last`, only a `conclude` without `--hold` or a manual `speclink discuss archive <slug>` releases it; forgot `--last`, and the record just stays live until you run `speclink discuss archive <slug>` once. Without `--hold` the record is archived with the last of its changes, and any later cut needs a new discussion.
 
 **The user rejects every candidate** → the scan still concluded something. Write the conclusion — that nothing here is worth doing, and why each candidate lost — and archive the record:
 
@@ -2662,7 +2777,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -2674,6 +2789,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Update an existing Speclink change — from a plan file or conversation context.
 
@@ -2854,7 +2971,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    Not:    - [ ]  [M] 3.2 Open the imported document …   (two spaces after the checkbox)
    ```
 
-   A misplaced marker is read as ordinary description text: the task silently counts as code work, "code tasks all complete" never becomes true, and apply stalls on a task no agent may check off. `speclink validate` reports it as an error.
+   A misplaced marker is read as ordinary description text: the task silently counts as code work, "code tasks all complete" never becomes true, and apply stalls on a task that only the user can complete. `speclink validate` reports it as an error.
 
    After creating each artifact, re-check status:
 
@@ -2969,6 +3086,12 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    - Artifacts created/updated
    - Names changed: every requirement or scenario name this update changed, one per line as `<old name> → <new name>` — leave this item out when no name changed
    - Validation result
+   - **What changes after this update**: each behavior a user or caller will see that this update added, changed or dropped, one per line — compare the delta specs as they stand when the update ends with the text step 4 read before the update. With `plain`, one sentence per behavior, never only the requirement name; with `technical`, the requirement names may stand. The delta specs did not change (only the tasks or the design did) → say that this update changed no behavior; the other three items still follow.
+   - **Not doing**: the scope the change rules out, from the design's Non-Goals — the proposal's when there is no design. None listed → say that no exclusions are listed.
+   - **Open questions**: how many the design's Open Questions holds, each listed when there are three or fewer. None → say that there are no open questions.
+   - **Hands-on work**: what each unfinished `[M]` task in the task list asks a person to do. None → say that there is nothing to do by hand.
+
+   Take the last three items from the artifacts as they stand when the update ends: the text step 6 read back with `speclink artifact cat`, and for an artifact that step 6, 7 or 8 wrote back after that read, the full text of its last write-back. The first item has its own source, named in its line. Report all four with either wording; only how you say them changes.
 
    Then state the suggestion from **Next steps** and STOP. NEVER invoke `/speclink-apply` yourself — starting implementation is the user's call, and this workflow is over once the summary is out.
 
@@ -3003,6 +3126,119 @@ Suggestions only. This skill NEVER invokes any of them — report where things s
 - The artifacts are updated and validated → `/speclink-apply <change-name>` to resume implementation
 - A linked discussion fed this change → `speclink discuss seal <slug>` first (step 10), then the same suggestion applies
 
+=== .agents/skills/speclink-lookup/SKILL.md ===
+---
+name: speclink-lookup
+description: "Use when someone asks what the specs say about a topic, or whether a change in flight is about to change it — answers in the conversation from the canonical specs, the active changes and the discussions, with a source on every statement."
+license: MIT
+compatibility: Requires speclink CLI.
+metadata:
+  author: speclink
+  version: "v1.78.0"
+  generatedBy: "Speclink"
+---
+
+## Antigravity (agy) harness adaptation
+
+- **User prompts**: map **AskUserQuestion tool** instructions to `ask_question` (when `ask_question` is unavailable or restricted by an active collaboration hook/mode, ask as plain text or follow the active pane protocol).
+- **Read-only guarantee**: do not modify workspace source files (`write_to_file`, `replace_file_content`, `multi_replace_file_content`, `edit_file`, `write_file`); run only read-only inspections and the `speclink` CLI verbs this skill requires.
+
+---
+
+**Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
+
+Answer a question from the spec set — what the canonical specs say about a topic, and whether a change in flight is about to change it — and reply in the conversation with a source on every statement.
+
+**Input**: A question after `/speclink-lookup` (e.g., `/speclink-lookup what do the specs say about OAuth login?`). The question names or implies a topic.
+
+**Prerequisites**: This skill requires the `speclink` CLI. If any `speclink` command fails with "command not found" or similar, report the error and STOP.
+
+**Read only.** This skill reads through speclink verbs and answers. It creates and changes no file and no record, and it does not read code: it answers what the specs say, not what the code does.
+
+**Steps**
+
+1. **List the changes in flight**
+
+   Run `speclink list --json`. For every change keep its `name`, its `deltaCapabilities` (the capabilities its delta specs add or rewrite — the field may be absent or empty) and its `worktree` object when it has one.
+
+2. **Match the question against names**
+
+   Pull 2-5 keywords from the question; when the question is not in English, add the English terms (capability names are English kebab-case). Run `speclink list --specs --json` and match the keywords against the canonical capability names, and against the change names and `deltaCapabilities` from step 1. A capability is a candidate when its name matches, or when it is in the `deltaCapabilities` of a change whose name matches.
+
+   - At least one name matches → continue with step 3.
+   - No name matches → run `speclink list --specs --json --detail` and match the keywords against the purpose summary of each spec; a spec whose summary matches is a candidate. Run it only in this case: it returns the summary of every spec.
+
+3. **Read the canonical specs**
+
+   Take the candidates that `speclink list --specs --json` listed. A candidate that it did not list is a capability that a change creates: it has no canonical spec yet, and step 4 reads its delta. Order the listed ones: the names that match the most keywords first, ties in the order the command listed them. Read the first 3 with `speclink show <capability> --item-type spec` (naming the type keeps a same-named change from answering instead). Every other canonical candidate goes into the answer by name, as not read.
+
+   No canonical candidate → skip this step.
+
+4. **Read the in-flight deltas**
+
+   For every change whose `deltaCapabilities` holds a candidate capability, run `speclink artifact cat specs/<capability> --change <name>`. Read at most 3 deltas, those on the capabilities you read in step 3 first; every other such change goes into the answer by name, as not read. When the list entry of the change carries a `worktree` object, run the command from its `worktree.path`: that copy is the one being worked on.
+
+   A delta is a proposal, not a rule in effect: it becomes canonical when the change is archived.
+
+5. **Search the discussions — only when the specs leave part of the question open**
+
+   - Steps 3 and 4 answer the whole question → skip this step.
+   - Otherwise → run `speclink discuss search <keyword>... --json`, then read at most 3 records with `speclink discuss show <slug>`, topic hits first; every other hit goes into the answer by its slug. Take decisions from the Conclusion of a record. A record without a Conclusion decides nothing: say that the topic is still under discussion.
+
+6. **Compose the answer**
+
+   Reply in the conversation. Put every statement in one of three source classes and name its source:
+
+   | Source | What to say about it | What to name |
+   | --- | --- | --- |
+   | canonical spec | in effect | the capability and the requirement title |
+   | change in flight | not in effect yet — it becomes canonical when the change is archived | the change and the capability |
+   | discussion | decided, not written into a spec yet | the slug |
+
+   - The canonical spec and a delta differ on the same point → give both: the rule now, and what it becomes when that change is archived.
+   - No canonical spec covers the topic, and a change in flight does → start the answer with one sentence that says no canonical spec covers it yet, then give what the change proposes as not in effect.
+   - A statement you cannot source → leave it out. Do not fill a gap from code, from general knowledge or with a guess.
+   - A `speclink` command failed → name the command and its error message, and say which part you did not check. Do not report that part as "not covered".
+   - Nothing answers the question → say that you found nothing, and list what you searched: how many canonical specs you compared the keywords against, the changes in flight you looked at (or that there are none), and the keywords of the discussion search.
+   - Never say that the specs do not cover a topic, or that a document is not a canonical spec, before step 2 listed the canonical specs.
+
+**Output**
+
+```
+## <topic>
+
+**In effect (canonical specs)**
+- <statement> — `<capability>`: <requirement title>
+
+**Not in effect yet (changes in flight)**
+- <statement> — change `<name>`, `<capability>`
+
+**Decided, not in a spec yet (discussions)**
+- <statement> — discussion `<slug>`
+
+**Searched**: <N> canonical specs compared · changes: <names, or none> · discussions: <keywords, or not searched>
+**Not read**: <names past a limit, or none>
+```
+
+Leave out a section that has no statement. When nothing answers the question, write the heading, one sentence that says so, and the `**Searched**` line.
+
+**Related skills** (suggestions only — this skill never starts another skill)
+
+- How a capability came to be, or why it is designed this way → `/speclink-trace`.
+- A guided walk through how to operate the system → `/speclink-manual`.
+
+**Guardrails**
+
+Check these before you answer:
+
+- [ ] Every statement names its source and sits in the right class; no delta and no discussion is presented as a rule in effect.
+- [ ] `speclink list --specs --json` ran before any sentence about what the specs do not cover.
+- [ ] At most 3 specs, 3 deltas and 3 discussion records were read; everything past a limit is named as not read.
+- [ ] The answer lists what was searched.
+- [ ] No file and no record was created or changed, and no code was read.
+
 === .agents/skills/speclink-manual/SKILL.md ===
 ---
 name: speclink-manual
@@ -3011,7 +3247,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -3022,6 +3258,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Generate a human-readable operating manual from the canonical specs, or walk the user through the system in conversation. The manual is a wiki-style set of Markdown pages under `speclink/manual/`, written for someone who joined today and only wants to know how to operate the system.
 
@@ -3232,7 +3470,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -3245,13 +3483,13 @@ metadata:
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
 
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
+
 Create a complete Speclink change proposal — from requirement to validated artifacts — in a single workflow.
 
 **Input**: The argument after `/speclink-propose` is the requirement description. Examples:
 
 - `/speclink-propose add dark mode`
-- `/speclink-propose fix the login page crash`
-- `/speclink-propose improve search performance`
 
 If no argument is provided, the workflow extracts requirements from conversation context or asks.
 
@@ -3277,17 +3515,17 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    Priority order: explicit requirement argument → `--from-doc` document → discussion document → plan file → conversation context.
 
-   a. **Argument provided** (e.g., "add dark mode") → use it as the requirement description, skip to deriving the change name below. A `--from-doc <path>` argument explicitly selects the document in (b); a `--from-discussion <slug>` argument explicitly selects the discussion document in (c).
+   a. **Argument provided** → use it as the requirement description, skip to deriving the change name below. A `--from-doc <path>` argument explicitly selects the document in (b); a `--from-discussion <slug>` argument explicitly selects the discussion document in (c).
 
-   b. **Document supplied directly** (`--from-doc <path>`, speclink enhancement):
+   b. **Document supplied directly** (`--from-doc <path>`):
    - This is a skill-text convention modelled on `--from-discussion`, not an engine flag — it changes no CLI syntax and requires nothing new from the engine.
    - When the user passes it, read that document and use it as the requirement source: its title or opening statement gives the requirement description, its content feeds Why, What Changes, Capabilities, and Impact. **No existing discussion is needed** — this is the path for building a proposal straight from a plan the user brought, without going through `/speclink-discuss` first.
    - The document is consumed, not grilled: itemized challenge of its claims belongs to `discuss`. Never edit the user's original document.
-   - **Leave a provenance line.** A proposal built from `--from-doc` carries one line `Source doc: <path>` in its Why or Impact section, naming the document it came from — a `--from-discussion` proposal gets its origin recorded by the link, and this line is the `--from-doc` counterpart. Skill-text convention only; the engine records nothing for you.
+   - **Leave a provenance line.** A proposal built from `--from-doc` carries one line `Source doc: <path>` in its Why or Impact section, naming the document it came from — a `--from-discussion` proposal gets its origin recorded by the link, and this line is the `--from-doc` counterpart.
    - `--from-doc` outranks (c) and (d): when it is present, do not go hunting for a discussion record or a plan file.
    - When the user did not pass `--from-doc`, this entry does not apply at all — requirement-source determination runs through (a), (c), (d) and (e) with no extra file reading.
 
-   c. **Discussion document available** (speclink enhancement):
+   c. **Discussion document available**:
    - List recorded discussions:
      ```bash
      speclink discuss list --json
@@ -3296,9 +3534,10 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
      ```bash
      speclink discuss show <slug> --json
      ```
-   - If a candidate discussion exists, use the **AskUserQuestion tool** to confirm using it (Option 1: this discussion, Option 2: another source). When confirmed, extract from the record — the `content` field of the `speclink discuss show <slug> --json` output:
+   - The user passed `--from-discussion <slug>` → use that discussion without asking. You found the discussion yourself → use the **AskUserQuestion tool** to confirm using it (Option 1: this discussion, Option 2: another source). Then extract from the record — the `content` field of the `speclink discuss show <slug> --json` output:
      - `## Conclusion` → **Decision** becomes the requirement description; **Rationale** becomes the proposal Why; **Capture to** routing guides which artifacts to emphasize.
      - The `## Context` section and the accumulated `### Round N` entries → context for What Changes, Capabilities, and Impact (the rounds' **Ruled out** lines name the alternatives already eliminated — don't re-propose them).
+   - The conclusion plans cuts → read step 5b before you create a change: it decides which cuts this run writes, and it creates all their changes before the first proposal.
    - **Follow the `Source doc:` line.** If the discussion's `## Context` carries a line `Source doc: <path>`, read that original document as well — the record stores only the decision diff, so the underlying plan lives in that file. Synthesize the two with **overlay semantics**: the document is the base layer, the discussion is the winning layer.
      - **Decided in the discussion** → the discussion wins. It is newer and it was stress-tested against the codebase.
      - **Untouched by the discussion** → the document's content carries over into the proposal as-is.
@@ -3306,7 +3545,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
      Worked example: the document proposes SSE plus three-times retry; the discussion ruled out SSE in favour of WebSocket and never touched retry → the proposal is WebSocket plus three-times retry, and SSE appears nowhere in it.
 
-     Do not re-grill the document here — itemized challenge of a document's claims is `discuss`'s job; propose only consumes it, synthesizing or adopting verbatim. Never edit the user's original document.
+     Do not re-grill the document here — propose only consumes it, synthesizing or adopting verbatim. Never edit the user's original document.
 
      If the Context has no `Source doc:` line, this step is skipped entirely: the from-discussion flow reads only the record, with no extra file reading.
    - If no discussion exists or the user declines → fall through to (d).
@@ -3329,7 +3568,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    - If context is insufficient, use the **AskUserQuestion tool** to ask what they want to build
 
    From the resolved description, derive a kebab-case change name (e.g., "add dark mode" → `add-dark-mode`).
-   Do not keep archive-style date prefixes in active change names. If the source name starts with `YYYY-MM-DD-`, strip that date prefix before running `speclink new change`; archived change names and directories are historical references, not active names to reuse.
+   If the source name starts with `YYYY-MM-DD-`, strip that date prefix before running `speclink new change`; archived change names and directories are historical references, not active names to reuse.
 
    Do not continue past this step until you know what the user wants to build. This is the one point where a missing requirement stops the workflow; from step 2 on, prefer reasonable decisions over questions (step 8c).
 
@@ -3380,15 +3619,30 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    speclink new change "<name>" --schema <chosen> --agent agy --from-discussion <slug>
    ```
 
-   **Is this the last cut the conclusion planned? Then add `--last`.** A discussion whose conclusion stages several cuts (cut A now, cut B once A lands, …) was concluded with `--hold`, and the engine has no way to tell the final cut from a middle one — you do. Before running the command, read the record's `## Conclusion` **Decision** for the list of planned cuts (cut 1 / cut 2 / ..., cut A / cut B, or any similar enumeration) and the frontmatter's `promoted_to` for the cuts already spun out — both are in the `content` field of `speclink discuss show <slug> --json` — then decide:
+   **Match the change name against the conclusion's cuts first.** When the record's `## Conclusion` **Decision** plans cuts, read the change names inside each cut's bold (``**cut N `change-name`**``) — the `content` field of `speclink discuss show <slug> --json` has them — and compare them with the name you are about to create. `speclink plan` and the board count a cut as spun out only by whether the names inside its bold are in `promoted_to`, so a cut whose names do not match stays listed as not spun out. Then:
 
-   - The change you are creating is the **final cut the conclusion planned** → pass `--last`:
+   - The name is inside a cut's bold → create the change as below.
+   - The name replaces the name a cut planned, or you are splitting one cut into several changes → first write that cut's whole list into its bold (for a split, every name you will create), then create the change; for a split, only the last piece gets `--last`, as below:
+
+     ```bash
+     speclink discuss set-cut <slug> "cut 3" add-x-core add-x-ui
+     ```
+
+     The verb prints the names it replaced on its `Was:` line; name them in the closing summary.
+   - The name belongs to no cut of the conclusion → create the change as usual, and say in the closing summary that it is a change outside the conclusion that counts toward no cut.
+
+   Do not re-conclude the discussion to change a cut's names: a re-conclusion flags every in-flight change this record spun out for re-ingest. A cut that was spun out earlier under other names is fixed the same way — run `speclink discuss set-cut` with the names it was really spun out under. The conclusion plans no cuts → skip this match.
+
+   **Is this the last cut the conclusion planned? Then add `--last`.** A discussion whose conclusion plans several cuts was concluded with `--hold`, and the engine has no way to tell the last cut from another one — you do. The last cut is the one that leaves no planned cut to spin out once its change exists; its number does not matter. Before running the command, read the record's `## Conclusion` **Decision** for the list of planned cuts (cut 1 / cut 2 / ..., cut A / cut B, or any similar enumeration) and the frontmatter's `promoted_to` for the cuts already spun out — both are in the `content` field of `speclink discuss show <slug> --json` — then decide:
+
+   - No planned cut is left after this change → pass `--last`:
 
      ```bash
      speclink new change "<name>" --schema <chosen> --agent agy --from-discussion <slug> --last
      ```
 
-   - You are **splitting one planned cut into several changes** at propose time → only the last piece of the split gets `--last`; every earlier piece is spun out without it.
+   - A planned cut is left, one marked `**Waits for**` included → do not pass it. The run that writes the last of them passes it.
+   - You are **splitting one planned cut into several changes** at propose time → only the last piece of the split gets `--last`, and only when no other cut is left; every earlier piece is spun out without it.
    - The conclusion planned **no staged cuts** (a single change) → do not pass it. (The record carries no hold, so the flag would be a harmless no-op — but "not passed" is the rule.)
 
    What `--last` does: the engine drops the record's `hold: true` line in the same write that accumulates `promoted_to`, so when the last spun-out change is archived, the discussion is co-archived automatically — nobody has to remember to close the series. Passing it on a cut that was **not** the last is the one mistake to avoid: the record would be co-archived when the last in-flight change is archived, and spinning out the next cut then needs the record moved back out of the archive.
@@ -3396,6 +3650,80 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    Run `speclink discuss restore <slug>` to move it back: the record is live again with its content unchanged (the engine's error message names the same verb).
 
    Forgetting it is cheap: the record stays live, the board shows it as "promoted · on hold", and one `speclink discuss archive <slug>` closes the series by hand.
+
+5b. **Several cuts: write them all in this run**
+
+The conclusion plans no cuts, there is no discussion, or the user wants a change that belongs to no cut → create one change and go on with step 6. Of this step, only **A requirement that another change also changes** applies then.
+
+The conclusion plans cuts → this step decides which of them this run writes and in which order. Steps 2 to 4 run for each cut before its change is created, steps 6 to 11 for each change after all of them exist, and step 12 once at the end. The change names are the names in each cut's bold.
+
+**Choose the cuts.** Read the cuts in the **Decision** and the changes in `promoted_to`, as step 5 does for the last cut. A cut waits when its details have a `**Waits for**` line.
+
+First take the cuts that an earlier run left unfinished. Look at each change in `promoted_to` whose `stage` in `speclink plan --json` is `proposed`; an archived one or one whose work has started is not touched. All three of these hold → the cut is finished; one does not → write what is missing in this run, without running `speclink new change` for it again:
+
+- Every artifact in `applyRequires` of `speclink status --change "<name>" --json` is `done`.
+- Its proposal has no placeholder. `speclink discuss promote` leaves one with `TBD` in it, and the status still says `done` → write that proposal again, with a write-back.
+- `speclink validate "<name>"` passes.
+
+Then choose among the cuts that are not spun out:
+
+| The user named | Cuts not spun out | This run writes |
+| --- | --- | --- |
+| no cut | at least one has no `**Waits for**` line | every cut without the line |
+| no cut | each of them has the line | list what each cut waits for and ask once which of them can be written now. The user picks none → none of them |
+| one or more cuts | any | only the named cuts. A named cut that has the line counts as one whose condition is met |
+
+- Do not ask how many cuts to write.
+- A cut without the line is written now; do not decide on your own that it has to wait. The order in which the changes start, a file that two cuts both change and a requirement that two cuts both change are no reason to stop: a prerequisite delays the implementation, not the documents.
+- The user named cuts → finish only the named ones of the unfinished cuts too.
+- Nothing to write and nothing to finish → say so and end the workflow without creating a change.
+
+**Create every change first, one at a time.** Do it in the main conversation, in cut order and before you write any document:
+
+1. Create each change with the command of step 5. Start a `speclink new change` only after the one before it has ended: never run two at the same time. When they run at the same time, the record's `promoted_to` keeps only one of the changes, and the others stay listed as not spun out.
+2. When all of them exist, record the prerequisites that the conclusion names, the way the **Pending-change landscape check** does. Include a cut of an earlier run whose prerequisite only exists now.
+   - The prerequisite is archived → it is met; record nothing.
+   - The prerequisite is not spun out → there is nothing to record yet: the verb refuses a name that is not an active change. Write the cut all the same, and say so in the closing.
+
+A creation fails, also because the name is taken → report its error word for word, skip that cut and every cut that depends on it, create the rest, and pass `--last` to none of them. Do not suggest continuing the other change, as step 5 does for a single change.
+
+**Write the documents.** Write the cuts yourself in the main conversation, one after the other, in cut order: steps 6 to 11 for one cut, then for the next.
+
+- A cut that needs a later one goes after it: the later one is its prerequisite, or a design decision that it has to use, for example the name of a new command or a data format, is made there.
+- Two cuts need a decision of each other → settle the shared names and formats first, then write both in cut order.
+- Start a cut only when the documents of its prerequisites are written and pass `speclink validate`. This holds for the prerequisites that this run writes; one outside this run stops nothing.
+- A cut cannot be finished — a fact is missing that neither the code nor the user can give, or its validation still fails after your fix → stop that cut and the cuts that depend on it, keep what is written, and write all the others before you close.
+
+**A requirement that another change also changes.** This holds for every change, also when the conclusion plans no cuts. Before you write a requirement under `## MODIFIED Requirements`, find the other active changes whose `deltaCapabilities` in `speclink list --json` name the same spec — the cuts written before this one, and changes that have nothing to do with this discussion. Read the delta of each with `speclink artifact cat specs/<capability> --change "<other>"`, from its `worktree.path` when its entry has one. One of them changes the same requirement → it is a prerequisite: record it with `speclink change depends`, and write yours by what it does to the requirement. More than one does → build on the one written last, which holds the edits of the others.
+
+| Its operation | How to write yours |
+| --- | --- |
+| MODIFIED | copy the whole requirement block from its delta and change that; the `BEFORE` note describes its version |
+| ADDED or RENAMED | do not modify that requirement, under its old name or its new one: write this behavior as an ADDED requirement with another name |
+| ADDED or RENAMED, and this behavior cannot stand as a requirement of its own | stop this change and report that it waits until the other one is archived |
+| REMOVED | do not modify that requirement. This behavior is still needed → write it as an ADDED requirement with another name |
+
+The other change already depends on this one → record nothing and build on the canonical spec: the check before its first task adds your text to it.
+
+At archive, the later change replaces the whole requirement with its own text. A text built on the canonical spec would drop what the other change wrote, and `speclink validate` does not report it.
+
+**Check the cuts against each other.** When every cut is written, read the documents of each change back with `speclink artifact cat` and check:
+
+- The same command, field, file or concept has the same name in every proposal.
+- No work is claimed by two changes, and none is left out because each of them points to the other.
+- `requirementOverlap` in `speclink plan --json`, the entries between two changes of this run: none has `conflict` true, and where both operations are MODIFIED, the text of the later change holds the edit of the earlier one.
+
+Fix what does not match yourself, with a write-back, and run `speclink validate` again for each change you fixed. Change only the changes of this run: a `conflict` with another change → tell the user, as the landscape check says.
+
+**Close once.** When every cut is written, present in this order:
+
+1. The summary of step 12, once for each change of this run.
+2. **Waiting cuts**: the number, the change name and what it waits for, for each cut that has the line and is not spun out. Once the condition is met, the user continues with `/speclink-propose --from-discussion <slug>` and names that cut. The line names nothing → the cut waits all the same: say that the conclusion does not say what it waits for.
+3. **Cuts not written**: each other cut that is not spun out or not finished, and why — the user did not name it, its creation or its validation failed, a fact is missing, or it depends on such a cut.
+4. The landscape check: judge the prerequisites once for each change of this run, then present the order once. Name each prerequisite that is not recorded because its cut is not spun out.
+5. The question whether to commit the documents (step 12), once for all changes of this run.
+
+Leave a list out when it is empty.
 
 6. **Write the proposal**
 
@@ -3543,8 +3871,8 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
      speclink instructions <artifact-id> --change "<name>" --json
      ```
    - The instructions JSON includes:
-     - `context`: Project background (constraints for you - do not include in output)
-     - `rules`: Artifact-specific rules (constraints for you - do not include in output)
+     - `context`: Project background
+     - `rules`: Artifact-specific rules
      - `template`: The structure to use for your output file
      - `instruction`: Schema-specific guidance
      - `outputPath`: where the engine stores the artifact — for display only; every write goes through `speclink new artifact`
@@ -3564,7 +3892,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
      Not:    - [ ]  [M] 3.2 Open the imported document …   (two spaces after the checkbox)
      ```
 
-     A misplaced marker is read as ordinary description text: the task silently counts as code work, "code tasks all complete" never becomes true, and apply stalls on a task no agent may check off. `speclink validate` reports it as an error.
+     A misplaced marker is read as ordinary description text: the task silently counts as code work, "code tasks all complete" never becomes true, and apply stalls on a task that only the user can complete. `speclink validate` reports it as an error.
    - Write the artifact via CLI (the CLI handles directory creation and format validation):
 
      For **design** or **tasks**:
@@ -3585,6 +3913,8 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
      If the command fails with a validation error, fix the content and retry.
 
+     Before you write a MODIFIED requirement, look for another active change that also changes it, as step 5b says under **A requirement that another change also changes**.
+
      Every later fix in this workflow — the self-review (step 9), the analyze loop (step 10), a failed validation (step 11) — changes an artifact through a write-back (see **Write-back** above the steps).
 
      **The `--new` flag declares a new capability.** A capability the canonical specs do not carry yet is refused by default, and the error lists up to three similar existing names with their Purpose lines. Always run the command without `--new` first; only when it refuses AND you have confirmed the suggestion list holds no synonym of your capability, re-run the same command with `--new` appended to declare it as genuinely new. If a suggested name IS the same capability, reuse that exact name instead of declaring a new one.
@@ -3594,7 +3924,6 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    b. **Continue until all `applyRequires` artifacts are complete**
    - After creating each artifact, re-run `speclink status --change "<name>" --json`
    - Check if every artifact ID in `applyRequires` has `status: "done"`
-   - Stop when all `applyRequires` artifacts are done
 
    c. **An artifact needs input you do not have** → prefer a reasonable decision that keeps the momentum; only when the context is critically unclear, use the **AskUserQuestion tool** to clarify, then continue with creation.
 
@@ -3628,7 +3957,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    - Are boundary conditions defined (empty input, max limits, error cases)?
    - Could "the system" refer to multiple components? Be explicit.
 
-   **Check 5: Durable Handoff Review** (run before the CLI analyzer)
+   **Check 5: Durable Handoff Review**
 
    This change has to survive being handed to another agent. Reject and fix any of the following:
    - **File-path-only tasks**: a task whose entire description is "edit file X" with no behavior, contract, or verification target. File paths are locator context — the task still describes what is observably true when complete.
@@ -3636,7 +3965,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    - **Vague acceptance criteria**: success conditions like "works correctly", "behaves as expected", "handles edge cases" without naming the observable behavior or the verification target (test name, CLI invocation, analyzer rule, manual assertion).
    - **Missing scope boundaries on non-trivial work**: design lacking explicit "in scope" / "out of scope" lines for any change that touches more than one subsystem or introduces new behavior. Trivial artifact-only edits may skip this; runtime, build, or tooling effects may not.
 
-   Fix every failure with a write-back (see **Write-back**) using the existing context before running the CLI analyzer. If a failure cannot be fixed without new input from the user, surface it explicitly rather than papering over it.
+   Fix every failure using the existing context. If a failure cannot be fixed without new input from the user, surface it explicitly rather than papering over it.
 
 10. **Analyze-Fix Loop** (max 2 iterations)
    1. Run `speclink analyze <change-name> --json`
@@ -3659,19 +3988,34 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
 12. **End the workflow**
 
-    Show summary:
+    Show the summary below. This run wrote cuts of a conclusion → close as step 5b says, with one summary for each change.
     - Change name and location
     - The chosen schema — show `no-spec-change` as "no-spec-change (no spec changes)"
     - List of artifacts created
     - Validation result
+    - **What will change**: each behavior a user or caller will see differently, one per line, from every requirement the delta specs add, modify, remove or rename. With `plain`, one sentence per behavior, never only the requirement name; with `technical`, the requirement names and their specs may stand. Schema `no-spec-change` → say that the change alters no promised behavior; the other three items still follow.
+    - **Not doing**: the scope the change rules out, from the design's Non-Goals — the proposal's when there is no design. None listed → say that no exclusions are listed.
+    - **Open questions**: how many the design's Open Questions holds, each listed when there are three or fewer. None → say that there are no open questions.
+    - **Hands-on work**: what each `[M]` task in the task list asks a person to do. None → say that there is nothing to do by hand.
+
+    Take the last four items from the artifacts as they stand when the workflow ends: the text step 9 read back with `speclink artifact cat`, and for an artifact that step 9, 10 or 11 wrote back after that read, the full text of its last write-back — not from memory. Report all four with either wording; only how you say them changes. They add no question to the user.
 
     Inform the user that the change is ready and that running `/speclink-apply <change-name>` when ready will start implementation.
-
-    If you are currently in Codex Plan Mode, also remind the user to switch the session to normal mode before running `/speclink-apply <change-name>`. This is only a reminder: do not try to use ExitPlanMode or EnterPlanMode, do not ask whether to switch modes, and do not invoke apply.
 
     The propose workflow ENDS here. Do not invoke `/speclink-apply`, and do not call **AskUserQuestion** to ask whether to apply. This behavior is identical across Auto Mode, interactive mode, and any other agent mode.
 
     After the summary, run the **Pending-change landscape check** below before presenting Next steps.
+
+    **Then ask once whether to commit the documents**, after the landscape check and before the Next steps. One question covers every change of this run. The workspace has no git, no change of this run is finished, or nothing of this run is uncommitted → skip it.
+
+    1. Sort the uncommitted files (`git status --porcelain --untracked-files=all`). To commit: the documents of the changes this run finished, and the record of the source discussion. Not included, and shown as such: the documents of a change that is not finished, every other discussion record and every other file.
+    2. Output both lists and the full commit message as visible text before you ask.
+       - **Subject**: check the project's instruction files (for example, `CLAUDE.md` or `AGENTS.md`). They state a commit convention → write the subject in its format and its language, from the summary: the first sentence of the proposal's Why section (Problem or Summary when Why is absent). They state none, or nothing that says how a subject looks (for example, only "write clear messages") → `speclink(<change-name>): <summary>`. Do not infer a convention from past commits: they can mix formats. Several changes → the summary says in one sentence what they do together, and the subject without a convention is `speclink(<discussion-slug>): <summary>`.
+       - **Body**: the body that the convention asks for, if any, then one `Change: <change-name>` line for each change.
+    3. Ask with the **AskUserQuestion tool** (not available → as plain text, and wait): **Commit the documents**, or **Leave them uncommitted**.
+    4. The user picks the commit → `git add` each listed file on its own, then commit those files alone with `git commit -m "<message>" -- <the listed files>`, and show the commit. Do not push, and do not run `speclink change landed`: no code landed. The commit fails → report git's message word for word; the documents stay in the workspace.
+
+    After either answer, present the Next steps. Do not ask whether to start the implementation. A change of this run is not finished → say that its documents are only in this checkout, while the discussion record already names it: finish it and commit it here before anyone goes on with the discussion in another checkout.
 
 ---
 
@@ -3679,7 +4023,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
 | What You're Thinking                                          | What You Should Do                                                                    |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| "The requirements are clear enough, no need for discuss"      | Fine if true — but check you're not skipping because you're lazy                      |
+| "The requirements are clear enough, no need for discuss"      | Fine when step 1 told you what the user wants to build. It did not → ask in step 1, before you create the change |
 | "This artifact isn't needed for this change"                  | Check `applyRequires` — if it's in the dependency chain, create it                    |
 | "The spec doesn't need scenarios, the requirement is obvious" | Obvious to you now. Write scenarios for the implementer who doesn't have your context |
 | "I'll keep the design brief, code will be self-explanatory"   | Design exists so implementers don't reverse-engineer intent. Be specific              |
@@ -3688,7 +4032,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
 ## Pending-change landscape check
 
-Run this check after the summary, right before presenting the Next steps below.
+Run this check after the summary; the rest of step 12 and the Next steps come after it.
 
 1. Run `speclink list --json` for the active change names and their task counts (`totalTasks`). The change just created counts.
 2. **Only one active change** (the one just created) → skip the rest of this check; the Next steps edges below already cover it.
@@ -3706,7 +4050,7 @@ Run this check after the summary, right before presenting the Next steps below.
    - **Policy off** → one recommended order: the `changes` array in its given order, one at a time.
    - `next` is the first change that is ready to start; `skipped` lists changes whose metadata could not be parsed — name them so the user can repair them.
    - For each change whose `archiveAfter` is non-empty, add one line: "When archiving, <change> must come after <archiveAfter names>." — an archive-order note only; it never delays a start.
-6. The check is suggestions only — report the waves or the order and stop; never invoke any skill automatically.
+6. The check is suggestions only — report the waves or the order, then go on with the rest of step 12; never invoke any skill automatically.
 
 ## Guardrails
 
@@ -3717,6 +4061,7 @@ Check these before you present the Next steps:
 - [ ] Every manual task carries `[M]` right after the checkbox, before the task number (step 8).
 - [ ] The change was created with the schema step 4 chose, and a case the rules could not decide was asked, not guessed (step 4).
 - [ ] `speclink validate` passed (step 11).
+- [ ] The conclusion plans cuts → every cut this run had to write is written, and the closing names the ones that wait (step 5b).
 - [ ] The landscape check ran when two or more changes are active, and each prerequisite it found was recorded with `speclink change depends`.
 
 ## Next steps
@@ -3735,7 +4080,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -3748,7 +4093,9 @@ metadata:
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
 
-Run both quality stations over one change as a single pass that pauses after every round: `/speclink-review` and `/speclink-verify` each do their checking WITHOUT stamping, then this skill reports both stations' findings together and STOPS for the user's call on what to fix, when to stamp, and whether to archive. Nothing is fixed, stamped or archived without their answer. Use this when both stations are known up front to be in play. Running only one station does not go through this skill — call that station directly and let it keep its own stamp-when-clean default and its own way of sending sub-agents.
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
+
+Run both quality stations over one change as a single pass that pauses after every round: `/speclink-review` and `/speclink-verify` each do their checking WITHOUT stamping, then this skill reports both stations' findings together and STOPS for the user's call on what to fix, when to stamp, and whether to archive and commit. Nothing is fixed, stamped, archived or committed without their answer. Use this when both stations are known up front to be in play. Running only one station does not go through this skill — call that station directly and let it keep its own stamp-when-clean default and its own way of sending sub-agents.
 
 **Input**: Optionally specify a change name after `/speclink-quality` (e.g., `/speclink-quality add-auth`). If omitted, check if it can be inferred from conversation context. If vague or ambiguous, resolve it BEFORE step 1: run `speclink list --json` and prompt with the available changes, then pass the same name to every station call.
 
@@ -3758,7 +4105,7 @@ Run both quality stations over one change as a single pass that pauses after eve
 
 **What this skill owns**
 
-The ORDER of the two stations, the moment their sub-agents go out, the pause that ends every round, and the main-branch comparison before the first round (step 1) — nothing else. What each station checks, how it freezes its scope, what its briefs say, how it records its ticket, how it triages findings and what its stamp means all belong to `/speclink-review` and `/speclink-verify` — this document never restates them, and when it appears to disagree with a station's own instructions, the station wins. Follow each station's skill as written; this skill only decides when each step of a station runs, when the sub-agents are sent, which exit a station takes, and when to hand the decision back to the user.
+The ORDER of the two stations, the moment their sub-agents go out, the pause that ends every round, the closing options of that pause (steps 4 and 8), and the main-branch comparison before the first round (step 1) — nothing else. What each station checks, how it freezes its scope, what its briefs say, how it records its ticket, how it triages findings and what its stamp means all belong to `/speclink-review` and `/speclink-verify` — this document never restates them, and when it appears to disagree with a station's own instructions, the station wins. Follow each station's skill as written; this skill only decides when each step of a station runs, when the sub-agents are sent, which exit a station takes, and when to hand the decision back to the user. For a closing option that archives or commits, this skill decides when it is offered, what is on screen before it and what a failure stops; the archive and the commit themselves are the steps of `/speclink-commit`, run as written there.
 
 **Why the order matters**
 
@@ -3766,7 +4113,7 @@ A station's stamp freezes the content fingerprint of the files in its scope. Eve
 
 **Why every round pauses**
 
-Which findings are worth fixing, and whether the change is ready to stamp, are the user's calls — not this skill's. So every round ends the same way: report both stations, then stop and ask. Never fix a finding, stamp a station or recommend your way past a decision on your own initiative. A clean round is not an exception: "both stations green" is something to report and wait on, like everything else.
+Which findings are worth fixing, and whether the change is ready to stamp, are the user's calls — not this skill's. So every round ends the same way: report both stations, then stop and ask. Never fix a finding, stamp a station or recommend your way past a decision on your own initiative. A clean round is not an exception: "both stations green" is something to report and wait on, like everything else. The one exception is an answer the user gives at a pause: **Fix until clean** (step 4) answers the rounds after it in advance, and step 6 says when the pause comes back.
 
 **Entry condition**: the change's code tasks are all complete (`codeRemaining` is 0 in the apply payload; `[M]` manual tasks are excluded and may still be open — say so in the report when they are). That is the stations' own precondition — when it is not met, each station shows its own behavior (review refuses and stops; verify reports a mid-flight check-in instead of landing a ticket): relay that outcome verbatim. This skill adds no gate of its own, never pre-checks on the stations' behalf, and never swallows a station's error.
 
@@ -3780,7 +4127,9 @@ Which findings are worth fixing, and whether the change is ready to stamp, are t
    - The current branch (`git branch --show-current`) is the main branch, or no main branch can be found → continue without a pause.
    - Otherwise find the fork point with `git merge-base HEAD <main>`, then make two lists: the files the main branch changed since it (`git diff --name-only --no-renames <fork-point> <main>`), and the files this branch changed since it — committed and uncommitted changes to tracked files (`git diff --name-only --no-renames <fork-point>`) plus new files that git does not track yet (`git ls-files --others --exclude-standard`).
    - The two lists share no file → continue without a pause.
-   - They share files → pause before any station runs: list the shared files, say that a rebase after the stamps would turn them stale and that a new stamp re-runs both stations from a first round, and recommend rebasing onto the main branch (or merging it in) first, with the change's files committed beforehand (new files included). Wait for the user's answer (see **Asking the user**) before you continue.
+   - They share files, on the `speclink/<change-name>` branch of a linked worktree → list the shared files and continue without a question.
+     Say in one sentence that `/speclink-worktree-merge` checks these files when it merges, so a rebase does not cost the stamps.
+   - They share files, on any other branch → pause before any station runs: list the shared files, say that a rebase after the stamps would turn them stale and that a new stamp re-runs both stations from a first round, and recommend rebasing onto the main branch (or merging it in) first, with the change's files committed beforehand (new files included). Wait for the user's answer (see **Asking the user**) before you continue.
    - The user rebased or merged → before you run `speclink review prepare`, make sure the change's files, new files included, are committed: it records every uncommitted file as dirty at start, and the first round would then stop with `needsInput` on the change's own files. Files still uncommitted → ask the user to commit them, or commit them on the user's say-so. Then find the new fork point with `git merge-base HEAD <the-branch-rebased-onto-or-merged>` and move the stations' starting point to it with `speclink review prepare "<change-name>" --base "<new-fork-point>"` — otherwise the first round counts the main branch's own changes as this change's. If it fails, report its error and the fork point, and run that line again once the cause is cleared, before any station runs.
 
    This skill compares and recommends: it never rebases, merges or pushes on its own. After the user rebases or merges, its only follow-ups are the commit check and the starting-point reset above.
@@ -3797,40 +4146,115 @@ Which findings are worth fixing, and whether the change is ready to stamp, are t
 
    Once all three have reported, finish `/speclink-review` steps 6–9 (present, triage, record the round), then `/speclink-verify` steps 10–13 (report, triage, record the round): the review ticket is written first, the verify ticket second. At each station's closing question, take the **stop without stamping** exit — the tickets and their frozen snapshots stay for the rounds that follow. A clean pass takes the same exit; each station's own quality-timeline exception covers it.
 
-   Do not ask the user anything between the two stations: apart from step 1's main-branch comparison, which runs before any station starts, this skill's only pause is step 4, and it takes priority over the stations' own closing questions.
+   Do not ask the user anything between the two stations: apart from step 1's main-branch comparison, which runs before any station starts, this skill's only pause before the stamps is step 4, and it takes priority over the stations' own closing questions. After the stamps, step 8 asks only when the files came out different.
 
 4. **Stop and ask — the round's pause**
 
-   Both stations have reported. Summarize their findings TOGETHER — grouped by station, must-fix separated from the rest — and keep the review station's opening line that names the review rules it applied, plus each station's **Sub-agent model** line (the review one right after the rules line). List on their own, ahead of everything else, the findings whose fix would touch an artifact (specs, design, tasks): the user decides those first, and the stations' verification gates say how such a fix is handled. Then STOP: put the next step to the user (see **Asking the user**). Make no edits before the answer arrives.
+   Both stations have reported. Summarize their findings TOGETHER — grouped by station, must-fix separated from the rest — and keep the review station's opening line that names the review rules it applied, plus each station's **Sub-agent model** line (the review one right after the rules line). List on their own, ahead of everything else, the findings whose fix would touch an artifact (specs, design, tasks): the user decides those first, and the stations' verification gates say how such a fix is handled. When the fix adds a task or changes what a Requirement means, show under it the tasks to add and the Requirements to change, as the gate says: the user's answer authorizes them. A severe problem that a station left out of its ticket, because the fixes did not cause it, is listed here too, word for word: no ticket holds it. Then STOP: put the next step to the user (see **Asking the user**). Make no edits before the answer arrives.
 
    The options:
 
-   - **Fix everything** — every finding from both stations.
+   - **Fix everything** — every finding from both stations, the listed tasks and Requirement changes included.
+   - **Fix until clean** — offer this option only when the round left at least one must-fix finding. This round and every later round count as a **Fix everything** answer, fixes that add a task or change what a Requirement means included, until both stations have no must-fix finding or a stop in step 6 applies. The option's description says so.
    - **Fix a selection** — the user names which ones; the rest stay in the tickets, unfixed.
+   - **Validate what is fixed** — offer this option only when a **scope changed** stop led to this pause and chosen fixes are in place. It passes both stations' **Verification gate** on those fixes and goes to step 6. The finding that stopped the run stays in its ticket, unresolved, and does not count as passed on; that fix is first handled as the gate says for a fix that stopped halfway, and its `[M]` tasks stay as they are.
    - **Fix nothing and stop** — end the pass right here. Both stations already left through their **stop without stamping** exit, so both tickets and their frozen snapshots stay on disk, no stamp lands, and nothing is archived.
    - **Go to the closing stamps** — offer this option ONLY when both stations' must-fix sets are empty. While any must-fix is outstanding it is not on the menu: must-fix-cleared-before-the-stamp is the stations' rule and this skill does not route around it. When must-fix findings the user passed on still sit in a ticket, the option must say so up front: that station's stamp lands **with reservations** (the station's `--accept`), and choosing the option here IS the explicit say-so the stations require — never presume it from anything less. Leftover SUGGESTION-level findings are not reservations: a station whose ticket carries only SUGGESTIONs stamps clean, no authorization needed. When the repository has CI configuration (for example, workflow files under `.github/workflows/`, a `.gitlab-ci.yml` file or a `.circleci/` folder), the option's description adds: "Recommended: commit and push first, then confirm that CI passed on every platform for that commit — a fix for CI after the stamps turns them stale." This adds no question and no option, and the skill neither pushes nor checks CI status itself.
 
-   Options with nothing to act on simply do not appear — a round where both stations found nothing offers the last two.
+   Options with nothing to act on simply do not appear — a round where both stations found nothing offers **Fix nothing and stop** and the closing options.
 
-   **Top-severity findings left unfixed are confirmed here, once.** When the answer — **go to the closing stamps**, or **fix a selection** — leaves must-fix findings of the top severity unfixed, list each one verbatim and ask once whether to accept them (see **Asking the user**). Only a yes goes on; a no returns to the options above. Every later `/speclink-review` call in this run then states that the top-severity findings were listed verbatim and confirmed one by one, and names them — that hand-over is the confirmation the review station would otherwise ask for.
+   The question tool takes fewer options than the menu holds → name options in the question's text instead, and say that the user can type them. Move them in this order until the rest fits: **Fix a selection** (the user types which findings), then **Fix nothing and stop**. An option that commits and **Go to the closing stamps** always stay options.
 
-   A **fix everything** or **fix a selection** answer continues to step 5; **fix nothing and stop** ends here; **go to the closing stamps** jumps to step 7.
+   **One answer for the whole closing.** When **Go to the closing stamps** is on the menu, an option that also commits can stand before it. The table decides; a linked worktree is any checkout that is not the first entry of `git worktree list --porcelain`. Three cases leave **Go to the closing stamps** alone, whatever the table says:
+
+   - There is no git checkout of the code.
+   - The closing would leave no file to commit: the specs are on the Server, and no uncommitted file belongs to the change.
+   - The run is in a linked worktree on another branch than `speclink/<change-name>`: `/speclink-commit` would report the landing there before any merge.
+
+   | Where the run is | Unchecked `[M]` tasks | The pre-archive checks have a question | Closing options |
+   | --- | --- | --- | --- |
+   | main checkout | none | no | **Stamp, archive and commit**; **Go to the closing stamps** |
+   | main checkout | none | yes | **Go to the closing stamps** only |
+   | main checkout | some | either | **Go to the closing stamps** only |
+   | linked worktree | none | not run | **Stamp and commit**; **Go to the closing stamps** |
+   | linked worktree | some | not run | **Go to the closing stamps** only |
+
+   Do this before the question:
+
+   1. In the main checkout, run the three checks of step 7a in `/speclink-commit`: **7a-i. Incomplete task handling**, **7a-ii. Delta spec completeness check** and **7a-ii-b. Plan order hint**. Here they only find out whether there is something to ask: put none of their questions to the user.
+   2. **Go to the closing stamps** stands alone → say why in one sentence: name the open `[M]` tasks, what a check found, for example the changes that have to be archived first, or which of the three cases applies.
+   3. An option that commits is on the menu → build the commit plan and the commit message by steps 2 to 6 of `/speclink-commit`, and output both in full as visible text. Show each file on its own line, from `git -c core.quotepath=false status --porcelain --untracked-files=all`: the short form shows a new folder as one line. Two kinds of uncommitted files belong to the change also when the evidence record does not hold them:
+      - every file in the `scope` of any round of either ticket (`speclink review show "<change-name>" --json` and `speclink verify show "<change-name>" --json`), an earlier run's fixes included: a stamp covers these files;
+      - every file that the fixes of this run changed, regenerated files included.
+
+      Show the plan and the message as they will be after the closing:
+      - The stamps change the change's data file and delete its two tickets; a ticket that git never tracked leaves no line.
+      - An archive adds more. The change folder moves into the archive under the name `<date>-<change-name>`, with today's date; the template of step 7a-iii leaves the date out. The canonical spec of each name in `deltaCapabilities` changes. The message is the one of step 7a-iii, with its `Archived: yes` line.
+      - The record of each source discussion (`fromDiscussions` of the change's entry in `speclink list --json --detail`) moves into the discussion archive with the change, its creation date in front of its name, when all of these hold: its conclusion is written, no hold keeps it live, no other active change names it in its `fromDiscussions`, and `skipped` in `speclink plan --json` is empty — a change whose data cannot be parsed counts as naming it.
+
+   **Stamp, archive and commit** stamps both stations, archives the change and commits the files shown and no other file, not even one that is already staged. **Stamp and commit** leaves the archive out: it waits for the merge. The description of either option says that nothing is asked in between unless the files come out different, and that nothing is pushed; the reservation note and the CI note of **Go to the closing stamps** stand in it as well.
+
+   **Findings the user passed on earlier.** In this step and in step 6, the must-fix set leaves out the must-fix findings that a ticket carries as `(accepted)`. **Fix everything** and **Fix until clean** do not touch them; the user names one under **Fix a selection** to have it fixed after all.
+
+   **Top-severity findings left unfixed are confirmed here, once.** When the answer — **go to the closing stamps**, an option that commits, or **fix a selection** — leaves must-fix findings of the top severity unfixed, list each one verbatim and ask once whether to accept them (see **Asking the user**). Only a yes goes on; a no returns to the options above. Every later `/speclink-review` call in this run then states that the top-severity findings were listed verbatim and confirmed one by one, and names them — that hand-over is the confirmation the review station would otherwise ask for.
+
+   A **fix everything**, **fix until clean** or **fix a selection** answer continues to step 5; **validate what is fixed** goes to step 6; **fix nothing and stop** ends here; **go to the closing stamps**, **stamp, archive and commit** and **stamp and commit** jump to step 7.
 
 5. **Fix exactly what was chosen**
 
-   Fix the findings the user picked, and only those. Fixes happen HERE in the main thread following the project's TDD discipline — the stations' checking passes never edit files. Then pass both stations' **Verification gate** before moving on — the gate decides which tests run, what the report names and how an artifact edit is handled; when its intent-or-scope case applies, this run ends as **scope changed** in both stations.
+   Fix the findings the user picked, and only those. Fixes happen HERE in the main thread following the project's TDD discipline — the stations' checking passes never edit files. Then pass both stations' **Verification gate** before moving on — the gate decides which tests run, what the report names and how an artifact edit is handled.
+
+   A fix that adds a task or changes what a Requirement means is finished here as well, by the gate's own steps, and the user runs no other skill for it. When the gate ends the stations as **scope changed**, start no new round and go back to step 4's pause: say what is done and what is missing. When the user supplies what was missing and picks a fix option again, the stopped fix goes on from there.
 
 6. **Another round, still no stamp**
 
-   Repeat steps 1–3: prepare both stations (their scopes now freeze validation patches that cover every fix made since their frozen points — including the ones the other station's findings asked for), send the three checks in one message, then close the review station and the verify station, each through the **stop without stamping** exit. Then go back to step 4: the round ends in the same pause whatever it found. A clean round pauses too — report that both stations are green and let the user decide whether to close out.
+   Repeat steps 1–3: prepare both stations (their scopes now freeze validation patches that cover every fix made since their frozen points — including the ones the other station's findings asked for), send the three checks in one message, then close the review station and the verify station, each through the **stop without stamping** exit. Then go back to step 4: the round ends in the same pause whatever it found, unless **Fix until clean** is on. A clean round pauses too — report that both stations are green and let the user decide whether to close out.
+
+   **While Fix until clean is on**, report a summary after each round instead of asking, then go to step 5 with every finding of that round except those step 4 leaves out. The summary gives the round's number, the findings that were fixed, how many must-fix findings are left, the artifact passages that changed and the tasks that were added; it also shows step 4's tasks and Requirement changes for the fixes that come next. Stop at step 4's pause, and say why, when one of these applies. When the stop comes from the gate, first finish what the gate says to finish:
+
+   - both stations' must-fix sets are empty;
+   - a fix can go two or more ways and the user has to choose;
+   - a fix needs an `[M]` manual task;
+   - a write-back or a schema switch is refused, or `speclink validate` still fails after its errors were corrected;
+   - the build or an affected test stays red after you tried to fix it — show the failure;
+   - a station ended as **scope changed / failed** over a severe problem that the fixes did not cause — list the problem word for word;
+   - a station still has must-fix findings, and no fewer than in the round before;
+   - a finding of the top severity cannot be fixed — list it verbatim.
+
+   The pause turns the option off; the user's next answer decides again. The option never stamps, archives, commits or pushes.
 
 7. **Closing stamps, back to back**
 
    Only on the user's say-so. Re-enter review, then verify, telling each station explicitly that this is the quality timeline's **closing stamp call** — that phrase switches off their defer-the-stamp exception for this one call. Where a ticket still carries must-fix findings the user chose to leave, relay their step-4 answer as the explicit authorization to stamp **with reservations** (the station's `--accept`) — and, for the review station, the step-4 hand-over of the top-severity findings; a reservation stamp never lands unannounced. A ticket left with only SUGGESTION-level findings stamps clean without `--accept`. Each station's own rules then decide the mechanics: an untouched last round whose must-fix set is empty stamps directly; content that moved since gets one validation pass in the same call, and the cleared round stamps immediately. Do NOT edit anything from here to archive — with zero edits between them, both stamps stay green.
 
-8. **Archive — a recommendation**
+8. **After the stamps**
 
-   Both stamps are green: recommend `/speclink-archive` and leave the run to the user. When the change still carries unchecked `[M]` manual tasks, the recommendation says so: the manual work has to be completed and those tasks checked off before archive will let the change through.
+   The answer was **Go to the closing stamps** → both stamps are green: recommend `/speclink-archive` and leave the run to the user. When the change still carries unchecked `[M]` manual tasks, the recommendation says so: the manual work has to be completed and those tasks checked off before archive will let the change through.
+
+   The answer was an option that commits → go on without another question. The user confirmed the plan and the message in step 4, and this skill hands that confirmation over to step 7 of `/speclink-commit`:
+
+   1. **Stamp, archive and commit** → archive the change by step 7a of `/speclink-commit`. **Stamp and commit** → skip this step.
+   2. Stage and commit by steps 8 to 10 of `/speclink-commit`. Step 7 there compares the uncommitted files with what step 4 showed, once. When they came out different, it shows the updated plan and message and asks: commit only after the answer, and ask nothing more about that content.
+   3. Show the commit, and say that it is not pushed. This skill does not push.
+
+   A step fails → stop there: report the message word for word, run none of the steps after it, and undo nothing that is done.
+
+   - A stamp is refused → no archive and no commit.
+   - The archive is refused → no commit; the stamps stay. Say which ways on the message names.
+   - The commit fails after the archive, for example in a pre-commit hook → the archive stays. List the files that are not committed yet, and show the command of step 9 of `/speclink-commit` that commits these files alone: the user runs it once the cause is fixed.
+
+**Merge recheck**
+
+`/speclink-worktree-merge` can have both stations check again the files that a merge changed. Such a call says that it is a merge recheck and gives the pre-merge HEAD and a list of files, and when its first round starts, both stations have a stamp and neither has a ticket. The steps above hold for it, and where they disagree with this section, this section holds:
+
+1. Before the first round, move the stations' starting point: `speclink review prepare "<change-name>" --base "<pre-merge-HEAD>"`. It fails → report its message word for word and stop; send no sub-agent.
+2. Skip step 1's main-branch comparison.
+3. Every round calls both stations as a merge recheck with the file list; their own **Merge recheck** section says what they check, and how they go on without a question when another active change also claims a file. The three checks go out in one message, and the review ticket before the verify ticket, as always.
+4. Neither station has a must-fix finding → do not pause and do not stamp. Both tickets stay, and the run goes back to `/speclink-worktree-merge`.
+5. A station has a must-fix finding → step 4's pause, with no closing option: only the fix options and **Fix nothing and stop**. **Fix a selection** can leave SUGGESTION findings out, but no must-fix finding: say so in its description. The next round checks the listed files and the files that the fixes touched.
+6. The user stops while a must-fix finding is left → tell `/speclink-worktree-merge` which ones; that skill discards the tickets.
+
+A ticket that such a call left behind does not belong to an ordinary run. Each station's **Merge recheck** section tells how to find one. Look before the first round, for both stations. Either station has one → stop as that section says, for both.
 
 **Resuming after an interrupted session**
 
@@ -3857,19 +4281,24 @@ Check these before you report:
 - [ ] Never restate or override a station's checking, brief, ticket or stamping rules — route to the station and follow what it says
 - [ ] Every checking round prepares both stations, sends the three sub-agents in one message, and writes the review ticket before the verify ticket
 - [ ] Both checking passes finish before any fixing starts; neither stamp lands before both stations' re-validations are clean
-- [ ] Every round ends with step 4's pause, a clean round included — never fix, stamp or archive without the user's answer
-- [ ] Findings whose fix touches an artifact are flagged at the pause; top-severity findings left unfixed are confirmed there once and handed to the review station
+- [ ] Every round ends with step 4's pause, a clean round included; only **Fix until clean** skips it, until one of step 6's stops applies — never fix, stamp, archive or commit without the user's answer
+- [ ] A merge recheck followed its own section: a clean round goes back to `/speclink-worktree-merge` with both tickets kept, and the pause of any other round has no closing option
+- [ ] Findings whose fix touches an artifact are flagged at the pause, with the tasks to add and the Requirements to change; top-severity findings left unfixed are confirmed there once and handed to the review station
 - [ ] Fix only what the user picked; the findings they passed on stay in their tickets, unfixed and unargued
 - [ ] No round starts before both stations' verification gates pass — on a resumed run too
 - [ ] No edits between the two stamps, and none between them and archive
+- [ ] An option that commits stood on the menu only where step 4 allows it, with the full plan and message on screen first; files that came out different went back to the user (step 8)
+- [ ] A step that failed ended the closing with nothing undone, and nothing was pushed (step 8)
 - [ ] A station's refusal or error stops this flow and is reported as-is — do not work around it
 
 ## Next steps
 
-Suggestions only. This skill NEVER invokes any of them — report where things stand and stop; the user decides what runs next.
+Suggestions only. This skill NEVER invokes any of them — report where things stand and stop; the user decides what runs next. The one exception is an option of step 4 that commits: the user's choice runs the steps that option names, and nothing after them.
 
-- Both stamps landed and the work is in the main checkout → `/speclink-archive <change-name>`
-- Both stamps landed inside a worktree → `/speclink-worktree-merge <change-name>` first; archive runs only from the main checkout
+- Only the stamps landed, in the main checkout → `/speclink-archive <change-name>`
+- Only the stamps landed, inside a worktree → `/speclink-worktree-merge <change-name>` first; on another branch than `speclink/<change-name>` that skill finds nothing to merge, so the user merges the branch. Archive runs only from the main checkout
+- **Stamp, archive and commit** ran → the change is archived and committed; remind the user that the commit is not pushed
+- **Stamp and commit** ran → `/speclink-worktree-merge <change-name>`; the archive follows in the main checkout, and the commit is not pushed
 - The round ended without stamping → nothing downstream is suggested; the round's pause is where this skill stops
 
 === .agents/skills/speclink-review/SKILL.md ===
@@ -3880,7 +4309,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -3892,6 +4321,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Review a change's implementation for craft quality: two parallel read-only axes — **Standards** (repo conventions, the project's review rules, and a code-smell baseline) and **Correctness** (bug hunting) — run ONCE against a frozen change patch, then validated round by round to a review ticket, closed by a stamp. Round 1 is the only discovery pass; every later round only validates remediation. Spec compliance is not this skill's job — that is `/speclink-verify`; the two quality stations run independently and either, both, or neither may be used per change.
 
@@ -3931,6 +4362,25 @@ Every checking round shows one model line in the station's presentation, at the 
 
 The model line belongs to the presentation only; it never enters the ticket.
 
+**Merge recheck**
+
+`/speclink-worktree-merge` can have this station check again the files that a merge changed. Such a call says that it is a merge recheck and gives a list of files, and when its first round starts, this station has a stamp and no ticket. The steps below hold for it, with these differences, which take precedence over the steps and the guardrails:
+
+- **Only the listed files are checked.** Freeze the scope as usual, then use only the hunks of the listed files: the briefs and the round's `**Scope**:` line hold the listed files only. The other files of the frozen patch are not something to check, and the presentation names them as left out.
+- **A listed file that is no longer in the worktree** has no content in the frozen patch. The briefs say that the merge removed it, and ask whether anything still uses it.
+- **A round with no must-fix finding ends the call.** Record it, take the **stop without stamping** exit, ask nothing, and return to the caller. The ticket stays: the caller uses it up.
+- **A round with a must-fix finding stops and asks as usual**, but leave out the option to accept as-is and stamp, and no finding gets the `(accepted)` token: a stamp that is carried over a merge takes no reservations.
+- **A later round checks the listed files and the files that the fixes touched**, and nothing else.
+- **The scope reports `needsInput`** → read the reasons on stderr, which are the lines that start with `- `. Every one of them says `active change '<other>' also claims` → go on without a question: the starting point is the pre-merge HEAD, so the candidate holds only this change's edits, and there is nothing to sort out. Freeze the scope again with `--candidate-hash <candidateHash>` and one `--include-hunk <id>` for every hunk in the `files` of the payload. Any other reason → report it verbatim and stop, as the station's steps say.
+- **A command fails** → report its message verbatim and stop.
+
+**A ticket that a merge recheck left behind.** Such a ticket covers a few files, so a stamp made from it would cover a few files too. `/speclink-worktree-merge` marks its recheck with a local ref. A call that is not a merge recheck looks for it once, before its first round: `git rev-parse --verify --quiet "refs/speclink/recheck/<name>"`. Take the first case that applies:
+
+- **It prints nothing** → there is no such ticket. Work as the steps say.
+- **It prints a commit, and neither station has a ticket** → that recheck is over. Delete the ref with `git update-ref -d "refs/speclink/recheck/<name>"`, and work as the steps say.
+- **It prints a commit, and one of the two stations has a ticket and had its stamp when that merge began** → stop, also when the ticket is the other station's: record no round and do not stamp. The merge would take a ticket that this station records now for one of its own, and discard it. Say that a merge stopped halfway, and recommend `/speclink-worktree-merge <name>`, which clears the ticket and goes on. The stamp of that time stands in the data file of the change on the last commit: `git show "HEAD:./speclink/changes/<name>/.meta.yaml"` has the line `reviewed_at:` for the review station, `verified_at:` for the verify station.
+- **None of these** → work as the steps say.
+
 **Verification gate**
 
 After the fixes of a fix-and-revalidate answer, build the project and run the affected tests, and get both green before this station freezes the scope of its next round — a fix-introduced regression must never flow into the next round. The build always runs. Pick the tests in this order:
@@ -3943,7 +4393,32 @@ Report which test commands ran and which scope was skipped, and say that CI guar
 
 - **The code changes to meet the artifact** → leave the artifacts alone.
 - **The artifact wording is wrong but its intent stays** → change the artifact in the main thread with a write-back (see **Write-back** below) and get `speclink validate "<name>"` to pass before the next round; report which passages changed, and paste them verbatim into the next round's checking briefs.
-- **The intent or scope changes** (the fix needs a new task, or changes what a Requirement means) → end this station as **scope changed**: keep the ticket, record no new round, do not stamp, and recommend `/speclink-ingest <name>` before running the station again. Do not add or reopen tasks inside this loop.
+- **The intent or scope changes** (the fix needs a new task, or changes what a Requirement means) → finish the fix in this same run, by the steps below. Do not send the user to `/speclink-ingest` or `/speclink-apply` for it. A Requirement that no task covers and no code implements needs a new task.
+
+  **One exception, which takes precedence**: a `no-spec-change` change cannot switch its schema while its verify ticket is open, so a fix that changes behavior a canonical spec promises cannot finish here. It ends at the third stop below, and the repair order in the behavior check of `/speclink-verify` (step 8) applies to it, its `/speclink-ingest` step included. The list in step 1 says so.
+
+**A fix that adds a task or changes what a Requirement means**
+
+1. **List it before you ask.** Before the user chooses what to fix, show for each such finding the tasks the fix adds, one sentence each, and the Requirements it changes, each by name with what it changes to. The user's choice to fix the finding authorizes what the list shows; do not ask again.
+2. **Update the artifacts** by steps 4 to 8 of `/speclink-ingest`, with the chosen findings as the source: open that skill's instructions and follow them. Its other steps do not apply here, because the source and the change are known and this skill reports the result. When the findings say too little for an artifact section, do not ask a separate question: that is the first stop below. In step 7, fix only what this fix brought in, and report the analyzer's other findings. Go on only when `speclink validate "<name>"` passes.
+3. **Do the new tasks** by steps 5 and 7 of `/speclink-apply`: only the non-`[M]` tasks this fix added, each checked off with `speclink task done --change "<name>" <task-id>`. Every task that was there before keeps its checkbox as it is. After the last one, go on to step 4: that skill's completion report and its suggestions do not apply here.
+4. **Pass this gate** — the build and the affected tests — and start the next round. Its checking briefs carry the changed passages and the text of the new tasks verbatim, because the patch leaves the spec directory out. When an earlier session made the fix, find both again before you write the briefs: read the artifacts that the last round's findings name, and take the passages and the tasks that answer them. A file that first changed after the last round stands in the patch with `attribution: "new"`: a file that a new task created, an existing file that this fix changed for the first time, or an edit of another session. The briefs say to judge from the findings and the task text whether it belongs to this fix, and to report one that does not as a regression. Do not commit between the two rounds: a commit can drop a new file from the patch.
+
+End this station as **scope changed** — keep the ticket, record no new round, do not stamp — and say what is done and what is missing, when one of these stops the fix:
+
+- The fix can go two or more ways, or needs a Requirement changed that the list does not show → explain the ways and your recommendation, and let the user choose. The fixes already made stay.
+- The fix needs work only the user can do → write it into the tasks as an `[M]` task, finish the other chosen fixes, then name the task. When the tasks already hold an `[M]` task for that work, add no second one. Do not check it off for the user.
+- A write-back or a schema switch is refused, or `speclink validate` still fails after you corrected what it reports → report the error verbatim; **Write-back** below says how to treat a refusal.
+
+**A fix that stopped halfway** waits for the user, and its open tasks stay unchecked while the user decides. The answer decides what happens to it:
+
+- **The user says that they do not want the fix, or that they will not do its `[M]` task** → withdraw the whole fix:
+  1. Put back the code and the artifact passages that only this fix changed.
+  2. When the fix added tasks, rewrite the lines of all of them in one write-back, the checked ones and the `[M]` ones included: keep each number, `[M]` marker, checkbox and identity comment, and say in the language of the tasks that the task was withdrawn by the user's decision and that its edits were put back. The rule of `/speclink-ingest` that a completed task keeps its text does not apply to these lines. When every task of the change is checked, the write-back is refused, so open one first with `speclink task undone --change "<name>" <task-id>`.
+  3. Check off the open ones with `speclink task done --change "<name>" <task-id>`.
+- **The user picks a next step that goes on without the fix, and says neither** → When only `[M]` tasks of the fix are open, change nothing: they block neither a round nor a stamp. When anything else of it is unfinished, withdraw the fix by the same steps, but leave its `[M]` tasks as they are: an open code task blocks the next round and the stamp, and a half-done edit must not enter the round.
+
+In both cases the finding stays in the ticket.
 
 **Write-back: changing an artifact that already exists.** Every fix and update this skill makes to an artifact that already exists is a write-back. Read the artifact's full text with `speclink artifact cat <artifact-id> --change "<name>"` — a delta spec is `specs/<capability>`, which the `deltaSpecs` field of `speclink show <name> --json` lists as `<capability>/spec.md` — make the change on that full text, and write the whole result back with `--stdin --force`:
 
@@ -3989,6 +4464,8 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
 3. **Check the ticket, then resolve the frozen scope**
 
+   A merge recheck call, or a ticket that one left behind → the **Merge recheck** section above the steps says what is different.
+
    ```bash
    speclink review show "<name>" --json
    ```
@@ -4025,7 +4502,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    Send ONE message with TWO parallel read-only sub-agent calls (e.g. the Agent tool with a read-only agent), each with the model step 2's `subagentModel.review.agy` cell names (the **Sub-agent model** rules). Sub-agents MUST NOT modify any file. If your harness cannot spawn sub-agents, run the two axes yourself sequentially and keep their analyses strictly separate.
 
-   Both briefs carry the same frozen patch from step 3, delivered the way the **Brief discipline** says, plus the relevant artifact intent and the reporting contract: **under 400 words**, each finding on its own line as `- [SEVERITY] path — description`, SEVERITY ∈ CRITICAL / WARNING / SUGGESTION, `path` a repo-relative file path with no `:line` suffix. Both axes judge only the change hunks and the callers/tests needed to judge their direct impact — the unchanged remainder of a touched file is context, not review surface.
+   Both briefs carry the same frozen patch from step 3, delivered the way the **Brief discipline** says, plus the relevant artifact intent and the reporting contract: list every finding and every part you did not finish checking, without restating the diff; each finding on its own line as `- [SEVERITY] path — description`, SEVERITY ∈ CRITICAL / WARNING / SUGGESTION. Both axes judge only the change hunks and the callers/tests needed to judge their direct impact — the unchanged remainder of a touched file is context, not review surface.
 
    Both briefs also carry the resolved `locale` (step 2): finding descriptions are written in that language; severity labels, the `Standards:` / `Correctness:` axis prefixes, file paths, and command lines stay in English. If `locale` is absent, everything is English.
 
@@ -4073,7 +4550,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    **Validation (`phase: validation`) — remediation validation, never re-discovery.**
 
-   Send the same two parallel read-only axes, with the model this call's step 2 read, but each brief carries ONLY: the last round's unresolved findings (verbatim), the accepted list, the remediation patch (step 3's frozen validation patch), the artifact passages the last fix edited (the **Verification gate**'s second artifact case — the patch leaves the spec directory out), and the necessary adjacent callers/tests plus artifact intent. Each axis judges, per original finding, resolved or unresolved — and reports only regressions the remediation patch directly introduces. It must NOT report new smells, SUGGESTIONs, or pre-existing issues in unchanged areas, and it does not apply the project review rules afresh — a rule added after discovery never produces a finding here. The locale binding and the reporting contract are the same as in discovery.
+   Send the same two parallel read-only axes, with the model this call's step 2 read, but each brief carries ONLY: the last round's unresolved findings (verbatim), the accepted list, the remediation patch (step 3's frozen validation patch), the artifact passages the last fix edited and the text of the tasks it added (the **Verification gate**'s second and third artifact cases), and the necessary adjacent callers/tests plus artifact intent. Each axis judges, per original finding, resolved or unresolved — and reports only regressions the remediation patch directly introduces. It must NOT report new smells, SUGGESTIONs, or pre-existing issues in unchanged areas, and it does not apply the project review rules afresh — a rule added after discovery never produces a finding here. The locale binding and the reporting contract are the same as in discovery.
 
    **Segments marked `attribution: "adjacent"`** are files the remediation moved that no finding named — a caller, a test, a regenerated artifact, or a parallel session's edit leaking in. State this in both briefs: each axis must confirm segment by segment that an adjacent segment genuinely belongs to THIS remediation, and report anything that does not as a regression. Never adopt an adjacent segment silently.
 
@@ -4087,7 +4564,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
    - `Review rules: extend (the 12 baseline smells), no project rules`
    - `Review rules: replace, no project rules — the Standards axis judges against repo documents only`
 
-   This line belongs to the presentation only; it never enters the ticket. Right after it, show the **Sub-agent model** line for `subagentModel.review.agy`, written in the `locale` language; in English it reads, for example, `Sub-agent model: opus (subagent_model.review.agy)`.
+   This line belongs to the presentation only; it never enters the ticket. Right after it, show the **Sub-agent model** line for `subagentModel.review.agy`.
 
    Then render the two reports verbatim under `## Standards` and `## Correctness` headings — do not merge them, do not re-rank across axes. The reports already arrive in the `locale` language (bound in step 5) — never translate them. When a sub-agent says it did not finish checking something, list that verbatim after the reports: it is not confirmed clean, and the user decides whether to check it further. Close with exactly one summary line in that same language: the findings count per axis and the worst severity within each (never across).
 
@@ -4117,7 +4594,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    Findings descriptions go in exactly as the sub-agents reported them — same language, never translated by the main thread; severity labels and axis prefixes stay in English.
 
-   **Rule lines**: they record what this discovery pass applied, so take them from the `review` object step 2 read — the rules the Standards brief carried — and do not read the config again. Without project rules the record is the single `**Rules**:` line. A rule that spans several lines goes on one line: replace each line break, together with the spaces around it, with one space. These lines do not follow the `locale`: `**Rules**:`, `**Rule**:`, `extend`, `replace` and the severity labels stay English, and the rule text is copied as the config wrote it, untranslated. A validation round writes no `**Rules**:` or `**Rule**:` line — it does not apply the rules afresh. The record is separate from step 6's opening line, which still stays out of the ticket.
+   **Rule lines**: they record what this discovery pass applied, so take them from the `review` object step 2 read — the rules the Standards brief carried — and do not read the config again. Without project rules the record is the single `**Rules**:` line. A rule that spans several lines goes on one line: replace each line break, together with the spaces around it, with one space. These lines do not follow the `locale`: `**Rules**:`, `**Rule**:`, `extend`, `replace` and the severity labels stay English, and the rule text is copied as the config wrote it, untranslated. A validation round writes no `**Rules**:` or `**Rule**:` line.
 
    **Validation rounds**: every unresolved original finding is carried into the new round verbatim — never reworded; a reworded line fakes the shrinking the loop rule depends on. Regressions the remediation patch directly introduced enter as new findings lines. Every accepted, still-unfixed **must-fix** finding is appended verbatim ending with the structural token `(accepted)` — the token stays English like the severity labels. Unfixed SUGGESTIONs carry forward as plain unresolved lines without the token (the step 7 boundary). The last round must reflect all outstanding reservations — that is what keeps an `--accept` stamp honest.
 
@@ -4135,12 +4612,12 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
      If the stamp refuses (e.g. tasks regressed meanwhile), report the reason and stop — the next session retries the stamp through step 3.
 
-     **Exception — inside the `/speclink-quality` timeline, before its closing stamp call**: when this station runs as a checking or re-validation step of `/speclink-quality`, do NOT stamp on a cleared round — neither a DISCOVERY round with no must-fix findings nor a VALIDATION round whose blocking set has just cleared. The round is already recorded (step 8); take the **stop without stamping** ending (the same exit as option 3 below: the ticket and its frozen snapshot stay). The stamp lands at that skill's **closing stamp call**, after every fix from both stations has been validated — that call re-enters through step 3's clean-ticket branch, and on it this exception is OFF: a cleared round stamps immediately. Called directly as a single station, a cleared round still stamps on the spot; this exception is only about the two-station ordering.
+     **Exception — inside the `/speclink-quality` timeline, before its closing stamp call**: when this station runs as a checking or re-validation step of `/speclink-quality`, do NOT stamp on a cleared round — neither a DISCOVERY round with no must-fix findings nor a VALIDATION round whose blocking set has just cleared. The round is already recorded (step 8); take the **stop without stamping** ending (the same exit as option 3 below: the ticket and its frozen snapshot stay). The stamp lands at that skill's **closing stamp call**, after every fix from both stations has been validated — that call re-enters through step 3's clean-ticket branch, and on it this exception is OFF: a cleared round stamps immediately. Called directly as a single station, a cleared round still stamps on the spot.
 
    - **Bn is empty but accepted must-fix findings remain** → recommend the user explicitly stamp with reservations — `speclink review stamp "<name>" --accept --agent agy` — and report **passed with reservations**. Never run `--accept` unprompted.
 
-   - **Bn is strictly smaller than Bn-1** (or this is the first round with must-fix findings) → use the **AskUserQuestion tool** (plain text + wait if unavailable) with three options, the recommended one first and labelled "(Recommended)": recommend option 1 — outstanding must-fix findings are what brought the loop here. SUGGESTION-only rounds never reach this menu: they stamp directly through the first bullet.
-     1. **Fix and re-validate** — fixes happen HERE in the main thread, following the project's TDD discipline; sub-agents never edit. Fix the must-fix list; discretionary items only when the user asks. A must-fix finding the user chooses not to fix is accepted and carried with the `(accepted)` token (step 8); unfixed SUGGESTIONs just carry forward (step 8). Then pass the **Verification gate** above the steps BEFORE looping back to step 3; step 3 then freezes the validation patch for the next round.
+   - **Bn is strictly smaller than Bn-1** (or this is the first round with must-fix findings) → first show the **Verification gate**'s list for every finding whose fix adds a task or changes what a Requirement means, then use the **AskUserQuestion tool** (plain text + wait if unavailable) with three options, the recommended one first and labelled "(Recommended)": recommend option 1 — outstanding must-fix findings are what brought the loop here. SUGGESTION-only rounds never reach this menu: they stamp directly through the first bullet.
+     1. **Fix and re-validate** — fixes happen HERE in the main thread, following the project's TDD discipline; sub-agents never edit. Fix the must-fix list; discretionary items only when the user asks. A must-fix finding the user chooses not to fix is accepted and carried with the `(accepted)` token (step 8). Then pass the **Verification gate** above the steps BEFORE looping back to step 3; step 3 then freezes the validation patch for the next round.
      2. **Accept as-is and stamp** — `speclink review stamp "<name>" --accept --agent agy` (stamps with reservations; the round's findings stay on record in the change history).
      3. **Stop without stamping** — end the session; the ticket and its frozen snapshot stay for a later session or another reviewer (`speclink review show <name> --json` hands them the last round).
 
@@ -4188,7 +4665,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -4201,6 +4678,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Answer "how did this come to be / why is it designed this way" for a feature: map the question to a capability, walk its provenance chain (archived changes → source discussions → evidence → live code), and reply with one sourced narrative.
 
@@ -4236,7 +4715,7 @@ Answer "how did this come to be / why is it designed this way" for a feature: ma
 4. **Locate the touched code**
 
    - `evidence` non-null → the per-task `files` lists name what the change touched; use them as the file set.
-   - `evidence` null → look the change up in version-control history instead: `git log --oneline --name-only` and match commit subjects carrying the change name (the commit-scope convention). Treat the hits as best-effort leads, not guarantees. Nothing found → answer from the discussion and proposal content; never stop, and never ask the user to supply a missing record.
+   - `evidence` null → look the change up in version-control history instead: `git log -F --grep="<change-name>" --name-only --diff-merges=first-parent` searches the whole commit message, subject and body — many commits name their change only in the body's `Change:` line — and lists the files of each hit, a merge commit included. Drop a commit that only names another change with a longer name (`add-auth-remote` when you look up `add-auth`). Treat the hits as best-effort leads, not guarantees. Nothing found → answer from the discussion and proposal content; never stop, and never ask the user to supply a missing record.
 
 5. **Let live code have the last word**
 
@@ -4255,6 +4734,10 @@ Answer "how did this come to be / why is it designed this way" for a feature: ma
    - related capabilities that evolved together
    - a source path for every claim — spec path, discussion slug, archived change directory, commit hash, or code file
 
+   The answer does not describe how it was found. When another source gave the answer, it does not say which record is missing or where you looked instead: all sources (discussions, proposals, commits, code) are woven in as natural citations of one story. A word that the question or a source uses stays as it is. When this file opens with a `## Harness limits` section, that section wins: say which steps you skipped because of it.
+
+   You searched every source and a point of the question still has no answer (for example, no record says why a behavior was chosen) → put that point in the `**Not found**` section, one line per point, with the places you searched. Do not fill it with a guess. The rest of the answer stays as it is. Every point has an answer → leave the section out. A step you skipped because of a `## Harness limits` section is not a place you searched.
+
 **Output**
 
 ```
@@ -4264,15 +4747,18 @@ Answer "how did this come to be / why is it designed this way" for a feature: ma
 
 **Sources**
 - <claim> — <path / slug / commit>
+
+**Not found**
+- <point of the question> — searched: <places>
 ```
 
 **Guardrails**
 
 Check these before you answer:
 
-- [ ] Every claim carries a source path; a claim you cannot source gets qualified or dropped.
-- [ ] The answer NEVER contains internal pipeline words — "degraded", "fallback", "old era", "incomplete data", "no evidence recorded" and the like. All sources (discussions, proposals, commits, code) are woven in as natural citations of one story.
-- [ ] Missing records change where you look, never what the reader sees: the answer format is identical whether it was assembled from the chain, from git history, or from code archaeology.
+- [ ] Every claim carries a source path; a claim you cannot source is left out, and a point of the question that stays open goes into `**Not found**` (step 7).
+- [ ] The answer does not describe how it was found, and it names the steps that a `## Harness limits` section made you skip (step 7).
+- [ ] The answer format is identical whether it was assembled from the chain, from git history, or from code archaeology.
 - [ ] git commit-message conventions are best-effort leads; when they yield nothing, discussions and proposals carry the answer.
 - [ ] Do not edit any file — this skill only reads and answers.
 
@@ -4284,7 +4770,7 @@ license: MIT
 compatibility: Requires speclink CLI.
 metadata:
   author: speclink
-  version: "v1.67.0"
+  version: "v1.78.0"
   generatedBy: "Speclink"
 ---
 
@@ -4296,6 +4782,8 @@ metadata:
 ---
 
 **Conversation language**: write to the user in the language they use with you — progress updates, questions, and summaries. This skill is written in English, and its example messages show structure, not language: translate their prose, and keep commands, file paths, code, and fixed tokens (severity labels, status words) as they are. When a step sets the language of its own output — a document, a report, or the way it presents results and asks about them (for example through `locale`) — that step decides for that output. When you edit a document that already exists and no step sets its language, keep the language it is written in. When you run in a forked context that cannot see the conversation, use the language of the request you were given.
+
+**Conversation wording**: before your first message to the user, run `speclink workflow-config conversation` once; it prints `plain` or `technical`. If the command fails, use `plain` and carry on. When the user tells you how they want you to speak (for example "be more technical"), that wins for this conversation and changes no setting. With `plain`, talk as one person to another: say what a thing does and what changes for the user, and leave out names from inside the program — function, type, hook and callback names, file paths, and markup or tag syntax. Keep a name when the user has to type it (a command), when it is on screen (a button, a menu), when the user said it first, or when it is a file the user has to open themselves; say in a few words what it is. With `technical`, use the program's names. This governs only what you say to the user. Documents, records, tickets and artifacts are written as their steps say, with the exact names. With `plain`, the names you leave out of what you say still go into them: wherever a step asks for evidence or a location, write the file path, the function name or the line, even when you told the user the same thing in plain words. `plain` never drops a question or a reported fact: it changes how you say it.
 
 Verify that an implementation matches the change artifacts (specs, tasks, design).
 
@@ -4335,6 +4823,25 @@ Every checking round shows one model line in the station's presentation, at the 
 
 The model line belongs to the presentation only; it never enters the ticket.
 
+**Merge recheck**
+
+`/speclink-worktree-merge` can have this station check again the files that a merge changed. Such a call says that it is a merge recheck and gives a list of files, and when its first round starts, this station has a stamp and no ticket. The steps below hold for it, with these differences, which take precedence over the steps and the guardrails:
+
+- **Only the listed files are checked.** Freeze the scope as usual, then use only the hunks of the listed files: the briefs and the round's `**Scope**:` line hold the listed files only. The other files of the frozen patch are not something to check, and the presentation names them as left out.
+- **A listed file that is no longer in the worktree** has no content in the frozen patch. The briefs say that the merge removed it, and ask whether anything still uses it.
+- **A round with no must-fix finding ends the call.** Record it, take the **stop without stamping** exit, ask nothing, and return to the caller. The ticket stays: the caller uses it up.
+- **A round with a must-fix finding stops and asks as usual**, but leave out the option to accept as-is and stamp, and no finding gets the `(accepted)` token: a stamp that is carried over a merge takes no reservations.
+- **A later round checks the listed files and the files that the fixes touched**, and nothing else.
+- **The scope reports `needsInput`** → read the reasons on stderr, which are the lines that start with `- `. Every one of them says `active change '<other>' also claims` → go on without a question: the starting point is the pre-merge HEAD, so the candidate holds only this change's edits, and there is nothing to sort out. Freeze the scope again with `--candidate-hash <candidateHash>` and one `--include-hunk <id>` for every hunk in the `files` of the payload. Any other reason → report it verbatim and stop, as the station's steps say.
+- **A command fails** → report its message verbatim and stop.
+
+**A ticket that a merge recheck left behind.** Such a ticket covers a few files, so a stamp made from it would cover a few files too. `/speclink-worktree-merge` marks its recheck with a local ref. A call that is not a merge recheck looks for it once, before its first round: `git rev-parse --verify --quiet "refs/speclink/recheck/<name>"`. Take the first case that applies:
+
+- **It prints nothing** → there is no such ticket. Work as the steps say.
+- **It prints a commit, and neither station has a ticket** → that recheck is over. Delete the ref with `git update-ref -d "refs/speclink/recheck/<name>"`, and work as the steps say.
+- **It prints a commit, and one of the two stations has a ticket and had its stamp when that merge began** → stop, also when the ticket is the other station's: record no round and do not stamp. The merge would take a ticket that this station records now for one of its own, and discard it. Say that a merge stopped halfway, and recommend `/speclink-worktree-merge <name>`, which clears the ticket and goes on. The stamp of that time stands in the data file of the change on the last commit: `git show "HEAD:./speclink/changes/<name>/.meta.yaml"` has the line `reviewed_at:` for the review station, `verified_at:` for the verify station.
+- **None of these** → work as the steps say.
+
 **Verification gate**
 
 After the fixes of a fix-and-revalidate answer, build the project and run the affected tests, and get both green before this station freezes the scope of its next round — a fix-introduced regression must never flow into the next round. The build always runs. Pick the tests in this order:
@@ -4347,7 +4854,32 @@ Report which test commands ran and which scope was skipped, and say that CI guar
 
 - **The code changes to meet the artifact** → leave the artifacts alone.
 - **The artifact wording is wrong but its intent stays** → change the artifact in the main thread with a write-back (see **Write-back** below) and get `speclink validate "<name>"` to pass before the next round; report which passages changed, and paste them verbatim into the next round's checking briefs.
-- **The intent or scope changes** (the fix needs a new task, or changes what a Requirement means) → end this station as **scope changed**: keep the ticket, record no new round, do not stamp, and recommend `/speclink-ingest <name>` before running the station again. Do not add or reopen tasks inside this loop.
+- **The intent or scope changes** (the fix needs a new task, or changes what a Requirement means) → finish the fix in this same run, by the steps below. Do not send the user to `/speclink-ingest` or `/speclink-apply` for it. A Requirement that no task covers and no code implements needs a new task.
+
+  **One exception, which takes precedence**: a `no-spec-change` change cannot switch its schema while its verify ticket is open, so a fix that changes behavior a canonical spec promises cannot finish here. It ends at the third stop below, and the repair order in the behavior check of `/speclink-verify` (step 8) applies to it, its `/speclink-ingest` step included. The list in step 1 says so.
+
+**A fix that adds a task or changes what a Requirement means**
+
+1. **List it before you ask.** Before the user chooses what to fix, show for each such finding the tasks the fix adds, one sentence each, and the Requirements it changes, each by name with what it changes to. The user's choice to fix the finding authorizes what the list shows; do not ask again.
+2. **Update the artifacts** by steps 4 to 8 of `/speclink-ingest`, with the chosen findings as the source: open that skill's instructions and follow them. Its other steps do not apply here, because the source and the change are known and this skill reports the result. When the findings say too little for an artifact section, do not ask a separate question: that is the first stop below. In step 7, fix only what this fix brought in, and report the analyzer's other findings. Go on only when `speclink validate "<name>"` passes.
+3. **Do the new tasks** by steps 5 and 7 of `/speclink-apply`: only the non-`[M]` tasks this fix added, each checked off with `speclink task done --change "<name>" <task-id>`. Every task that was there before keeps its checkbox as it is. After the last one, go on to step 4: that skill's completion report and its suggestions do not apply here.
+4. **Pass this gate** — the build and the affected tests — and start the next round. Its checking briefs carry the changed passages and the text of the new tasks verbatim, because the patch leaves the spec directory out. When an earlier session made the fix, find both again before you write the briefs: read the artifacts that the last round's findings name, and take the passages and the tasks that answer them. A file that first changed after the last round stands in the patch with `attribution: "new"`: a file that a new task created, an existing file that this fix changed for the first time, or an edit of another session. The briefs say to judge from the findings and the task text whether it belongs to this fix, and to report one that does not as a regression. Do not commit between the two rounds: a commit can drop a new file from the patch.
+
+End this station as **scope changed** — keep the ticket, record no new round, do not stamp — and say what is done and what is missing, when one of these stops the fix:
+
+- The fix can go two or more ways, or needs a Requirement changed that the list does not show → explain the ways and your recommendation, and let the user choose. The fixes already made stay.
+- The fix needs work only the user can do → write it into the tasks as an `[M]` task, finish the other chosen fixes, then name the task. When the tasks already hold an `[M]` task for that work, add no second one. Do not check it off for the user.
+- A write-back or a schema switch is refused, or `speclink validate` still fails after you corrected what it reports → report the error verbatim; **Write-back** below says how to treat a refusal.
+
+**A fix that stopped halfway** waits for the user, and its open tasks stay unchecked while the user decides. The answer decides what happens to it:
+
+- **The user says that they do not want the fix, or that they will not do its `[M]` task** → withdraw the whole fix:
+  1. Put back the code and the artifact passages that only this fix changed.
+  2. When the fix added tasks, rewrite the lines of all of them in one write-back, the checked ones and the `[M]` ones included: keep each number, `[M]` marker, checkbox and identity comment, and say in the language of the tasks that the task was withdrawn by the user's decision and that its edits were put back. The rule of `/speclink-ingest` that a completed task keeps its text does not apply to these lines. When every task of the change is checked, the write-back is refused, so open one first with `speclink task undone --change "<name>" <task-id>`.
+  3. Check off the open ones with `speclink task done --change "<name>" <task-id>`.
+- **The user picks a next step that goes on without the fix, and says neither** → When only `[M]` tasks of the fix are open, change nothing: they block neither a round nor a stamp. When anything else of it is unfinished, withdraw the fix by the same steps, but leave its `[M]` tasks as they are: an open code task blocks the next round and the stamp, and a half-done edit must not enter the round.
+
+In both cases the finding stays in the ticket.
 
 **Write-back: changing an artifact that already exists.** Every fix and update this skill makes to an artifact that already exists is a write-back. Read the artifact's full text with `speclink artifact cat <artifact-id> --change "<name>"` — a delta spec is `specs/<capability>`, which the `deltaSpecs` field of `speclink show <name> --json` lists as `<capability>/spec.md` — make the change on that full text, and write the whole result back with `--stdin --force`:
 
@@ -4403,6 +4935,8 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
 4. **Branch on the call: mid-flight check-in, closing stamp re-entry, or finished-work verification**
 
+   A merge recheck call, or a ticket that one left behind → the **Merge recheck** section above the steps says what is different.
+
    **Not every code task is done (`codeRemaining > 0`) → mid-flight progress check-in.** Run the three dimensions as a conversation report only (steps 6–9 below, reading whatever artifacts and code you need). Do not run `speclink verify scope`, do not run `speclink verify add-round`, and do NOT stamp. The verify ticket records the verification of finished work — a check-in round landing in it would make "open ticket" stop meaning "the product's verification is unfinished" and would trip the archive gate for nothing. Report and STOP after step 9.
 
    **The `/speclink-quality` timeline's closing stamp call, and the ticket's last round's must-fix set is empty** (`speclink verify show "<name>" --json` — `lastRound.findings` has no CRITICAL/WARNING entries; SUGGESTION-only counts as empty) → branch at the entry, do not walk the full flow: run `speclink verify scope "<name>" --json`. An empty movement patch (nothing moved since that round) → skip the checking pass entirely, run `speclink verify stamp "<name>" --agent agy` directly and report — do not record another empty round. A non-empty patch → continue from step 6 as a normal validation pass; on this call step 13's defer exception is off, so the cleared round stamps immediately. `needsInput` or a scope failure here follows step 5's disposals unchanged — never guess past them.
@@ -4423,7 +4957,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
 6. **Branch on `phase`**
 
-   Run the checking pass (steps 7–10) in ONE read-only sub-agent call (e.g. the Agent tool with a read-only agent) so its exploration stays out of the main thread's context. The call carries the model step 3's `subagentModel.verify.agy` cell names (the **Sub-agent model** rules). The report that follows — the step 10 report, or the conversation report of a mid-flight check-in — opens with the **Sub-agent model** line for this cell, right under its title, written in the `locale` language; in English it reads, for example, `Sub-agent model: sonnet (subagent_model.verify.agy)`. The sub-agent MUST NOT modify any file. If your harness cannot spawn sub-agents, run the checking pass yourself and keep its report separate from the triage that follows. The brief carries the resolved `locale` (step 3): finding descriptions are written in that language; severity labels, dimension prefixes, file paths, and command lines stay in English. It also carries step 2's `schemaName`, so the checking pass knows whether step 8's behavior check applies. When accepted findings exist in the ticket's last round (the `(accepted)` token), the brief also carries that list with a hard instruction: do NOT re-report these items or near-variants of them — they are already adjudicated.
+   Run the checking pass (steps 7–10) in ONE read-only sub-agent call (e.g. the Agent tool with a read-only agent) so its exploration stays out of the main thread's context. The call carries the model step 3's `subagentModel.verify.agy` cell names (the **Sub-agent model** rules). The report that follows — the step 10 report, or the conversation report of a mid-flight check-in — opens with the **Sub-agent model** line for this cell, right under its title. The sub-agent MUST NOT modify any file. If your harness cannot spawn sub-agents, run the checking pass yourself and keep its report separate from the triage that follows. The brief carries the resolved `locale` (step 3): finding descriptions are written in that language; severity labels, dimension prefixes, file paths, and command lines stay in English. It also carries step 2's `schemaName`, so the checking pass knows whether step 8's behavior check applies. When accepted findings exist in the ticket's last round (the `(accepted)` token), the brief also carries that list with a hard instruction: do NOT re-report these items or near-variants of them — they are already adjudicated.
 
    Inside the `/speclink-quality` timeline, compose the brief exactly as this step says; `/speclink-quality` sends it in one message together with the review station's two briefs, so three sub-agents run at once. Continue with step 10 once it reports.
 
@@ -4431,7 +4965,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    **Discovery (`phase: discovery`) — the one and only exploration pass.** Run the full three dimensions (steps 7–9) against every change artifact, using the frozen patch and the callers/tests needed to judge its direct impact as the code evidence.
 
-   **Validation (`phase: validation`) — remediation validation, never re-discovery.** Take ONLY the last round's unresolved findings (verbatim), the accepted list, the remediation patch frozen in step 5, the artifact passages the last fix edited (the **Verification gate**'s second artifact case — the patch leaves the spec directory out, so the brief is the only place the edit shows; judge the original finding against them), and the adjacent callers/tests needed to judge it. Decide per original finding: resolved or unresolved. Report only regressions the remediation patch directly introduces. Do not re-scan the whole change, the finding's whole file, or any unmodified area; do not raise new SUGGESTIONs or pre-existing issues in unchanged areas.
+   **Validation (`phase: validation`) — remediation validation, never re-discovery.** Take ONLY the last round's unresolved findings (verbatim), the accepted list, the remediation patch frozen in step 5, the artifact passages the last fix edited and the text of the tasks it added (the **Verification gate**'s second and third artifact cases — judge the original finding against them), and the adjacent callers/tests needed to judge it. Decide per original finding: resolved or unresolved. Report only regressions the remediation patch directly introduces. Do not re-scan the whole change, the finding's whole file, or any unmodified area; do not raise new SUGGESTIONs or pre-existing issues in unchanged areas.
 
    **Segments marked `attribution: "adjacent"`** are files the remediation moved that no finding named — a caller, a test, a regenerated artifact, or a parallel session's edit leaking in. Confirm segment by segment that each genuinely belongs to THIS remediation, and report anything that does not as a regression. Never adopt an adjacent segment silently.
 
@@ -4471,7 +5005,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
    **Requirement Implementation Mapping**:
    - For each requirement from delta specs:
-     - Find implementation evidence in the same order as step 7: the frozen patch first, then a search by concrete names only when the patch holds none
+     - Find implementation evidence in the same order as step 7
      - If found, note file paths and line ranges
      - Assess if implementation matches requirement intent
      - If divergence detected:
@@ -4546,7 +5080,7 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
     **Final Assessment**:
     - If CRITICAL issues: "X critical issue(s) found. Fix before archiving."
-    - If only warnings: "No critical issues. Y warning(s) to consider. Ready for archive (with noted improvements)."
+    - If only warnings: "No critical issues. Y warning(s) to fix or accept before the stamp."
     - If all clear: "All checks passed. Ready for archive."
 
 11. **Triage every finding**
@@ -4590,12 +5124,12 @@ A delta spec is written back with `speclink new artifact spec <capability> --cha
 
       If the stamp refuses (e.g. tasks regressed meanwhile), report the reason and stop — the next session retries the stamp through step 5.
 
-      **Exception — inside the `/speclink-quality` timeline, before its closing stamp call**: when this station runs as a checking or re-validation step of `/speclink-quality`, do NOT stamp on a cleared round — neither a DISCOVERY round with no must-fix findings nor a VALIDATION round whose blocking set has just cleared. The round is already recorded (step 12); take the **stop without stamping** ending (the same exit as option 3 below: the verification ticket and its snapshot stay). The stamp lands at that skill's **closing stamp call**, which enters through step 4's closing-stamp branch — and on that call this exception is OFF: an untouched round whose must-fix set is empty stamps directly without a new round, a moved one clears its validation pass and stamps immediately. Called directly as a single station, a cleared round still stamps on the spot; this exception is only about the two-station ordering.
+      **Exception — inside the `/speclink-quality` timeline, before its closing stamp call**: when this station runs as a checking or re-validation step of `/speclink-quality`, do NOT stamp on a cleared round — neither a DISCOVERY round with no must-fix findings nor a VALIDATION round whose blocking set has just cleared. The round is already recorded (step 12); take the **stop without stamping** ending (the same exit as option 3 below: the verification ticket and its snapshot stay). The stamp lands at that skill's **closing stamp call**, which enters through step 4's closing-stamp branch — and on that call this exception is OFF: an untouched round whose must-fix set is empty stamps directly without a new round, a moved one clears its validation pass and stamps immediately. Called directly as a single station, a cleared round still stamps on the spot.
 
     - **Bn is empty but accepted must-fix findings remain** → recommend the user explicitly stamp with reservations — `speclink verify stamp "<name>" --accept --agent agy` — and report **passed with reservations**. Never run `--accept` unprompted.
 
-    - **Bn is strictly smaller than Bn-1** (or this is the first round with must-fix findings) → use the **AskUserQuestion tool** (plain text + wait if unavailable) with three options, the recommended one first and labelled "(Recommended)": recommend option 1 — outstanding must-fix findings are what brought the loop here. SUGGESTION-only rounds never reach this menu: they stamp directly through the first bullet.
-      1. **Fix and re-verify** — fixes happen HERE in the main thread, following the project's TDD discipline; the checking pass never edits files. Fix the must-fix list; discretionary items only when the user asks. A must-fix finding the user chooses not to fix is accepted and carried with the `(accepted)` token (step 12); unfixed SUGGESTIONs just carry forward (step 12). Then pass the **Verification gate** above the steps BEFORE looping back to step 5; step 5 then freezes the validation patch for the next round.
+    - **Bn is strictly smaller than Bn-1** (or this is the first round with must-fix findings) → first show the **Verification gate**'s list for every finding whose fix adds a task or changes what a Requirement means, then use the **AskUserQuestion tool** (plain text + wait if unavailable) with three options, the recommended one first and labelled "(Recommended)": recommend option 1 — outstanding must-fix findings are what brought the loop here. SUGGESTION-only rounds never reach this menu: they stamp directly through the first bullet.
+      1. **Fix and re-verify** — fixes happen HERE in the main thread, following the project's TDD discipline; the checking pass never edits files. Fix the must-fix list; discretionary items only when the user asks. A must-fix finding the user chooses not to fix is accepted and carried with the `(accepted)` token (step 12). Then pass the **Verification gate** above the steps BEFORE looping back to step 5; step 5 then freezes the validation patch for the next round.
       2. **Accept as-is and stamp** — `speclink verify stamp "<name>" --accept --agent agy` (stamps with reservations; the round's findings stay on record in the change history).
       3. **Stop without stamping** — end the session; the ticket and its frozen snapshot stay for a later session or another verifier (`speclink verify show <name> --json` hands them the last round).
 
@@ -4627,7 +5161,6 @@ Use clear markdown with:
 - Table for summary scorecard
 - Grouped lists for issues (CRITICAL/WARNING/SUGGESTION)
 - Code references in the report in format: `file.ts:123` (a ticket finding's path stays file-only — step 12)
-- Specific, actionable recommendations
 - No vague suggestions like "consider reviewing"
 
 **Guardrails**

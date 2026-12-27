@@ -3,13 +3,13 @@
 import { expect } from "vitest";
 import { within } from "@testing-library/react";
 
-const TOOL_ORDER = ["claude", "codex", "copilot", "pi", "cursor", "omp"] as const;
+const TOOL_ORDER = ["claude", "codex", "copilot", "pi", "cursor", "agy", "omp"] as const;
 
-/** `container` 內恰好依 claude、codex、copilot、pi、cursor、omp 順序出現六個勾選，且只有 `checked` 列出的工具是勾選狀態。 */
+/** `container` 內恰好依 claude、codex、copilot、pi、cursor、agy、omp 順序出現七個勾選，且只有 `checked` 列出的工具是勾選狀態。 */
 export function expectToolCheckboxes(container: HTMLElement, checked: readonly (typeof TOOL_ORDER)[number][]) {
   const boxes = within(container).getAllByRole("checkbox");
   expect(TOOL_ORDER.map((name) => boxes.indexOf(within(container).getByRole("checkbox", { name })))).toEqual([
-    0, 1, 2, 3, 4, 5,
+    0, 1, 2, 3, 4, 5, 6,
   ]);
   expect(boxes.map((box) => box.getAttribute("aria-checked"))).toEqual(
     TOOL_ORDER.map((name) => String(checked.includes(name))),

@@ -41,10 +41,10 @@ describe("Toaster", () => {
     renderToaster();
 
     act(() => {
-      toast.error("設計 token 失敗", { id: TOAST_ID });
+      toast.error("设计 token 失敗", { id: TOAST_ID });
     });
 
-    const toastNode = (await screen.findByText("設計 token 失敗")).closest("[data-sonner-toast]");
+    const toastNode = (await screen.findByText("设计 token 失敗")).closest("[data-sonner-toast]");
     const toaster = toastNode?.closest<HTMLElement>("[data-sonner-toaster]");
     expect(toaster).toBeTruthy();
     expect(toaster?.style.getPropertyValue("--normal-bg")).toBe("var(--card)");
@@ -61,7 +61,7 @@ describe("Toaster", () => {
     expect(toastNode?.className).toContain("[&_[data-icon]]:text-destructive");
     expect(toastNode?.className).not.toContain("bg-destructive");
 
-    const closeButton = screen.getByRole("button", { name: "關閉通知" });
+    const closeButton = screen.getByRole("button", { name: "关闭通知" });
     expect(closeButton.className).toContain("!bg-card");
     expect(closeButton.className).toContain("!border-border");
     expect(closeButton.className).toContain("!text-muted-foreground");
@@ -80,10 +80,10 @@ describe("Toaster", () => {
     });
 
     act(() => {
-      toast.error("自訂樣式失敗", { id: TOAST_ID });
+      toast.error("自定义樣式失敗", { id: TOAST_ID });
     });
 
-    const toastNode = (await screen.findByText("自訂樣式失敗")).closest<HTMLElement>(
+    const toastNode = (await screen.findByText("自定义樣式失敗")).closest<HTMLElement>(
       "[data-sonner-toast]",
     );
     const toaster = toastNode?.closest<HTMLElement>("[data-sonner-toaster]");
@@ -103,7 +103,7 @@ describe("Toaster", () => {
       toast.error("第一則失敗", { id: TOAST_ID });
     });
     expect(await screen.findByText("第一則失敗")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "關閉通知" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "关闭通知" })).toBeTruthy();
 
     act(() => {
       toast.error("第二則失敗", { id: TOAST_ID });
@@ -140,12 +140,12 @@ describe("Toaster", () => {
     renderToaster();
 
     act(() => {
-      toast.error("手動關閉失敗", { id: TOAST_ID });
+      toast.error("手动關閉失敗", { id: TOAST_ID });
     });
-    fireEvent.click(await screen.findByRole("button", { name: "關閉通知" }));
+    fireEvent.click(await screen.findByRole("button", { name: "关闭通知" }));
 
     await waitFor(() => {
-      expect(screen.queryByText("手動關閉失敗")).toBeNull();
+      expect(screen.queryByText("手动關閉失敗")).toBeNull();
     });
   });
 

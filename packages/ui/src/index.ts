@@ -30,6 +30,8 @@ export {
   type ThemePreference,
 } from "./theme";
 
+export { detectPlatform, modKey, type Platform } from "./platform";
+
 // shadcn/ui 設計系統原語（跨桌面/web 共用）
 export { cn } from "./lib/utils";
 export { Toaster } from "./components/ui/sonner";
@@ -40,9 +42,10 @@ export {
   CardTitle,
   CardContent,
   CardFooter,
+  NESTED_CARD_BUTTON,
 } from "./components/ui/card";
 export { Badge, badgeVariants, type BadgeProps } from "./components/ui/badge";
-export { StatusPill, type StatusPillLabel, type StatusPillTone } from "./components/ui/status-pill";
+export { StatusDot, StatusPill, StatusText, type StatusPillLabel, type StatusPillTone } from "./components/ui/status-pill";
 export { Callout, type CalloutProps, type CalloutTone } from "./components/ui/callout";
 export {
   Table,
@@ -62,6 +65,7 @@ export {
   AlertDialogDescription,
   AlertDialogAction,
   AlertDialogCancel,
+  AlertDialogLook,
 } from "./components/ui/alert-dialog";
 export { ConfirmDialog, type ConfirmDialogProps } from "./components/ui/confirm-dialog";
 export { Label } from "./components/ui/label";
@@ -120,6 +124,7 @@ export type { DocumentTreeProps, TreeSelection } from "./components/DocumentTree
 export { DocumentViewer } from "./components/DocumentViewer";
 export type { DocumentViewerProps } from "./components/DocumentViewer";
 export { TicketView, type TicketViewProps } from "./components/TicketView";
+export { QualityDoc, hasQuality, type QualityDocProps } from "./components/QualityDoc";
 export { SeverityTag } from "./components/SeverityTag";
 export { BaselineSmellList } from "./components/BaselineSmellList";
 
@@ -131,6 +136,7 @@ export { SEMANTIC_TONE, SEMANTIC_SURFACE, type SemanticTone } from "./tone";
 
 // 看板
 export {
+  awaitingManualCount,
   changeStage,
   DISCUSSION_TONE,
   planArchiveAfter,
@@ -141,26 +147,35 @@ export {
   planWaveLabel,
   STAGE_BADGE,
   STAGE_BAR,
+  STAGE_GLYPH,
   STAGE_ICON,
   STAGES,
   type Stage,
 } from "./stage";
 export { siblingChangesOf } from "./siblings";
+export { archivedName, latestArchived } from "./archived";
+export { promotedLinks } from "./components/PromotedDoc";
 export { parseTasks, type TaskLine } from "./tasks";
 export type { ArtifactStatus, StatusReport } from "./adapter";
 export { ChangeCard, type ChangeCardProps } from "./components/ChangeCard";
-export { KanbanBoard, type KanbanBoardProps } from "./components/KanbanBoard";
+export { HighlightText } from "./components/HighlightText";
+export { KanbanBoard, PlanCycleNote, type KanbanBoardProps } from "./components/KanbanBoard";
 export { RoadmapView, BoardViewSwitch, type BoardMode, type RoadmapViewProps } from "./components/RoadmapView";
 export {
+  DiscussionCard,
   DiscussionColumn,
-  discussionChipStage,
+  isCollapsedPromoted,
   type DiscussionColumnProps,
 } from "./components/DiscussionColumn";
-export { DiscussionDetailPage, type DiscussionDetailPageProps } from "./components/DiscussionDetailPage";
+export {
+  DiscussionDetailPage,
+  discussionStatusPill,
+  type DiscussionDetailPageProps,
+} from "./components/DiscussionDetailPage";
 
 // 清單 + 分頁 + 富文本
 export { Markdown, type MarkdownProps } from "./components/Markdown";
-export { Tabs, TabsList, TabsTrigger, TabsContent } from "./components/ui/tabs";
+export { STRIP_TRIGGER, Tabs, TabsList, TabsTrigger, TabsContent } from "./components/ui/tabs";
 export { Input } from "./components/ui/input";
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "./components/ui/tooltip";
 export {
@@ -196,6 +211,9 @@ export {
   DropdownMenuRadioItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
 } from "./components/ui/dropdown-menu";
 export {
   ContextMenu,
@@ -205,7 +223,7 @@ export {
   ContextMenuLabel,
   ContextMenuSeparator,
 } from "./components/ui/context-menu";
-export { Kbd, MenuShortcut } from "./components/ui/kbd";
+export { Kbd, MenuNote, MenuShortcut } from "./components/ui/kbd";
 export { PageHeader } from "./components/ui/page-header";
 export { Breadcrumbs, type Crumb } from "./components/Breadcrumbs";
 export { DetailNav } from "./components/DetailNav";
@@ -222,11 +240,20 @@ export {
 
 // 富詳情
 export type { ChangeMetaInfo } from "./adapter";
-export { specDeltaCounts, sumDeltaCounts, formatDeltaCounts, type DeltaCounts } from "./delta";
-export { ChangeDetailPage, type ChangeDetailPageProps } from "./components/ChangeDetailPage";
-export { IdentityName, displayName, type DocumentRef, type DocumentTarget } from "./components/DetailHeader";
+export { specDeltaCounts, specPath, splitDeltaSections, sumDeltaCounts, formatDeltaCounts, type DeltaCounts } from "./delta";
+export { ChangeDetailPage, changeArtifactAt, type ChangeDetailPageProps } from "./components/ChangeDetailPage";
+export {
+  IdentityName,
+  STAGE_PILL_TONE,
+  displayName,
+  type DocumentLocation,
+  type DocumentRef,
+  type DocumentTarget,
+} from "./components/DetailHeader";
+export { DocumentActionsMenu } from "./components/DocumentActionsMenu";
 export {
   DetailShell,
+  DOC_HEADINGS,
   DetailIdentity,
   DetailTreeLabel,
   DetailStatus,
@@ -236,6 +263,7 @@ export {
   DetailActions,
   DetailActionsSlot,
   DetailActionsSlotProvider,
+  type DetailLayout,
   type DetailShellProps,
   type DetailIdentityProps,
   type DetailRelation,
@@ -245,7 +273,7 @@ export {
 // 互動任務、彩色 delta、封存頁
 export { parseTaskDoc, type TaskDocItem } from "./tasks";
 export { TaskList, type TaskListProps } from "./components/TaskList";
-export { DeltaBadges, CapabilityHeader } from "./components/DeltaBadges";
+export { DeltaBadges, CapabilityHeader, DeltaCapSection } from "./components/DeltaBadges";
 // 變更文件渲染器（desktop-change-doc-views）：提案、設計、需求段、排程與閱讀卡標題區的推導。
 export { ProposalDoc, type ProposalDocProps } from "./components/ProposalDoc";
 export { DesignDoc, type DesignDocProps, type DecisionJump } from "./components/DesignDoc";
@@ -294,8 +322,10 @@ export { splitDiscussionSections, type DiscussionSections } from "./discussionMo
 export { CopyButton, type CopyButtonProps } from "./components/CopyButton";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
 export { SectionHeader, type SectionHeaderProps } from "./components/SectionHeader";
+export { CommandChip, ExpandToggle, InlineMarks, MoreToggle } from "./components/DocParts";
 export { BrandMark, Wordmark } from "./components/Brand";
 export { NavItem, type NavItemProps } from "./components/NavItem";
+export { ProjectTile, projectInitial } from "./components/ProjectTile";
 export { ListRow, type ListRowProps } from "./components/ListRow";
 export { ListCard, type ListCardProps } from "./components/ListCard";
 export {
@@ -306,6 +336,7 @@ export {
   type ListPagerProps,
 } from "./components/ListPager";
 export { SearchField, type SearchFieldProps } from "./components/SearchField";
+export { matchesQuery } from "./search";
 export { ArchivedList, type ArchivedListProps } from "./components/ArchivedList";
 export { ArchivedDetailPage, type ArchivedDetailPageProps, type ArchivedTarget } from "./components/ArchivedDetailPage";
 export { ReviewArchiveDialog, type ReviewArchiveDialogProps } from "./components/ReviewArchiveDialog";
@@ -325,9 +356,10 @@ export {
 } from "./components/verifyStyle";
 
 // 規格頁
-export { SpecList, sortSpecs, type SpecListProps } from "./components/SpecList";
+export { SpecList, sortSpecs, specPurpose, type SpecListProps } from "./components/SpecList";
 export { SpecDetailPage, type SpecDetailPageProps } from "./components/SpecDetailPage";
 export {
+  fenceFlags,
   parseSpecSections,
   type SpecRequirement,
   type SpecScenario,
@@ -336,3 +368,22 @@ export {
 
 // 手冊頁（desktop-manual-page）
 export { ManualPage, type ManualPageProps } from "./components/ManualPage";
+
+// 專案設定：六頁、分類欄與文字編輯器。讀寫由各個 app 以 ProjectSettingsProvider 提供。
+export { ProjectSettingsView, type ProjectSettingsViewProps } from "./project-settings/ProjectSettingsView";
+export { ProjectSettingsColumn } from "./project-settings/ProjectSettingsColumn";
+export {
+  PROJECT_SETTINGS_CATEGORIES,
+  projectSettingsTrail,
+  type ProjectSettingsCategory,
+  type ProjectSettingsSection,
+} from "./project-settings/categories";
+export { CodeEditor, type CodeEditorProps } from "./project-settings/CodeEditor";
+export { BUILTIN_TOOLS, type BuiltinTool } from "./project-settings/builtinTools";
+export type {
+  ProjectSettingsProvider,
+  SchemaEntry,
+  SettingsSnapshot,
+  SubagentModelConfig,
+  WorkflowFields,
+} from "./project-settings/types";

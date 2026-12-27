@@ -106,7 +106,7 @@ describe("Markdown GitHub Alert 提示框", () => {
   });
 
   it("無 blockquote 的一般文件不出現提示框", () => {
-    const md = "# 標題\n\n段落一\n換行\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- [ ] 任務";
+    const md = "# 標題\n\n段落一\n換行\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- [ ] 项任务";
     const { container } = renderMd(md);
     expect(container.querySelector(".markdown-alert")).toBeNull();
     expect(container.querySelector("h1")?.textContent).toBe("標題");

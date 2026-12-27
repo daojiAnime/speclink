@@ -30,6 +30,30 @@ Every checking round shows one model line in the station's presentation, at the 
 
 The model line belongs to the presentation only; it never enters the ticket.
 
+**Merge recheck**
+
+`/speclink:worktree-merge` can have this station check again the files that a merge changed. Such a call says that it is a merge recheck and gives a list of files, and when its first round starts, this station has a stamp and no ticket. The steps below hold for it, with these differences, which take precedence over the steps and the guardrails:
+
+- **Only the listed files are checked.** Freeze the scope as usual, then use only the hunks of the listed files: the briefs and the round's `**Scope**:` line hold the listed files only. The other files of the frozen patch are not something to check, and the presentation names them as left out.
+- **A listed file that is no longer in the worktree** has no content in the frozen patch. The briefs say that the merge removed it, and ask whether anything still uses it.
+- **A round with no must-fix finding ends the call.** Record it, take the **stop without stamping** exit, ask nothing, and return to the caller. The ticket stays: the caller uses it up.
+- **A round with a must-fix finding stops and asks as usual**, but leave out the option to accept as-is and stamp, and no finding gets the `(accepted)` token: a stamp that is carried over a merge takes no reservations.
+- **A later round checks the listed files and the files that the fixes touched**, and nothing else.
+- **The scope reports `needsInput`** → read the reasons on stderr, which are the lines that start with `- `. Every one of them says `active change '<other>' also claims` → go on without a question: the starting point is the pre-merge HEAD, so the candidate holds only this change's edits, and there is nothing to sort out. Freeze the scope again with `--candidate-hash <candidateHash>` and one `--include-hunk <id>` for every hunk in the `files` of the payload. Any other reason → report it verbatim and stop, as the station's steps say.
+- **A command fails** → report its message verbatim and stop.
+
+**A ticket that a merge recheck left behind.** Such a ticket covers a few files, so a stamp made from it would cover a few files too. `/speclink:worktree-merge` marks its recheck with a local ref. A call that is not a merge recheck looks for it once, before its first round: `git rev-parse --verify --quiet "refs/speclink/recheck/<name>"`. Take the first case that applies:
+
+- **It prints nothing** → there is no such ticket. Work as the steps say.
+- **It prints a commit, and neither station has a ticket** → that recheck is over. Delete the ref with `git update-ref -d "refs/speclink/recheck/<name>"`, and work as the steps say.
+{{#SPEC_IN_CHECKOUT}}
+- **It prints a commit, and one of the two stations has a ticket and had its stamp when that merge began** → stop, also when the ticket is the other station's: record no round and do not stamp. The merge would take a ticket that this station records now for one of its own, and discard it. Say that a merge stopped halfway, and recommend `/speclink:worktree-merge <name>`, which clears the ticket and goes on. The stamp of that time stands in the data file of the change on the last commit: `git show "HEAD:./{{SPEC_DIR}}changes/<name>/.meta.yaml"` has the line `reviewed_at:` for the review station, `verified_at:` for the verify station.
+- **None of these** → work as the steps say.
+{{/SPEC_IN_CHECKOUT}}
+{{^SPEC_IN_CHECKOUT}}
+- **It prints a commit, and one of the two stations has a ticket** → stop, also when the ticket is the other station's: record no round and do not stamp. The merge would take a ticket that this station records now for one of its own, and discard it. Say that a merge stopped halfway, and recommend `/speclink:worktree-merge <name>`, which clears the ticket and goes on.
+{{/SPEC_IN_CHECKOUT}}
+
 **Verification gate**
 
 After the fixes of a fix-and-revalidate answer, build the project and run the affected tests, and get both green before this station freezes the scope of its next round — a fix-introduced regression must never flow into the next round. The build always runs. Pick the tests in this order:
@@ -42,7 +66,32 @@ Report which test commands ran and which scope was skipped, and say that CI guar
 
 - **The code changes to meet the artifact** → leave the artifacts alone.
 - **The artifact wording is wrong but its intent stays** → change the artifact in the main thread with a write-back (see **Write-back** below) and get `speclink validate "<name>"` to pass before the next round; report which passages changed, and paste them verbatim into the next round's checking briefs.
-- **The intent or scope changes** (the fix needs a new task, or changes what a Requirement means) → end this station as **scope changed**: keep the ticket, record no new round, do not stamp, and recommend `/speclink:ingest <name>` before running the station again. Do not add or reopen tasks inside this loop.
+- **The intent or scope changes** (the fix needs a new task, or changes what a Requirement means) → finish the fix in this same run, by the steps below. Do not send the user to `/speclink:ingest` or `/speclink:apply` for it. A Requirement that no task covers and no code implements needs a new task.
+
+  **One exception, which takes precedence**: a `no-spec-change` change cannot switch its schema while its verify ticket is open, so a fix that changes behavior a canonical spec promises cannot finish here. It ends at the third stop below, and the repair order in the behavior check of `/speclink:verify` (step 8) applies to it, its `/speclink:ingest` step included. The list in step 1 says so.
+
+**A fix that adds a task or changes what a Requirement means**
+
+1. **List it before you ask.** Before the user chooses what to fix, show for each such finding the tasks the fix adds, one sentence each, and the Requirements it changes, each by name with what it changes to. The user's choice to fix the finding authorizes what the list shows; do not ask again.
+2. **Update the artifacts** by steps 4 to 8 of `/speclink:ingest`, with the chosen findings as the source: open that skill's instructions and follow them. Its other steps do not apply here, because the source and the change are known and this skill reports the result. When the findings say too little for an artifact section, do not ask a separate question: that is the first stop below. In step 7, fix only what this fix brought in, and report the analyzer's other findings. Go on only when `speclink validate "<name>"` passes.
+3. **Do the new tasks** by steps 5 and 7 of `/speclink:apply`: only the non-`[M]` tasks this fix added, each checked off with `speclink task done --change "<name>" <task-id>`. Every task that was there before keeps its checkbox as it is. After the last one, go on to step 4: that skill's completion report and its suggestions do not apply here.
+4. **Pass this gate** — the build and the affected tests — and start the next round. Its checking briefs carry the changed passages and the text of the new tasks verbatim, because the patch leaves the spec directory out. When an earlier session made the fix, find both again before you write the briefs: read the artifacts that the last round's findings name, and take the passages and the tasks that answer them. A file that first changed after the last round stands in the patch with `attribution: "new"`: a file that a new task created, an existing file that this fix changed for the first time, or an edit of another session. The briefs say to judge from the findings and the task text whether it belongs to this fix, and to report one that does not as a regression. Do not commit between the two rounds: a commit can drop a new file from the patch.
+
+End this station as **scope changed** — keep the ticket, record no new round, do not stamp — and say what is done and what is missing, when one of these stops the fix:
+
+- The fix can go two or more ways, or needs a Requirement changed that the list does not show → explain the ways and your recommendation, and let the user choose. The fixes already made stay.
+- The fix needs work only the user can do → write it into the tasks as an `[M]` task, finish the other chosen fixes, then name the task. When the tasks already hold an `[M]` task for that work, add no second one. Do not check it off for the user.
+- A write-back or a schema switch is refused, or `speclink validate` still fails after you corrected what it reports → report the error verbatim; **Write-back** below says how to treat a refusal.
+
+**A fix that stopped halfway** waits for the user, and its open tasks stay unchecked while the user decides. The answer decides what happens to it:
+
+- **The user says that they do not want the fix, or that they will not do its `[M]` task** → withdraw the whole fix:
+  1. Put back the code and the artifact passages that only this fix changed.
+  2. When the fix added tasks, rewrite the lines of all of them in one write-back, the checked ones and the `[M]` ones included: keep each number, `[M]` marker, checkbox and identity comment, and say in the language of the tasks that the task was withdrawn by the user's decision and that its edits were put back. The rule of `/speclink:ingest` that a completed task keeps its text does not apply to these lines. When every task of the change is checked, the write-back is refused, so open one first with `speclink task undone --change "<name>" <task-id>`.
+  3. Check off the open ones with `speclink task done --change "<name>" <task-id>`.
+- **The user picks a next step that goes on without the fix, and says neither** → When only `[M]` tasks of the fix are open, change nothing: they block neither a round nor a stamp. When anything else of it is unfinished, withdraw the fix by the same steps, but leave its `[M]` tasks as they are: an open code task blocks the next round and the stamp, and a half-done edit must not enter the round.
+
+In both cases the finding stays in the ticket.
 
 {{ARTIFACT_WRITE_BACK}}
 

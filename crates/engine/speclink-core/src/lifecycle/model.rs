@@ -99,6 +99,19 @@ pub struct ChangeMeta {
     /// meta 解析失敗——蓋章走 fail-closed 拒絕。
     #[serde(default)]
     pub reviewed_rounds: Option<u64>,
+    /// 蓋章時工單最後一輪殘留的必修發現數（stamp-recorded-facts）。和輪數同一條規則：
+    /// 不是非負整數時整份 meta 解析失敗。這個記錄之前蓋的章沒有它。
+    #[serde(default)]
+    pub reviewed_outstanding: Option<u64>,
+    /// 蓋章時已不在的檔（缺席讀作空）。章的凍結判定不看它。
+    #[serde(default)]
+    pub reviewed_missing: Vec<String>,
+    /// 這枚章在合併時沿用的時間（stamp-survives-merge D5），原樣保留。只供回報。
+    #[serde(default)]
+    pub reviewed_carried_at: Option<String>,
+    /// `reviewed_at` 收斂成日期之前的原樣：寫的是帶時間的時戳時才有。
+    #[serde(skip)]
+    pub reviewed_at_time: Option<String>,
     /// The "verified" quality station（`verify stamp` 蓋章；design D2）。與
     /// `reviewed_*` 同形、同錨、同失效規則，兩站互不遮蔽；全部
     /// `#[serde(default)]`——缺席讀作未驗證，pre-migration metadata 照常解析。
@@ -120,6 +133,18 @@ pub struct ChangeMeta {
     /// 歷次蓋章累加的驗證回合數；與 `reviewed_rounds` 同規則。
     #[serde(default)]
     pub verified_rounds: Option<u64>,
+    /// 驗證蓋章時殘留的必修發現數；與 `reviewed_outstanding` 同規則。
+    #[serde(default)]
+    pub verified_outstanding: Option<u64>,
+    /// 驗證蓋章時已不在的檔；與 `reviewed_missing` 同規則。
+    #[serde(default)]
+    pub verified_missing: Vec<String>,
+    /// 驗證章在合併時沿用的時間；與 `reviewed_carried_at` 同規則。
+    #[serde(default)]
+    pub verified_carried_at: Option<String>,
+    /// `verified_at` 收斂成日期之前的原樣；與 `reviewed_at_time` 同規則。
+    #[serde(skip)]
+    pub verified_at_time: Option<String>,
     /// 這個變更所在的分支（station-status-and-landing D4）：開工時由呼叫端回報，
     /// `change landed --branch` 會覆寫。引擎不讀 git，也不檢查它是否存在。
     #[serde(default)]
@@ -189,8 +214,17 @@ impl ChangeMeta {
 
     /// Time fields written as RFC 3339 stamps collapse to their date part, so every
     /// output point keeps emitting `YYYY-MM-DD` (process-cost-metrics design D2);
-    /// plain dates and unrecognised values stay verbatim. Idempotent.
+    /// plain dates and unrecognised values stay verbatim. The two stamp times keep
+    /// their original first (`stampedAtTime`). Idempotent.
     fn collapse_time_fields(&mut self) {
+        for (at, at_time) in [
+            (&self.reviewed_at, &mut self.reviewed_at_time),
+            (&self.verified_at, &mut self.verified_at_time),
+        ] {
+            if let Some(value) = at.as_deref().filter(|v| chrono::DateTime::parse_from_rfc3339(v).is_ok()) {
+                *at_time = Some(value.to_string());
+            }
+        }
         let time_fields = [
             &mut self.created,
             &mut self.started_at,
@@ -223,6 +257,10 @@ impl ChangeMeta {
                 rounds: self.reviewed_rounds,
                 commit: self.reviewed_commit.as_deref(),
                 scope: &self.reviewed_scope,
+                at_time: self.reviewed_at_time.as_deref(),
+                outstanding: self.reviewed_outstanding,
+                missing: &self.reviewed_missing,
+                carried_at: self.reviewed_carried_at.as_deref(),
             },
             StationId::Verify => Stamp {
                 at: self.verified_at.as_deref(),
@@ -232,6 +270,10 @@ impl ChangeMeta {
                 rounds: self.verified_rounds,
                 commit: self.verified_commit.as_deref(),
                 scope: &self.verified_scope,
+                at_time: self.verified_at_time.as_deref(),
+                outstanding: self.verified_outstanding,
+                missing: &self.verified_missing,
+                carried_at: self.verified_carried_at.as_deref(),
             },
         }
     }
@@ -461,7 +503,8 @@ pub fn shown_ready_at(ready_at: Option<&str>, complete: usize, total: usize) -> 
 /// - `Err(MetaError)`：文件存在但解析失敗，零寫入（可 `downcast_ref` 分辨）。
 /// - 閉包 `Err` 原樣傳出，零寫入；閉包沒改任何行時也零寫入（冪等路徑）。
 ///
-/// 名稱單一路徑段的守衛也留在呼叫端：各動詞對非法名稱的訊息不同。
+/// 名稱的守衛（[`find_change`] 或 [`ensure_change_name`]）也留在呼叫端：各動詞對非法名稱的
+/// 訊息不同。
 pub fn edit_meta<T>(
     store: &dyn Store,
     name: &str,
@@ -496,11 +539,7 @@ pub fn set_board_rank(store: &dyn Store, name: &str, rank: &str) -> anyhow::Resu
     if !crate::util::is_valid_board_rank(rank) {
         anyhow::bail!("invalid board rank '{rank}' — lowercase ASCII letters only");
     }
-    // 同 in-progress add 的防護：名稱必須是單一路徑段，否則可能經 raw 讀寫對
-    // 觸及 changes/ 外的 metadata 文件。
-    if name.contains(['/', '\\', ':']) || name.contains("..") {
-        anyhow::bail!("invalid change name: {name}");
-    }
+    ensure_change_name(name)?;
     if edit_meta(store, name, |m| m.set("board_rank", rank))?.is_none() {
         anyhow::bail!("change not found: {name}");
     }
@@ -554,7 +593,37 @@ pub fn find_change(store: &dyn Store, name: &str) -> Option<Change> {
 /// would answer `..` with the folder above the changes, `archive` with the
 /// archive, and `archive/<name>` with an archived change read as an active one.
 fn is_change_name(name: &str) -> bool {
-    !matches!(name, "" | "." | ".." | "archive") && !name.contains(['/', '\\'])
+    !is_reserved_name(name) && name != ".." && !name.contains(['/', '\\'])
+}
+
+/// Whether `name` is the folder of the changes itself or the archive in it.
+fn is_reserved_name(name: &str) -> bool {
+    matches!(name, "" | "." | "archive")
+}
+
+/// Whether an active change has this name, for a verb that goes straight to
+/// the change's documents. A store that probes a directory finds one for a
+/// reserved name too. A path is [`ensure_change_name`]'s to refuse.
+pub fn change_exists(store: &dyn Store, name: &str) -> bool {
+    !is_reserved_name(name) && store.change_exists(name)
+}
+
+/// Whether `name` is one path segment. Anything else (`:` is a drive on
+/// Windows) can lead a store that joins names onto a folder out of the
+/// changes, to a document that is no change's.
+pub(crate) fn is_single_segment(name: &str) -> bool {
+    !name.contains(['/', '\\', ':']) && !name.contains("..")
+}
+
+/// The check before a verb writes under a change name it did not look up with
+/// [`find_change`]: into the change's documents, or into a folder named after
+/// the change. It refuses a path only: whether there is such a change is the
+/// store's to say.
+pub fn ensure_change_name(name: &str) -> anyhow::Result<()> {
+    if is_single_segment(name) {
+        return Ok(());
+    }
+    anyhow::bail!("invalid change name: {name}")
 }
 
 /// Where a change name leads.
@@ -897,6 +966,17 @@ mod tests {
         // A name that only looks like the reserved one is a name like any other.
         store.metas.borrow_mut().insert("archive-tools".to_string(), "schema: spec-driven\n".to_string());
         assert!(super::find_change(&store, "archive-tools").is_some());
+    }
+
+    #[test]
+    fn a_name_that_is_a_path_is_refused_before_a_write() {
+        for name in ["../evil", "a/b", "a\\b", "c:d", "a..b", "..", "archive/2026-11-12-demo"] {
+            let err = super::ensure_change_name(name).expect_err(name);
+            assert_eq!(err.to_string(), format!("invalid change name: {name}"));
+        }
+        for name in ["demo", "archive-tools", "v1.2"] {
+            assert!(super::ensure_change_name(name).is_ok(), "{name}");
+        }
     }
 
     #[test]
@@ -1304,6 +1384,51 @@ mod tests {
             "reviewed_rounds: 2.5\n",
             "reviewed_rounds: \"3\"\n",
             "verified_rounds: 18446744073709551616\n",
+        ] {
+            ChangeMeta::from_text(Some(bad)).expect_err(&format!("{bad:?} must fail closed"));
+        }
+    }
+
+    // --- 章記下的事實（stamp-recorded-facts）：帶時間的蓋章時間、殘留數、已不在的檔 ---
+
+    #[test]
+    fn a_timed_stamp_reads_as_its_date_and_keeps_the_original_time() {
+        let text = "reviewed_at: 2026-11-30T10:15:00+08:00\nverified_at: 2026-12-01\n";
+        let meta = ChangeMeta::from_text(Some(text)).expect("meta parses");
+        let review = meta.stamp(&crate::station::REVIEW);
+        assert_eq!(review.at, Some("2026-11-30"));
+        assert_eq!(review.at_time, Some("2026-11-30T10:15:00+08:00"));
+        // 只有日期時沒有原樣。
+        let verify = meta.stamp(&crate::station::VERIFY);
+        assert_eq!((verify.at, verify.at_time), (Some("2026-12-01"), None));
+        // from_fields 走同一道收斂。
+        let built = ChangeMeta::from_fields(|m| m.verified_at = Some("2026-12-01T08:00:00+00:00".into()));
+        let verify = built.stamp(&crate::station::VERIFY);
+        assert_eq!((verify.at, verify.at_time), (Some("2026-12-01"), Some("2026-12-01T08:00:00+00:00")));
+    }
+
+    #[test]
+    fn the_outstanding_count_and_the_missing_list_read_per_station() {
+        let text = "reviewed_outstanding: 2\nreviewed_missing:\n  - src/old.rs\n  - src/z.rs\nverified_outstanding: 0\n";
+        let meta = ChangeMeta::from_text(Some(text)).expect("meta parses");
+        let review = meta.stamp(&crate::station::REVIEW);
+        assert_eq!(review.outstanding, Some(2));
+        assert_eq!(review.missing, ["src/old.rs", "src/z.rs"]);
+        let verify = meta.stamp(&crate::station::VERIFY);
+        assert_eq!(verify.outstanding, Some(0));
+        assert!(verify.missing.is_empty(), "an absent list reads as empty");
+        let bare = ChangeMeta::from_text(Some("schema: spec-driven\n")).expect("meta parses");
+        assert_eq!(bare.stamp(&crate::station::REVIEW).outstanding, None);
+    }
+
+    #[test]
+    fn meta_with_a_non_integer_outstanding_count_fails_closed() {
+        // spec「原有的 reviewed_outstanding 不是非負整數時，metadata 視為無法解析」。
+        for bad in [
+            "reviewed_outstanding: many\n",
+            "verified_outstanding: -1\n",
+            "reviewed_outstanding: 2.5\n",
+            "reviewed_outstanding: \"3\"\n",
         ] {
             ChangeMeta::from_text(Some(bad)).expect_err(&format!("{bad:?} must fail closed"));
         }

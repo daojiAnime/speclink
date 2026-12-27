@@ -53,7 +53,7 @@ describe("ChangeCard 名稱列", () => {
   it("名稱不換行，複製鈕與名稱在同一列容器內", () => {
     render(<ChangeCard change={base} />);
     const name = document.querySelector("[data-name]") as HTMLElement;
-    const copy = screen.getByLabelText("複製名稱");
+    const copy = screen.getByLabelText("复制名称");
     // truncate 一併帶入 white-space: nowrap——單行由它保證。
     expect(name.className).toContain("truncate");
     expect(name.parentElement).toBe(copy.parentElement);
@@ -68,7 +68,7 @@ describe("ChangeCard 名稱列", () => {
     const name = document.querySelector("[data-name]") as HTMLElement;
     expectEllipsisTruncation(name);
     // 複製鈕仍同列尾隨。
-    expect(name.parentElement).toBe(screen.getByLabelText("複製名稱").parentElement);
+    expect(name.parentElement).toBe(screen.getByLabelText("复制名称").parentElement);
   });
 
   it("名稱未溢出時完整顯示，同樣無遮罩與量測標記", () => {
@@ -78,7 +78,7 @@ describe("ChangeCard 名稱列", () => {
     expect(name.textContent).toBe("short");
     expectEllipsisTruncation(name);
     // 短名稱路徑也釘住同列關係（長名稱由上一條驗）。
-    expect(name.parentElement).toBe(screen.getByLabelText("複製名稱").parentElement);
+    expect(name.parentElement).toBe(screen.getByLabelText("复制名称").parentElement);
   });
 
   it("長名稱擠壓時 meta icons 不被擠出卡外", () => {
@@ -94,7 +94,7 @@ describe("ChangeCard 名稱列", () => {
     expect(name.parentElement?.className).toContain("flex-1");
     expect(name.parentElement?.className).toContain("min-w-0");
     expect(screen.getByLabelText("Momo Chen <m@example.com>").className).toContain("shrink-0");
-    expect(screen.getByLabelText("來自討論").className).toContain("shrink-0");
+    expect(screen.getByLabelText("来自讨论").className).toContain("shrink-0");
   });
 });
 
@@ -111,7 +111,7 @@ describe("DiscussionColumn 全卡的 slug 列（與變更卡同骨架）", () =>
   it("slug 不換行，複製鈕與 slug 在同一列容器內", () => {
     render(<DiscussionColumn discussions={[discussion]} changes={[]} archived={[]} />);
     const name = document.querySelector("[data-name]") as HTMLElement;
-    const copy = screen.getByLabelText("複製 slug");
+    const copy = screen.getByLabelText("复制 slug");
     expect(name.className).toContain("truncate");
     // slug 過長不再 break-all 折行——單行截斷才留得住尾隨的複製鈕。
     expect(name.className).not.toContain("break-all");
@@ -123,6 +123,6 @@ describe("DiscussionColumn 全卡的 slug 列（與變更卡同骨架）", () =>
     render(<DiscussionColumn discussions={[discussion]} changes={[]} archived={[]} />);
     const name = document.querySelector("[data-name]") as HTMLElement;
     expectEllipsisTruncation(name);
-    expect(name.parentElement).toBe(screen.getByLabelText("複製 slug").parentElement);
+    expect(name.parentElement).toBe(screen.getByLabelText("复制 slug").parentElement);
   });
 });

@@ -15,14 +15,20 @@ import {
   normalizeRemoteOpenFailure,
   type WorkspaceSession,
 } from "../session";
+import { fakeMarkerLocation } from "./helpers/adapterFakes";
 import { fakeRemoteDs, fakeRemoteSession, REMOTE_KEY as KEY } from "./helpers/remoteFixtures";
 import { readPersistedRecents } from "../recents";
+
+// 失敗路徑的 toast（store 的 showFailureToast）：只攔 toast.error。
+const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: toastError }) }));
 
 function fakeWorkspace(): WorkspaceAdapter {
   return {
     openProject: vi.fn(),
     initProject: vi.fn(),
     pickFolder: vi.fn(),
+    saveRecentProjects: vi.fn().mockResolvedValue(undefined),
     projectStats: vi.fn(),
     startupDir: vi.fn(),
     watchWorkspace: vi.fn(),
@@ -42,6 +48,7 @@ function fakeConnections(
     patLogin: vi.fn(),
     logout: vi.fn(),
     scopes: vi.fn(),
+    markerLocation: vi.fn(fakeMarkerLocation),
     // 既有 marker 的預設：帶一個 built-in 選集，走自動 reconciliation 路徑。
     inspectCheckout: vi
       .fn()
@@ -338,7 +345,7 @@ describe("remote marker probe 分流", () => {
       repo: "backend",
       hasLocalOpenspec: false,
     });
-    const bindCheckout = vi.fn().mockRejectedValue(new Error("同步技能時檔案系統錯誤"));
+    const bindCheckout = vi.fn().mockRejectedValue(new Error("同步技能時文件系統錯誤"));
     const openRemote = vi.fn();
     const store = storeWith(openRemote, {
       workspace,
@@ -375,6 +382,127 @@ describe("remote marker probe 分流", () => {
     expect(store.getState().workspaceChooser).toEqual({
       initialServerUrl: "https://spec.example.test",
     });
+  });
+
+  // --- 路徑前綴底下的 server（規格 workspace-chooser「資料夾的 remote 設定以伺服器根
+  // 比對與寫入」） ---
+  const teamMarkerUrl = "https://host.example.com/team/api/speclink/v1/projects/acme";
+  const hostConnection: ConnectionView = {
+    id: "c0",
+    origin: "https://host.example.com",
+    name: "Host",
+    loggedIn: true,
+  };
+  const teamConnection: ConnectionView = {
+    id: "c1",
+    origin: "https://host.example.com/team",
+    name: "Team",
+    loggedIn: true,
+  };
+
+  function teamMarkerWorkspace(url = teamMarkerUrl, hasLocalOpenspec = false) {
+    const workspace = fakeWorkspace();
+    vi.mocked(workspace.openProject).mockResolvedValue({
+      status: "remoteBinding",
+      url,
+      repo: "erp",
+      hasLocalOpenspec,
+    });
+    return workspace;
+  }
+
+  it("帶前綴的 marker 對到同一個伺服器根的連線，不是同主機的另一筆", async () => {
+    const session = fakeRemoteSession(fakeRemoteDs());
+    session.locator = { ...session.locator, checkoutRoot: "/work/erp" };
+    const openRemote = vi.fn().mockResolvedValue(session);
+    const connections = fakeConnections([hostConnection, teamConnection]);
+    const store = storeWith(openRemote, { workspace: teamMarkerWorkspace(), connections });
+
+    await store.getState().openProjectAt("/work/erp");
+
+    expect(connections.markerLocation).toHaveBeenCalledWith(teamMarkerUrl);
+    expect(connections.bindCheckout).toHaveBeenCalledWith(
+      "/work/erp",
+      "https://host.example.com/team",
+      "acme",
+      "erp",
+      ["claude"],
+    );
+    expect(openRemote).toHaveBeenCalledWith("c1", "acme/erp", "/work/erp");
+    expect(store.getState().workspaceChooser).toBeNull();
+  });
+
+  it("只有同主機、沒有前綴的連線：不以它開啟，選擇器預填 marker 的伺服器根", async () => {
+    const openRemote = vi.fn();
+    const store = storeWith(openRemote, {
+      workspace: teamMarkerWorkspace(),
+      connections: fakeConnections([hostConnection]),
+    });
+
+    await store.getState().openProjectAt("/work/erp");
+
+    expect(openRemote).not.toHaveBeenCalled();
+    expect(store.getState().workspaceChooser).toEqual({
+      initialServerUrl: "https://host.example.com/team",
+    });
+  });
+
+  it("連線的位址帶預設埠時照原樣比對（位址規則只有 Rust 一份，前端不自己切網址）", async () => {
+    const session = fakeRemoteSession(fakeRemoteDs());
+    const openRemote = vi.fn().mockResolvedValue(session);
+    const store = storeWith(openRemote, {
+      workspace: teamMarkerWorkspace("https://host.example.com:443/api/speclink/v1/projects/acme"),
+      connections: fakeConnections([{ ...hostConnection, origin: "https://host.example.com:443" }]),
+    });
+
+    await store.getState().openProjectAt("/work/erp");
+
+    expect(openRemote).toHaveBeenCalledWith("c0", "acme/erp", "/work/erp");
+  });
+
+  it("marker 的專案代號被拒絕時顯示開啟失敗，不連線、不開選擇器，也不寫入", async () => {
+    toastError.mockClear();
+    const openRemote = vi.fn();
+    const connections = fakeConnections([teamConnection], {
+      markerLocation: vi.fn().mockRejectedValue("remote marker 的 url 的 project 識別无效"),
+    });
+    const store = storeWith(openRemote, {
+      workspace: teamMarkerWorkspace(
+        "https://host.example.com/team/api/speclink/v1/projects/..%2F..%2F..%2F..%2F..%2Fother",
+      ),
+      connections,
+    });
+
+    await store.getState().openProjectAt("/work/erp");
+
+    expect(toastError).toHaveBeenCalledTimes(1);
+    const [message] = toastError.mock.calls[0] as [string];
+    expect(message).toContain("打开项目失败");
+    expect(message).toContain("remote marker 的 url 的 project 識別无效");
+    expect(openRemote).not.toHaveBeenCalled();
+    expect(connections.inspectCheckout).not.toHaveBeenCalled();
+    expect(connections.bindCheckout).not.toHaveBeenCalled();
+    expect(store.getState().workspaceChooser).toBeNull();
+    expect(store.getState().tabs).toHaveLength(0);
+  });
+
+  it("以 server 為準：帶前綴的 marker 只認同一個伺服器根的登入", async () => {
+    const migration: MigrationAdapter = { migrate: vi.fn(), adoptRemote: vi.fn() };
+    const openRemote = vi.fn();
+    const store = createAppStore({
+      createSession: localSession,
+      workspace: teamMarkerWorkspace(teamMarkerUrl, true),
+      connections: fakeConnections([hostConnection]),
+      openRemote,
+      migration,
+    });
+    await store.getState().openProjectAt("/work/erp");
+
+    await expect(store.getState().useServerFromConflict()).rejects.toThrow(
+      "尚未登录 https://host.example.com/team，无法采用 server 内容",
+    );
+    expect(openRemote).not.toHaveBeenCalled();
+    expect(migration.adoptRemote).not.toHaveBeenCalled();
   });
 
   it("marker 與 openspec 並存：停在強制選擇，繼續本機可用且不 handshake", async () => {
@@ -491,7 +619,7 @@ describe("remote marker probe 分流", () => {
   // 「繼續本機」延續到之後的切回與遷移（continue-local-tab-reactivation）。
   const COEXISTS_KEY = "local:/work/coexists";
 
-  /** 並存資料夾 /work/coexists 以「繼續本機」開出分頁後，再開純本機專案 /work/other。
+  /** 並存文件夹 /work/coexists 以「继续本地」開出分頁後，再開純本機项目 /work/other。
    * 回傳的 setCoexists 改寫之後探測 /work/coexists 時的 hasLocalOpenspec。 */
   async function continuedLocalStore() {
     let hasLocalOpenspec = true;
@@ -537,7 +665,7 @@ describe("remote marker probe 分流", () => {
     const { store } = await continuedLocalStore();
 
     await expect(store.getState().requestMigration("/work/coexists")).rejects.toThrow(
-      "不再是本機 Speclink 專案",
+      "不再是本地 Speclink 项目",
     );
 
     expect(store.getState().migrationRoot).toBeNull();
@@ -549,7 +677,7 @@ describe("remote marker probe 分流", () => {
 
     await store.getState().activateTab(COEXISTS_KEY);
 
-    expect(store.getState().tabErrors[COEXISTS_KEY]).toBe("已不是 speclink 專案");
+    expect(store.getState().tabErrors[COEXISTS_KEY]).toBe("已不是 speclink 项目");
     expect(store.getState().pendingRemoteConflict).toBeNull();
     expect(openRemote).not.toHaveBeenCalled();
   });
@@ -564,7 +692,7 @@ describe("remote marker probe 分流", () => {
 
     expect(workspace.projectStats).toHaveBeenCalledWith("/work/coexists");
     expect(store.getState().activeKey).toBe("local:/work/other");
-    expect(store.getState().tabErrors[COEXISTS_KEY]).toBe("已不是 speclink 專案");
+    expect(store.getState().tabErrors[COEXISTS_KEY]).toBe("已不是 speclink 项目");
     expect(openRemote).not.toHaveBeenCalled();
   });
 
@@ -604,7 +732,7 @@ describe("remote marker probe 分流", () => {
     setCoexists(false);
 
     await expect(store.getState().requestMigration("/work/coexists")).rejects.toThrow(
-      "不再是本機 Speclink 專案",
+      "不再是本地 Speclink 项目",
     );
     expect(store.getState().migrationRoot).toBeNull();
   });
@@ -678,7 +806,7 @@ describe("重啟恢復（規格「重啟後 remote 分頁恢復需重驗」）",
 
   it("a failed re-handshake keeps the remote tab selected as an error destination", async () => {
     const openRemote = vi.fn().mockRejectedValue({
-      message: "登入已失效——請重新登入",
+      message: "登入已失效——請重新登录",
       reason: "permission_denied",
       status: 401,
     });
@@ -696,7 +824,7 @@ describe("重啟恢復（規格「重啟後 remote 分頁恢復需重驗」）",
     await store.getState().activateTab(KEY);
 
     const st = store.getState();
-    expect(st.tabErrors[KEY]).toContain("重新登入");
+    expect(st.tabErrors[KEY]).toContain("重新登录");
     expect(st.tabs).toHaveLength(1);
     expect(st.activeKey).toBe(KEY);
     expect(st.sessions[KEY]).toBeUndefined();

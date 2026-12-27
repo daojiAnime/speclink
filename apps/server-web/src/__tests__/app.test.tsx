@@ -61,7 +61,7 @@ function renderAt(route: string, client: ReturnType<typeof makeClient>) {
 
 // 側欄六個目的地與帳號選單的完整契約在 admin-console-shell.test.tsx；
 // 此檔只保留殼層以外的路由、focus、互動狀態與 session 過期行為，避免同一份清單兩處維護。
-const ADMIN_DESTINATIONS = ["使用者", "憑證", "稽核紀錄", "系統"];
+const ADMIN_DESTINATIONS = ["用户", "凭据", "审计日志", "系统"];
 
 beforeEach(() => {
   window.matchMedia = ((query: string) => ({
@@ -81,9 +81,9 @@ beforeEach(() => {
 describe("三種殼層與角色導覽", () => {
   it("focus 流程殼呈現登入表單與 Speclink identity", async () => {
     renderAt("/login", makeClient());
-    expect(await screen.findByLabelText(/email|電子郵件/i)).toBeTruthy();
-    expect(screen.getByLabelText(/密碼|password/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /登入/ })).toBeTruthy();
+    expect(await screen.findByLabelText(/email|电子邮箱/i)).toBeTruthy();
+    expect(screen.getByLabelText(/密码|password/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /登录/ })).toBeTruthy();
   });
 
   it("一般成員的帳號殼不顯示任何管理目的地", async () => {
@@ -98,17 +98,17 @@ describe("三種殼層與角色導覽", () => {
     renderAt("/admin", makeClient({ getSession: vi.fn(async () => MEMBER) }));
     // 提示卡（design D7 FocusNotice）：標題與說明整塊以 role=alert 宣告。
     const notice = await screen.findByRole("alert");
-    expect(within(notice).getByRole("heading", { level: 1, name: "沒有權限" })).toBeTruthy();
-    expect(notice.textContent).toContain("你沒有存取管理面的權限。");
+    expect(within(notice).getByRole("heading", { level: 1, name: "没有权限" })).toBeTruthy();
+    expect(notice.textContent).toContain("你没有访问管理后台的权限。");
     expect(notice.querySelector("svg")?.getAttribute("class")).toContain("text-status-warning");
-    expect(screen.queryByText("稽核紀錄")).toBeNull();
+    expect(screen.queryByText("审计日志")).toBeNull();
   });
 
   it("管理員深連結 /admin/audit 直接呈現稽核頁", async () => {
     renderAt("/admin/audit", makeClient({ getSession: vi.fn(async () => ADMIN) }));
     // lazy 管理 chunk 載入後呈現稽核頁標題。
-    expect(await screen.findByRole("heading", { name: /稽核/ })).toBeTruthy();
-    expect(screen.getByRole("navigation", { name: "管理導覽" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /审计/ })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "管理导航" })).toBeTruthy();
   });
 });
 
@@ -117,7 +117,7 @@ describe("三種殼層與角色導覽", () => {
 describe("導向與 focus", () => {
   it("未登入開啟受保護 route 導向登入頁", async () => {
     renderAt("/account", makeClient({ getSession: vi.fn(async () => UNAUTH) }));
-    expect(await screen.findByRole("button", { name: /登入/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /登录/ })).toBeTruthy();
   });
 
   it("route 切換後 focus 移至 <main> 標題", async () => {
@@ -131,7 +131,7 @@ describe("導向與 focus", () => {
 
   it("第一個可聚焦元素是 skip link", async () => {
     renderAt("/admin", makeClient({ getSession: vi.fn(async () => ADMIN) }));
-    const skip = await screen.findByRole("link", { name: /跳至主要內容|skip/i });
+    const skip = await screen.findByRole("link", { name: /跳至主要内容|skip/i });
     expect(skip).toBeTruthy();
     expect(skip.getAttribute("href")).toContain("#");
   });
@@ -147,17 +147,17 @@ describe("登入這一族的卡片", () => {
 
   it("登入頁為置中 40px 字標下的卡片：15px 標題「登入」、說明含目前主機名", async () => {
     renderAt("/login", makeClient());
-    const heading = await screen.findByRole("heading", { level: 1, name: "登入" });
+    const heading = await screen.findByRole("heading", { level: 1, name: "登录" });
     expect(heading.className).toContain("text-[15px]");
     const main = screen.getByRole("main");
     expect(within(main).getAllByAltText("Speclink")[0].className).toContain("h-10");
-    expect(main.textContent).toContain(`用管理員給你的帳號登入 ${window.location.host}。`);
+    expect(main.textContent).toContain(`用管理员给你的账号登录 ${window.location.host}。`);
   });
 
   it("跟隨系統時點已標示的「中文」不寫入偏好", async () => {
     renderAt("/login", makeClient());
     const user = userEvent.setup();
-    await screen.findByRole("heading", { level: 1, name: "登入" });
+    await screen.findByRole("heading", { level: 1, name: "登录" });
     await user.click(screen.getByRole("button", { name: "中文" }));
     expect(localStorage.getItem("speclink.uiLocale")).toBeNull();
   });
@@ -169,7 +169,7 @@ describe("登入這一族的卡片", () => {
     });
     renderAt("/login", client);
     const user = userEvent.setup();
-    await screen.findByRole("heading", { level: 1, name: "登入" });
+    await screen.findByRole("heading", { level: 1, name: "登录" });
     expect(screen.getByRole("button", { name: "中文" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "English" }).getAttribute("aria-pressed")).toBe("false");
 
@@ -195,9 +195,9 @@ describe("登入互動狀態", () => {
     });
     renderAt("/login", client);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText(/email|電子郵件/i), "member@example.com");
-    await user.type(screen.getByLabelText(/密碼|password/i), "pw");
-    await user.click(screen.getByRole("button", { name: /登入/ }));
+    await user.type(await screen.findByLabelText(/email|电子邮箱/i), "member@example.com");
+    await user.type(screen.getByLabelText(/密码|password/i), "pw");
+    await user.click(screen.getByRole("button", { name: /登录/ }));
     await waitFor(() => expect(client.login).toHaveBeenCalledOnce());
     expect(client.login).toHaveBeenCalledWith(
       expect.objectContaining({ email: "member@example.com", password: "pw" }),
@@ -214,15 +214,15 @@ describe("登入互動狀態", () => {
     });
     renderAt("/login", client);
     const user = userEvent.setup();
-    const email = await screen.findByLabelText(/email|電子郵件/i);
+    const email = await screen.findByLabelText(/email|电子邮箱/i);
     await user.type(email, "bad");
-    await user.type(screen.getByLabelText(/密碼|password/i), "pw");
-    await user.click(screen.getByRole("button", { name: /登入/ }));
+    await user.type(screen.getByLabelText(/密码|password/i), "pw");
+    await user.click(screen.getByRole("button", { name: /登录/ }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("email 格式不正確");
     // 非祕密輸入保留，可再次提交。
     expect((email as HTMLInputElement).value).toBe("bad");
-    expect(screen.getByRole("button", { name: /登入/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /登录/ })).toBeTruthy();
   });
 
   it("提交進行中停用按鈕，第二次點擊不重複送出", async () => {
@@ -231,9 +231,9 @@ describe("登入互動狀態", () => {
     const client = makeClient({ login });
     renderAt("/login", client);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText(/email|電子郵件/i), "a@b.com");
-    await user.type(screen.getByLabelText(/密碼|password/i), "pw");
-    const submit = screen.getByRole("button", { name: /登入/ });
+    await user.type(await screen.findByLabelText(/email|电子邮箱/i), "a@b.com");
+    await user.type(screen.getByLabelText(/密码|password/i), "pw");
+    const submit = screen.getByRole("button", { name: /登录/ });
     await user.click(submit);
     expect((submit as HTMLButtonElement).disabled).toBe(true);
     await user.click(submit);
@@ -255,18 +255,18 @@ describe("資料頁互動狀態", () => {
       getAdminOverview: vi.fn(() => new Promise(() => {})),
     });
     renderAt("/admin", client);
-    expect(await screen.findByText(/載入中|loading/i)).toBeTruthy();
+    expect(await screen.findByText(/加载中|loading/i)).toBeTruthy();
   });
 
   it("資料載入失敗顯示可恢復錯誤與重試，不白屏", async () => {
     const client = makeClient({
       getSession: vi.fn(async () => ADMIN),
       getAdminOverview: vi.fn(async () => {
-        throw new WebApiError(500, "internal", "伺服器錯誤");
+        throw new WebApiError(500, "internal", "服务器錯誤");
       }),
     });
     renderAt("/admin", client);
-    expect(await screen.findByRole("button", { name: /重試|retry/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /重试|retry/i })).toBeTruthy();
   });
 });
 
@@ -283,17 +283,17 @@ describe("Session 過期回到登入並保留安全路徑", () => {
     const client = makeClient({
       getSession,
       getAdminUsers: vi.fn(async () => {
-        throw new WebApiError(401, "unauthenticated", "請先登入");
+        throw new WebApiError(401, "unauthenticated", "請先登录");
       }),
       login: vi.fn(async () => ({ destination: "/admin/users" })),
     });
     renderAt("/admin/users", client);
     // 401 觸發 session 重讀 → guard 判定未登入 → 導向登入頁。
-    expect(await screen.findByRole("button", { name: /登入/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /登录/ })).toBeTruthy();
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email|電子郵件/i), "admin@example.com");
-    await user.type(screen.getByLabelText(/密碼|password/i), "pw");
-    await user.click(screen.getByRole("button", { name: /登入/ }));
+    await user.type(screen.getByLabelText(/email|电子邮箱/i), "admin@example.com");
+    await user.type(screen.getByLabelText(/密码|password/i), "pw");
+    await user.click(screen.getByRole("button", { name: /登录/ }));
     await waitFor(() => expect(client.login).toHaveBeenCalledOnce());
     expect(client.login).toHaveBeenCalledWith(
       expect.objectContaining({ returnTo: "/admin/users" }),
@@ -304,18 +304,18 @@ describe("Session 過期回到登入並保留安全路徑", () => {
     const client = makeClient({
       getSession: vi.fn(async () => UNAUTH),
       login: vi.fn(async () => {
-        throw new WebApiError(401, "invalid_credentials", "電子郵件或密碼不正確");
+        throw new WebApiError(401, "invalid_credentials", "电子邮箱或密码不正確");
       }),
     });
     renderAt("/login", client);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText(/email|電子郵件/i), "admin@example.com");
-    await user.type(screen.getByLabelText(/密碼|password/i), "wrong");
-    await user.click(screen.getByRole("button", { name: /登入/ }));
+    await user.type(await screen.findByLabelText(/email|电子邮箱/i), "admin@example.com");
+    await user.type(screen.getByLabelText(/密码|password/i), "wrong");
+    await user.click(screen.getByRole("button", { name: /登录/ }));
     expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText("電子郵件或密碼不正確")).toBeTruthy();
+    expect(screen.getByText("电子邮箱或密码不正確")).toBeTruthy();
     // 仍在登入頁、輸入保留。
-    expect((screen.getByLabelText(/email|電子郵件/i) as HTMLInputElement).value).toBe(
+    expect((screen.getByLabelText(/email|电子邮箱/i) as HTMLInputElement).value).toBe(
       "admin@example.com",
     );
   });

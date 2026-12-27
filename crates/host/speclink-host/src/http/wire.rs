@@ -2,37 +2,45 @@
 //! server): typed field mapping, no raw JSON.
 
 use speclink_core::analyzer::{AnalyzeReport, Msg};
-use speclink_core::command::EvidenceShowOutcome;
+use speclink_core::command::{EvidenceShowOutcome, ShowChange, StampVerdicts};
 use speclink_core::discuss::DiscussionInfo as EngineDiscussionInfo;
 use speclink_core::instructions as engine;
 use speclink_core::listing::ListChangeJson;
 use speclink_core::plan::Plan;
-use speclink_core::station::{Round, StationProgress, StationStatus};
+use speclink_core::station::{CarryFile, CarryStation, CarryStatus, Round, StationId, StationProgress, StationStatus};
 use speclink_core::status::StatusReport;
 use speclink_core::tasks::EvidenceEntry as EngineEvidenceEntry;
 use speclink_core::trace::TraceReport;
 use speclink_protocol::query::{
-    AnalyzeDimension, AnalyzeFinding, AnalyzeMsg, AnalyzeReportResponse, ApplyInstructions, ArtifactInstructions,
+    AnalyzeDimension, AnalyzeFinding, AnalyzeMsg, AnalyzeReportResponse, ApplyInstructions, ArchivedChangeResponse,
+    ArtifactInstructions,
     ArtifactStatus, ChangeEvidenceResponse, ChangeStatus, ChangeSummary, DependencyEntry, DiscussionInfo,
     EvidenceEntry, PlanChangeEntry, PlanOverlap, PlanRequirementOverlap, PlanResponse, PlanSkipped,
-    PlanUnpromotedCut, PlanWave, Progress, StationPhase, StationState, TaskEntry, TraceChange, TraceDiscussion,
+    PlanUnpromotedCut, PlanWave, Progress, StampedStation, StampedTicket, StationPhase, StationState, TaskEntry, TraceChange, TraceDiscussion,
     TraceEvidenceTask, TracePromotedChange, TraceRequirement, TraceResponse,
 };
-use speclink_protocol::command::{ReviewFindingDto, ReviewRoundDto, ReviewRulesDto, ReviewScopeEntryDto};
+use speclink_protocol::command::{
+    FileVerdictDto, ReviewFindingDto, ReviewRoundDto, ReviewRulesDto, ReviewScopeEntryDto, StationVerdictsDto,
+};
+use super::error::HttpError;
 use crate::documents::ChangeExtras;
 
-/// A station's status as the wire's object. The scope goes out only with
-/// the single change: a list item never carries it.
-pub(crate) fn station_state(status: &StationStatus, with_scope: bool) -> StationState {
-    let scope = match with_scope {
-        true => status.scope.iter().map(|e| ReviewScopeEntryDto { path: e.path.clone(), hash: e.hash.clone() }).collect(),
-        false => Vec::new(),
+/// A station's status as the wire's object. The scope and the missing files
+/// go out only with the single change: a list item never carries them.
+pub(crate) fn station_state(status: &StationStatus, single_change: bool) -> StationState {
+    let (scope, missing) = match single_change {
+        true => (
+            status.scope.iter().map(|e| ReviewScopeEntryDto { path: e.path.clone(), hash: e.hash.clone() }).collect(),
+            status.missing.clone(),
+        ),
+        false => (Vec::new(), Vec::new()),
     };
     StationState {
         state: match status.progress {
             StationProgress::None => StationPhase::None,
             StationProgress::InProgress => StationPhase::InProgress,
             StationProgress::Stamped => StationPhase::Stamped,
+            StationProgress::NotPassed => StationPhase::NotPassed,
         },
         stamped_at: status.stamped_at.clone(),
         stamped_by: status.stamped_by.clone(),
@@ -41,11 +49,92 @@ pub(crate) fn station_state(status: &StationStatus, with_scope: bool) -> Station
         tasks_total: status.tasks_total,
         commit: status.commit.clone(),
         scope,
+        outstanding: status.outstanding,
+        stamped_at_time: status.stamped_at_time.clone(),
+        missing,
+        carried_at: status.carried_at.clone(),
     }
 }
 
-pub(crate) fn change_summary(change: ListChangeJson, extras: Option<&ChangeExtras>) -> ChangeSummary {
+/// One station of the carry gate as the wire's stamped station.
+pub(crate) fn stamped_station(s: CarryStation) -> StampedStation {
+    StampedStation {
+        station: s.station.noun.to_string(),
+        scope: s.scope.into_iter().map(|e| ReviewScopeEntryDto { path: e.path, hash: e.hash }).collect(),
+        ticket: s.ticket.map(|t| StampedTicket { rounds: t.rounds, paths: t.paths }),
+    }
+}
+
+/// One station's verdicts as the command takes them. The two closed sets come
+/// as text: a value outside them is the caller's error.
+pub(crate) fn stamp_verdicts(s: StationVerdictsDto) -> Result<StampVerdicts, HttpError> {
+    let station = StationId::parse(&s.station).ok_or_else(|| {
+        HttpError::invalid_argument(format!("station must be 'review' or 'verify', got '{}'", s.station))
+    })?;
+    let file = |f: FileVerdictDto| {
+        let status = CarryStatus::parse(&f.status).ok_or_else(|| {
+            HttpError::invalid_argument(format!(
+                "status must be 'unchanged', 'rechecked', 'sameEdit' or 'changed', got '{}'",
+                f.status
+            ))
+        })?;
+        Ok(CarryFile { path: f.path, status, hash: f.hash, recorded: f.recorded })
+    };
+    let files = s.files.into_iter().map(file).collect::<Result<_, HttpError>>()?;
+    Ok(StampVerdicts { station, ticket_rounds: s.ticket_rounds, files })
+}
+
+/// `show`'s payload of an archived change as the wire's archived read, its
+/// documents left out; `None` for a payload without an archive record.
+/// `readyAt` follows the rule of the single change.
+pub(crate) fn archived_change(c: ShowChange) -> Option<ArchivedChangeResponse> {
+    let counts = c.task_counts();
+    let archived = c.archived?;
+    let station = |status: Option<StationStatus>| status.filter(StationStatus::is_recorded).map(|s| station_state(&s, true));
+    let (landed_commit, landed_at, landed_by) = match c.landed {
+        Some(landed) => (Some(landed.commit), Some(landed.at), landed.by),
+        None => (None, None, None),
+    };
+    let (claimed_by, claimed_by_id, claimed_at) = match c.claimed {
+        Some(claimed) => (Some(claimed.by), claimed.by_id, claimed.at),
+        None => (None, None, None),
+    };
+    Some(ArchivedChangeResponse {
+        name: c.name,
+        archived_as: archived.dated_name,
+        archived_at: archived.at,
+        archived_by: archived.by,
+        schema_name: c.schema,
+        created: c.created,
+        from_discussions: c.from_discussions,
+        restale_from: c.restale_from,
+        delta_capabilities: c.delta_capabilities,
+        review: station(c.review),
+        verify: station(c.verify),
+        branch: c.branch,
+        landed_commit,
+        landed_at,
+        landed_by,
+        fields: c.fields,
+        created_by: c.created_by,
+        created_by_id: c.created_by_id,
+        claimed_by,
+        claimed_by_id,
+        claimed_at,
+        started_at: c.started_at,
+        ready_at: speclink_core::model::shown_ready_at(c.ready_at.as_deref(), counts.complete, counts.total)
+            .filter(|_| c.meta_readable),
+        meta_unreadable: !c.meta_readable,
+    })
+}
+
+/// The documents [`change_summary`] reads, in the order it takes them apart.
+pub(crate) const SUMMARY_DOCS: [&str; 2] = ["proposal.md", "design.md"];
+
+/// `extras` carries the texts of [`SUMMARY_DOCS`].
+pub(crate) fn change_summary(change: ListChangeJson, extras: Option<&ChangeExtras<2>>) -> ChangeSummary {
     let meta = extras.map(|e| &e.meta);
+    let docs = extras.map(|e| &e.docs);
     let progress = meta.map(|m| {
         speclink_core::model::Progress::of(
             m.started_at.as_deref(),
@@ -55,7 +144,8 @@ pub(crate) fn change_summary(change: ListChangeJson, extras: Option<&ChangeExtra
         )
     });
     ChangeSummary {
-        why_excerpt: extras.and_then(|e| speclink_core::listing::why_excerpt(&e.doc)),
+        why_excerpt: docs.and_then(|[proposal, _]| speclink_core::listing::why_excerpt(proposal)),
+        open_questions: docs.and_then(|[_, design]| speclink_core::listing::open_question_count(design)),
         stage: progress.as_ref().map(|p| p.stage.as_str().to_string()),
         created_by_id: meta.and_then(|m| m.created_by_id.clone()),
         ready_at: progress.and_then(|p| p.ready_at),
@@ -150,6 +240,7 @@ pub(crate) fn change_status(report: StatusReport) -> ChangeStatus {
                 id: a.id,
                 output_path: a.output_path,
                 status: a.status,
+                required: a.required,
                 missing_deps: a.blocked_by,
                 version: None,
             })

@@ -110,8 +110,10 @@ git status --porcelain -- "{{SPEC_DIR}}changes/<change-name>/"
 
   ```bash
   git add "{{SPEC_DIR}}changes/<change-name>"
-  git commit -m "<a conventional-commit message for the change's spec artifacts, in the project's language>"
+  git commit -m "<message>"
   ```
+
+  Write the message by the **Commit message** rule in W1 (at the end of this document), its `Change:` and `Tasks:` lines included.
 
   Never sweep other dirty files into this commit. If the directory cannot be committed cleanly (e.g. merge conflict markers), STOP and report.
 {{/SPEC_IN_CHECKOUT}}
@@ -206,6 +208,10 @@ Every step of the apply flow below runs **inside the worktree folder**, not the 
 The main checkout stays untouched. Its `speclink list` will show this change with a `[worktree]` marker and reflect the worktree's task progress live — that is how the user watches parallel work from one place.
 
 The apply body's own step 1 (**Select the change with plan**) is only a re-check here. Its plan query runs inside the worktree, and a plan run there reads only the worktree's own copy: it cannot see the progress of other worktrees, or changes archived on the main branch after this worktree was created. When the re-check's result differs from P2, the main checkout's verdict wins — do not STOP because of the re-check, and continue with the change P2 selected. Step 2 then runs as written, `speclink review prepare` and `speclink in-progress add` included: the review station needs the baseline they record.
+
+{{#SPEC_IN_CHECKOUT}}
+Step 3e reads the canonical specs in the main checkout: run its `speclink show <capability> --item-type spec` there. The worktree's own copy stops at the day the worktree was created, so a change archived since then is not in it. The requirement is no longer there → treat it as a target that does not exist. Every other command of step 3e runs in the worktree.
+{{/SPEC_IN_CHECKOUT}}
 
 ---
 

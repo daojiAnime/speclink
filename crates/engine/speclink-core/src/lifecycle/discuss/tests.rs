@@ -918,6 +918,28 @@ fn link_rejects_missing_change_without_discussion_write() {
 }
 
 #[test]
+fn link_and_seal_refuse_a_change_name_that_is_a_path() {
+    // A store that probes a directory finds a metadata document outside the
+    // active changes under each of these names.
+    let doc = concluded_doc("alpha-search", "Alpha search", "x");
+    const META: &str = "schema: spec-driven\nfrom_discussion: alpha-search\nrestale_from: alpha-search\n";
+    for name in ["../../outside", "archive/2026-01-01-old", "a\\b", "c:d"] {
+        let store = TestStore::with_live_discussion("alpha-search", &doc);
+        store.metas.borrow_mut().insert(name.into(), META.into());
+        for err in [
+            super::link(&store, "alpha-search", name).unwrap_err(),
+            super::seal(&store, "alpha-search", name, false).unwrap_err(),
+        ] {
+            assert_eq!(err.to_string(), format!("invalid change name: {name}"));
+        }
+        assert_eq!((store.meta(name).as_str(), store.discussion("alpha-search")), (META, doc.clone()), "{name}");
+        // A name that leads nowhere keeps its answer.
+        let err = super::link(&store, "alpha-search", "../ghost").unwrap_err();
+        assert_eq!(err.to_string(), "Change '../ghost' not found.");
+    }
+}
+
+#[test]
 fn link_example_accumulates_after_an_existing_source_discussion() {
     // spec Example「累加後的 meta 欄位」字面值：cut-a 已含 from_discussion: alpha-search，
     // link beta-cache cut-a → from_discussion: alpha-search, beta-cache；alpha-search 不變。
@@ -2500,4 +2522,127 @@ fn a_store_that_cannot_tell_the_modified_time_leaves_the_key_out() {
     let json = serde_json::to_value(&super::list_discussions(&store)[0]).unwrap();
     assert!(json.get("modifiedAt").is_none(), "{json}");
     assert_eq!(json["slug"], "auth-flow", "the other keys as before");
+}
+
+// --- set-cut：改寫結論一刀的變更名稱（discuss-set-cut D1）---
+
+/// 討論 talk-a：已轉出到 b 與 c、帶 hold，結論的 cut 3 粗體內是 `name-a`。
+const SET_CUT_DOC: &str = "---\ntopic: talk\nslug: talk-a\nstatus: promoted\nhold: true\npromoted_to: b, c\ncreated: 2026-01-02\n---\n\n\
+     # Discussion: talk\n\n## Context\n\n背景。\n\n## Rounds\n\n### Round 1 — assumptions (2026-01-02)\n\n**Focus**: scope\n\n\
+     ## Conclusion\n\n**Decision**: 分三刀。\n\n- **cut 1 `a`**: 第一刀\n- **cut 3 `name-a`**: 第三刀\n\n**Rationale**: 理由。\n";
+
+/// 討論 talk-a 加上兩個進行中、從它轉出的變更 b 與 c。
+fn set_cut_store() -> TestStore {
+    let store = TestStore::with_live_discussion("talk-a", SET_CUT_DOC);
+    for change in ["b", "c"] {
+        store
+            .metas
+            .borrow_mut()
+            .insert(change.into(), "schema: spec-driven\ncreated: 2026-01-02\nfrom_discussion: talk-a\n".into());
+    }
+    store
+}
+
+fn list(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| n.to_string()).collect()
+}
+
+#[test]
+fn set_cut_rewrites_only_the_cut_line() {
+    let store = set_cut_store();
+    let metas_before = store.metas.borrow().clone();
+
+    let out = super::set_cut(&store, "talk-a", "Cut 3", &list(&["b", "c", "d"])).unwrap();
+
+    assert_eq!(
+        store.discussion("talk-a"),
+        SET_CUT_DOC.replace("- **cut 3 `name-a`**: 第三刀", "- **cut 3 `b` `c` `d`**: 第三刀"),
+        "only the cut line changes; the frontmatter's status, hold and promoted_to stay"
+    );
+    assert_eq!(*store.discussion_writes.borrow(), 1, "one write");
+    // 進行中的變更不被標成待重新反映。
+    assert_eq!(*store.metas.borrow(), metas_before, "every change's metadata is byte-identical");
+    assert_eq!(*store.meta_writes.borrow(), 0);
+    assert!(!store.meta("b").contains("restale_from") && !store.meta("c").contains("restale_from"));
+    // 結果：刀編號是結論裡的原文，不是呼叫端的寫法。
+    assert_eq!(out.slug, "talk-a");
+    assert_eq!(out.cut, "cut 3");
+    assert_eq!(out.changes, list(&["b", "c", "d"]));
+    assert_eq!(out.previous_changes, list(&["name-a"]));
+    assert_eq!(out.unpromoted, list(&["d"]), "the names of the new list not in promoted_to");
+    assert!(out.changed);
+}
+
+#[test]
+fn set_cut_keeps_the_first_of_repeated_names() {
+    let store = set_cut_store();
+    let out = super::set_cut(&store, "talk-a", "cut 3", &list(&["c", "b", "c"])).unwrap();
+    assert_eq!(out.changes, list(&["c", "b"]));
+    assert!(store.discussion("talk-a").contains("- **cut 3 `c` `b`**: 第三刀"));
+}
+
+#[test]
+fn set_cut_with_the_same_list_does_not_write() {
+    let store = set_cut_store();
+    let out = super::set_cut(&store, "talk-a", "cut 1", &list(&["a"])).unwrap();
+    assert!(!out.changed);
+    assert_eq!(out.previous_changes, list(&["a"]));
+    assert_eq!(out.unpromoted, list(&["a"]));
+    assert_eq!(*store.discussion_writes.borrow(), 0, "zero writes");
+    assert_eq!(store.discussion("talk-a"), SET_CUT_DOC);
+}
+
+#[test]
+fn set_cut_reports_no_previous_names_for_a_cut_with_names_after_the_bold() {
+    let doc = SET_CUT_DOC.replace("- **cut 3 `name-a`**: 第三刀", "- **cut 3 外殼**（`x` `y`）");
+    let store = TestStore::with_live_discussion("talk-a", &doc);
+    let out = super::set_cut(&store, "talk-a", "cut 3", &list(&["x", "y"])).unwrap();
+    assert!(out.changed, "the names move into the bold");
+    assert!(out.previous_changes.is_empty(), "no names were in the bold");
+    assert!(store.discussion("talk-a").contains("- **cut 3 外殼 `x` `y`**（`x` `y`）"));
+}
+
+#[test]
+fn set_cut_refusals_write_nothing() {
+    // D3：每一種拒絕的分類，全部零寫入。
+    use super::WriteRefusalKind::{Guard, Invalid, NotFound};
+    let store = set_cut_store();
+    store.archived_discussions.borrow_mut().insert("old-talk".into(), SET_CUT_DOC.replace("talk-a", "old-talk"));
+    store.discussions.borrow_mut().insert("no-cut".into(), SET_CUT_DOC.replace("- **cut 1 `a`**: 第一刀\n- **cut 3 `name-a`**: 第三刀\n", "- 一般細節\n"));
+    store.discussions.borrow_mut().insert("open-talk".into(), open_doc("open-talk", "Open"));
+    store.discussions.borrow_mut().insert("twin".into(), SET_CUT_DOC.replace("cut 1 `a`", "cut 3 `a`"));
+    // 那一刀的列點在結論裡還有一份逐字相同的（這裡在 HTML 註解裡）。
+    store.discussions.borrow_mut().insert(
+        "copy".into(),
+        SET_CUT_DOC.replace("- **cut 3 `name-a`**: 第三刀\n", "<!--\n- **cut 3 `name-a`**: 第三刀\n-->\n- **cut 3 `name-a`**: 第三刀\n"),
+    );
+    // 刀寫在 Decision 標籤行上：不是 `- ` 起頭的一行。
+    store.discussions.borrow_mut().insert(
+        "label-cut".into(),
+        SET_CUT_DOC.replace("**Decision**: 分三刀。\n\n- **cut 1 `a`**: 第一刀\n", "**Decision**: - **cut 1 `a`**: 第一刀\n"),
+    );
+    let before = store.discussions.borrow().clone();
+    let rows: &[(&str, &str, &[&str], super::WriteRefusalKind, &str)] = &[
+        ("../talk-a", "cut 3", &["b"], Invalid, "one name"),
+        ("talk-a", "cut 3", &[], Invalid, "no change name"),
+        ("talk-a", "cut 3", &["Add X"], Invalid, "Add X"),
+        ("talk-a", "cut 3", &["b", "add--x"], Invalid, "add--x"),
+        ("ghost", "cut 3", &["b"], NotFound, "not found"),
+        ("old-talk", "cut 1", &["b"], Guard, "speclink discuss restore old-talk"),
+        ("open-talk", "cut 1", &["b"], NotFound, "no cuts"),
+        ("no-cut", "cut 1", &["b"], NotFound, "no cuts"),
+        ("talk-a", "cut 9", &["b"], NotFound, "cut 1, cut 3"),
+        ("twin", "cut 3", &["b"], Guard, "more than one cut numbered"),
+        ("copy", "cut 3", &["b"], Guard, "appears more than once"),
+        ("label-cut", "cut 1", &["b"], Guard, "cannot be rewritten in place"),
+    ];
+    for (slug, cut, names, kind, needle) in rows {
+        let err = super::set_cut(&store, slug, cut, &list(names)).expect_err("refused");
+        let refusal = err.downcast_ref::<super::WriteRefusal>().unwrap_or_else(|| panic!("{slug} {cut}: {err}"));
+        assert_eq!(refusal.kind, *kind, "{slug} {cut} {names:?}: {err}");
+        assert!(err.to_string().contains(needle), "{slug} {cut} {names:?}: {err}");
+    }
+    assert_eq!(*store.discussion_writes.borrow(), 0, "zero writes");
+    assert_eq!(*store.discussions.borrow(), before);
+    assert_eq!(*store.meta_writes.borrow(), 0);
 }

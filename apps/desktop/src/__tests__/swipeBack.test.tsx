@@ -139,7 +139,7 @@ describe("SwipeBack", () => {
   // ended 遺失（系統沒送 Cancelled）時，下一次 began 就是新手勢；輕觸不移動也是 began（MayBegin）→ended。
   it.each([
     { next: "允許兩指滑動", swipeEnabled: true },
-    { next: "系統設定已改為不允許", swipeEnabled: false },
+    { next: "系統设置已改為不允許", swipeEnabled: false },
   ])("ended 遺失、指示停在實心後，下一次 began（$next）從零開始：輕觸放開不返回", ({ swipeEnabled }) => {
     const onBack = vi.fn();
     render(<SwipeBack enabled onBack={onBack} />);

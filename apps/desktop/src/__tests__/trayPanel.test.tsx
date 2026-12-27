@@ -98,7 +98,7 @@ function snapshot(over: Partial<TraySnapshot> = {}): TraySnapshot {
   };
 }
 
-/** 6 個本機專案 tab（p1…p6）：tab 條總寬超出可捲區的情境。 */
+/** 6 个本機项目 tab（p1…p6）：tab 条總寬超出可捲區的情境。 */
 const six = Array.from({ length: 6 }, (_, i) => ({
   key: `local:/proj/p${i + 1}`,
   name: `p${i + 1}`,
@@ -155,15 +155,15 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
     });
 
     const card = screen.getByTestId("panel-recovery-card");
-    expect(card.textContent).toContain("需要重新登入");
+    expect(card.textContent).toContain("需要重新登录");
     expect(card.textContent).toContain("Demo/backend");
     expect(card.textContent).toContain("Team Server");
     expect(screen.queryByText("previous-workspace-change")).toBeNull();
     expect(screen.queryByText("previous-workspace-discussion")).toBeNull();
     expect(screen.queryByTestId("panel-section-proposed")).toBeNull();
 
-    fireEvent.click(within(card).getByRole("button", { name: "重新登入" }));
-    fireEvent.click(within(card).getByRole("button", { name: "查看問題" }));
+    fireEvent.click(within(card).getByRole("button", { name: "重新登录" }));
+    fireEvent.click(within(card).getByRole("button", { name: "查看问题" }));
     expect(h.onReauthenticate).toHaveBeenCalledWith("c1");
     expect(h.onOpenRecovery).toHaveBeenCalledWith(key);
     for (const button of within(card).getAllByRole("button")) {
@@ -206,8 +206,8 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
         />
       </I18nProvider>,
     );
-    expect(screen.getByTestId("panel-recovery-card").textContent).toContain("正在連線");
-    expect(screen.queryByRole("button", { name: "重新連線" })).toBeNull();
+    expect(screen.getByTestId("panel-recovery-card").textContent).toContain("正在连接");
+    expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
 
     rerender(
       <I18nProvider locale="zh-TW" messages={APP_MESSAGES}>
@@ -244,7 +244,7 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
         />
       </I18nProvider>,
     );
-    expect(screen.getByTestId("panel-stale-status").textContent).toContain("離線");
+    expect(screen.getByTestId("panel-stale-status").textContent).toContain("离线");
     expect(screen.getByText("offline-stale-change")).toBeTruthy();
     expect(screen.queryByTestId("panel-recovery-card")).toBeNull();
   });
@@ -269,7 +269,7 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
     });
     fireEvent.click(
       within(screen.getByTestId("panel-recovery-card")).getByRole("button", {
-        name: "重新連線",
+        name: "重新连接",
       }),
     );
     expect(h.onRetryWorkspace).toHaveBeenCalledWith(key);
@@ -280,7 +280,7 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
   it("依生命週期分區渲染變更（含進度數）與討論清單（slug 為題、topic 為描述）", () => {
     renderPanel();
     // 生命週期分區 header
-    for (const label of ["提案中", "進行中", "已就緒", "討論"]) {
+    for (const label of ["提案中", "进行中", "已就绪", "讨论"]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
     // 變更列：名稱與 n/m 進度數
@@ -329,7 +329,7 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
     renderPanel({ snapshot: snapshot({ changes: [], discussions: [] }) });
     // 佔位卡不再存在（spec「面板樣式」常駐分區行為）
     expect(screen.queryByTestId("panel-empty-changes")).toBeNull();
-    expect(screen.queryByText("尚無進行中變更")).toBeNull();
+    expect(screen.queryByText("暂无进行中变更")).toBeNull();
     for (const id of ["panel-section-proposed", "panel-section-in-progress", "panel-section-ready"]) {
       const card = screen.getByTestId(id);
       expect(card.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-12", "justify-center"]));
@@ -337,7 +337,7 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
     }
     const disc = screen.getByTestId("panel-section-discussions");
     expect(disc.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-12", "justify-center"]));
-    expect(within(disc).getByText("討論")).toBeTruthy();
+    expect(within(disc).getByText("讨论")).toBeTruthy();
     expect(within(disc).getByTestId("section-count").textContent).toBe("0");
   });
 
@@ -363,8 +363,8 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
     renderPanel({
       snapshot: snapshot({
         discussions: [
-          { slug: "open-d", topic: "討論中的", promoted: false },
-          { slug: "prom-d", topic: "已轉出的", promoted: true },
+          { slug: "open-d", topic: "讨论中的", promoted: false },
+          { slug: "prom-d", topic: "已转出的", promoted: true },
         ],
       }),
     });
@@ -388,15 +388,15 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
   it("零已轉出時無已轉出卡", () => {
     renderPanel();
     expect(screen.queryByTestId("panel-section-promoted")).toBeNull();
-    expect(screen.queryByText(/已轉出/)).toBeNull();
+    expect(screen.queryByText(/已转出/)).toBeNull();
   });
 
   it("區塊順序：提案中→進行中→已就緒→討論→已轉出五張卡、動作區塊卡最末", () => {
     renderPanel({
       snapshot: snapshot({
         discussions: [
-          { slug: "open-d", topic: "討論中的", promoted: false },
-          { slug: "prom-d", topic: "已轉出的", promoted: true },
+          { slug: "open-d", topic: "讨论中的", promoted: false },
+          { slug: "prom-d", topic: "已转出的", promoted: true },
         ],
       }),
     });
@@ -411,7 +411,7 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
     expect(follows(ready, discussions)).toBe(true);
     expect(follows(discussions, promoted)).toBe(true);
     expect(follows(promoted, actions)).toBe(true);
-    expect(within(actions).getByText("開啟 Speclink")).toBeTruthy();
+    expect(within(actions).getByText("打开 Speclink")).toBeTruthy();
   });
 
   it("區塊之間只以間距分隔：無任何分割線", () => {
@@ -427,15 +427,15 @@ describe("TrayPanel 渲染（與原生選單同源的分區內容）", () => {
     renderPanel({ snapshot: snapshot({ changes: eight, discussions: [] }) });
     expect(screen.getByTestId("panel-change-c4")).toBeTruthy();
     expect(screen.queryByTestId("panel-change-c5")).toBeNull();
-    fireEvent.click(screen.getByText("還有 3 個…"));
+    fireEvent.click(screen.getByText("还有 3 个…"));
     expect(screen.getByTestId("panel-change-c7")).toBeTruthy();
-    fireEvent.click(screen.getByText("收合"));
+    fireEvent.click(screen.getByText("收起"));
     expect(screen.queryByTestId("panel-change-c5")).toBeNull();
   });
 
   it("五筆以下不出現溢出列", () => {
     renderPanel();
-    expect(screen.queryByText(/還有 \d+ 個…/)).toBeNull();
+    expect(screen.queryByText(/還有 \d+ 个…/)).toBeNull();
   });
 });
 
@@ -486,11 +486,11 @@ describe("TrayPanel 專案 tab 條（spec「面板樣式」；design D1）", () 
   it("首字母與圖示列同一規則：去頭尾空白後取第一個字", () => {
     renderPanel({
       snapshot: snapshot({
-        tabs: [{ key: "local:/proj/sp", name: " 規格", source: "local", status: "ready" }],
+        tabs: [{ key: "local:/proj/sp", name: " 规范", source: "local", status: "ready" }],
         activeKey: "local:/proj/sp",
       }),
     });
-    expect(tile(screen.getByTestId("panel-project-local:/proj/sp")).textContent).toBe("規");
+    expect(tile(screen.getByTestId("panel-project-local:/proj/sp")).textContent).toBe("规");
   });
 
   it("「加入專案」與專案 tab 同構：虛線框「＋」方塊（與圖示列的「＋」同形）其下為「加入專案」文字", () => {
@@ -499,7 +499,7 @@ describe("TrayPanel 專案 tab 條（spec「面板樣式」；design D1）", () 
     const square = add.querySelector("[data-project-tile]") as HTMLElement;
     for (const token of RAIL_SQUARE.split(" ")) expect(square.classList.contains(token)).toBe(true);
     expect(square.className.split(/\s+/)).toEqual(expect.arrayContaining(["border-dashed", "border-border"]));
-    const label = within(add).getByText("加入專案");
+    const label = within(add).getByText("添加项目");
     expect(follows(square, label)).toBe(true);
     // 文字不截斷（英文「Add project」比專案 tab 寬），寬度至少與專案 tab 對齊。
     expect(label.className.split(/\s+/)).toContain("whitespace-nowrap");
@@ -513,8 +513,8 @@ describe("TrayPanel 專案 tab 條（spec「面板樣式」；design D1）", () 
     const add = within(card).getByTestId("panel-add-project");
     expect(strip.contains(add)).toBe(false);
     expect(follows(strip, add)).toBe(true);
-    expect(add.getAttribute("aria-label")).toBe("加入專案");
-    expect(add.getAttribute("title")).toBe("加入專案");
+    expect(add.getAttribute("aria-label")).toBe("添加项目");
+    expect(add.getAttribute("title")).toBe("添加项目");
     fireEvent.click(add);
     expect(h.onAddProject).toHaveBeenCalled();
     expect(h.onOpenProject).not.toHaveBeenCalled();
@@ -540,7 +540,7 @@ describe("面板可捲區的邊緣淡出", () => {
     { position: "中間", scrollLeft: 100, scrollWidth: 500, fade: "both" },
     { position: "最右端", scrollLeft: 250, scrollWidth: 500, fade: "start" },
     { position: "tab 總寬未超出", scrollLeft: 0, scrollWidth: 250, fade: "none" },
-  ])("tab 條：$position → $fade", ({ scrollLeft, scrollWidth, fade }) => {
+  ])("tab 条：$position → $fade", ({ scrollLeft, scrollWidth, fade }) => {
     expect(edgeFade({ position: scrollLeft, scrollSize: scrollWidth, viewportSize: 250 })).toBe(fade);
   });
 
@@ -726,8 +726,8 @@ describe("面板專案 tab 條的淡出與捲到作用中", () => {
 
 describe("TrayPanel 分區卡片化與主色（spec「面板樣式」；design D2／D3）", () => {
   const discBoth = [
-    { slug: "open-d", topic: "討論中的", promoted: false },
-    { slug: "prom-d", topic: "已轉出的", promoted: true },
+    { slug: "open-d", topic: "讨论中的", promoted: false },
+    { slug: "prom-d", topic: "已转出的", promoted: true },
   ];
 
   it("tab 條、各分區（含已轉出卡）與動作區各自為白底細框 12px 圓角卡", () => {
@@ -814,7 +814,7 @@ describe("TrayPanel 分區卡片化與主色（spec「面板樣式」；design D
     const rows = [
       screen.getByTestId("panel-change-c0"),
       screen.getByTestId("panel-discussion-open-d"),
-      screen.getByText("還有 3 個…").parentElement!,
+      screen.getByText("还有 3 个…").parentElement!,
     ];
     for (const row of rows) {
       const classes = row.className.split(/\s+/);
@@ -892,8 +892,8 @@ describe("TrayPanel 分區計數（spec「面板樣式」；design D8）", () =>
     renderPanel({
       snapshot: snapshot({
         discussions: [
-          { slug: "open-d", topic: "討論中的", promoted: false },
-          { slug: "prom-d", topic: "已轉出的", promoted: true },
+          { slug: "open-d", topic: "讨论中的", promoted: false },
+          { slug: "prom-d", topic: "已转出的", promoted: true },
         ],
       }),
     });
@@ -955,9 +955,9 @@ describe("TrayPanel 狀態語意色（spec「介面狀態語意色分層」）",
   });
 
   it.each([
-    { status: "restoring", failureKind: undefined, label: "正在連線", tone: SEMANTIC_TONE.inProgress },
-    { status: "error", failureKind: "unreachable", label: "無法連線", tone: SEMANTIC_TONE.danger },
-  ])("作用中 $status 分頁：方塊同為實心主色標示選取，狀態由狀態字的語意色承載", ({ status, failureKind, label, tone }) => {
+    { status: "restoring", failureKind: undefined, label: "正在连接", tone: SEMANTIC_TONE.inProgress },
+    { status: "error", failureKind: "unreachable", label: "无法连接", tone: SEMANTIC_TONE.danger },
+  ])("活跃 $status 分頁：方塊同為實心主色標示選取，狀態由狀態字的語意色承載", ({ status, failureKind, label, tone }) => {
     renderTab({ status, failureKind });
     const tab = screen.getByTestId("panel-project-remote:c1/demo/backend");
     // 選取只由方塊承載（與圖示列一致），tab 本體不畫主色外框、不塗琥珀。
@@ -975,7 +975,7 @@ describe("TrayPanel 狀態語意色（spec「介面狀態語意色分層」）",
     expect(stale.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["rounded-xl", "border", ...SEMANTIC_SURFACE.warning.split(" ")]),
     );
-    const button = within(stale).getByRole("button", { name: "重新登入" });
+    const button = within(stale).getByRole("button", { name: "重新登录" });
     expect(button.className).toContain("border");
     expect(button.className).not.toContain("status-warning");
     expect(button.getAttribute("tabindex")).toBe("-1");
@@ -986,9 +986,9 @@ describe("TrayPanel 狀態語意色（spec「介面狀態語意色分層」）",
     renderTab({ status: "access-denied" });
     const tab = screen.getByTestId("panel-project-remote:c1/demo/backend");
     expect(tab.getAttribute("data-status")).toBe("access-denied");
-    expect(tab.getAttribute("aria-label")).toContain("沒有存取權限");
+    expect(tab.getAttribute("aria-label")).toContain("没有访问权限");
     expect(tab.querySelector("[data-project-tile] svg.lucide-triangle-alert")).toBeTruthy();
-    const label = within(tab).getByText("沒有存取權限");
+    const label = within(tab).getByText("没有访问权限");
     expect(label.className).toContain(SEMANTIC_TONE.danger);
     expect(label.className).not.toContain("status-warning");
   });
@@ -1003,8 +1003,8 @@ describe("TrayPanel 狀態語意色（spec「介面狀態語意色分層」）",
     expect(stale.className).not.toContain("status-warning");
     expect(stale.querySelector("svg.lucide-triangle-alert")).toBeTruthy();
     expect(stale.querySelector("svg.lucide-cloud-off")).toBeNull();
-    expect(stale.textContent).toContain("沒有存取權限");
-    expect(stale.textContent).toContain("stale · 顯示最後成功資料");
+    expect(stale.textContent).toContain("没有访问权限");
+    expect(stale.textContent).toContain("stale · 显示最后成功数据");
     expect(within(stale).queryByRole("button")).toBeNull();
     expect(screen.queryByTestId("panel-recovery-card")).toBeNull();
     // 生命週期與討論區塊仍是最後成功的內容。
@@ -1022,7 +1022,7 @@ describe("TrayPanel 狀態語意色（spec「介面狀態語意色分層」）",
     );
     const tab = screen.getByTestId("panel-project-remote:c1/demo/backend");
     expect(tab.getAttribute("data-status")).toBe("ready");
-    expect(within(tab).queryByText("沒有存取權限")).toBeNull();
+    expect(within(tab).queryByText("没有访问权限")).toBeNull();
     expect(tab.querySelector("svg.lucide-triangle-alert")).toBeNull();
     expect(screen.queryByTestId("panel-stale-status")).toBeNull();
   });
@@ -1043,9 +1043,9 @@ describe("TrayPanel 狀態語意色（spec「介面狀態語意色分層」）",
     // 語意色只留邊框：淡紅底被白卡蓋掉。
     expect(classes).not.toContain("bg-destructive/10");
     expect(card.querySelector("dl")!.className.split(/\s+/)).toContain("bg-muted/50");
-    const retry = within(card).getByRole("button", { name: "重新連線" });
+    const retry = within(card).getByRole("button", { name: "重新连接" });
     expect(retry.className.split(/\s+/)).toEqual(expect.arrayContaining(["bg-primary", "col-span-2", "h-7"]));
-    for (const name of ["查看問題", "伺服器設定"]) {
+    for (const name of ["查看问题", "服务器设置"]) {
       const button = within(card).getByRole("button", { name });
       expect(button.className.split(/\s+/)).toEqual(expect.arrayContaining(["border", "border-input", "h-7"]));
     }
@@ -1071,7 +1071,7 @@ describe("TrayPanel 互動（開啟與 hover 複製）", () => {
   it("變更列複製鈕回呼 name（不含進度字元）且不觸發開啟", () => {
     const h = renderPanel();
     const row = screen.getByTestId("panel-change-inprog");
-    fireEvent.click(within(row).getByRole("button", { name: "複製名稱" }));
+    fireEvent.click(within(row).getByRole("button", { name: "复制名称" }));
     expect(h.onCopy).toHaveBeenCalledWith("inprog");
     expect(h.onOpenChange).not.toHaveBeenCalled();
   });
@@ -1079,25 +1079,25 @@ describe("TrayPanel 互動（開啟與 hover 複製）", () => {
   it("討論列複製鈕回呼 slug 且不觸發開啟", () => {
     const h = renderPanel();
     const row = screen.getByTestId("panel-discussion-d1");
-    fireEvent.click(within(row).getByRole("button", { name: "複製 slug" }));
+    fireEvent.click(within(row).getByRole("button", { name: "复制 slug" }));
     expect(h.onCopy).toHaveBeenCalledWith("d1");
     expect(h.onOpenDiscussion).not.toHaveBeenCalled();
   });
 
   it("底部「開啟 Speclink」回呼開啟主視窗", () => {
     const h = renderPanel();
-    fireEvent.click(screen.getByText("開啟 Speclink"));
+    fireEvent.click(screen.getByText("打开 Speclink"));
     expect(h.onOpenApp).toHaveBeenCalled();
   });
 
   it("動作區塊卡為單列：「開啟 Speclink」文字鈕在前，其後依序為「專案設定」「設定」「結束」三顆圖示鈕", () => {
     const h = renderPanel();
     const actions = screen.getByTestId("panel-actions-card");
-    const open = within(actions).getByText("開啟 Speclink");
+    const open = within(actions).getByText("打开 Speclink");
     const iconButtons = within(actions)
       .getAllByRole("button")
       .filter((b) => b.textContent === "");
-    expect(iconButtons.map((b) => b.getAttribute("aria-label"))).toEqual(["專案設定", "設定", "結束"]);
+    expect(iconButtons.map((b) => b.getAttribute("aria-label"))).toEqual(["项目设置", "设置", "退出"]);
     const [projectSettings, settings, quit] = iconButtons;
     for (const b of iconButtons) {
       // 名稱提示走原生 title（面板無焦點，不掛 Radix Tooltip）；圖示鈕退出 Tab 順序。
@@ -1135,10 +1135,10 @@ describe("TrayPanel 互動（開啟與 hover 複製）", () => {
   it("複製鈕退出 tab 順序（tabIndex=-1）且點擊仍複製（design D4 焦點修復）", () => {
     const h = renderPanel();
     const discBtn = within(screen.getByTestId("panel-discussion-d1")).getByRole("button", {
-      name: "複製 slug",
+      name: "复制 slug",
     });
     const changeBtn = within(screen.getByTestId("panel-change-inprog")).getByRole("button", {
-      name: "複製名稱",
+      name: "复制名称",
     });
     expect(discBtn.getAttribute("tabindex")).toBe("-1");
     expect(changeBtn.getAttribute("tabindex")).toBe("-1");
@@ -1152,7 +1152,7 @@ describe("TrayPanel 互動（開啟與 hover 複製）", () => {
     vi.useFakeTimers();
     const h = renderPanel();
     const row = screen.getByTestId("panel-discussion-d1");
-    const btn = within(row).getByRole("button", { name: "複製 slug" });
+    const btn = within(row).getByRole("button", { name: "复制 slug" });
     expect(btn.querySelector("svg.lucide-check")).toBeNull();
     fireEvent.click(btn);
     expect(h.onCopy).toHaveBeenCalledWith("d1");
@@ -1183,8 +1183,8 @@ describe("三段式版面（spec「面板樣式」：固定頁首／可捲中段
     expect(within(scroll).getByTestId("panel-section-proposed")).toBeTruthy();
     expect(within(scroll).getByTestId("panel-section-ready")).toBeTruthy();
     const actions = within(footer).getByTestId("panel-actions-card");
-    expect(within(actions).getByText("開啟 Speclink")).toBeTruthy();
-    for (const name of ["專案設定", "設定", "結束"]) {
+    expect(within(actions).getByText("打开 Speclink")).toBeTruthy();
+    for (const name of ["项目设置", "设置", "退出"]) {
       expect(within(actions).getByRole("button", { name })).toBeTruthy();
     }
     // 捲動樣式只掛中段
@@ -1256,7 +1256,7 @@ describe("三段式版面（spec「面板樣式」：固定頁首／可捲中段
     const footer = screen.getByTestId("panel-footer");
     expect(within(header).getByTestId("panel-project-card")).toBeTruthy();
     expect(within(scroll).getByTestId("panel-recovery-card")).toBeTruthy();
-    expect(within(within(footer).getByTestId("panel-actions-card")).getByRole("button", { name: "結束" })).toBeTruthy();
+    expect(within(within(footer).getByTestId("panel-actions-card")).getByRole("button", { name: "退出" })).toBeTruthy();
     expect(screen.queryAllByTestId("panel-divider")).toHaveLength(0);
   });
 });
@@ -1285,8 +1285,8 @@ describe("面板變更列的品質站章", () => {
       }),
     });
     const row = rowOf("inprog");
-    const review = within(row).getByLabelText("已審查");
-    const verify = within(row).getByLabelText("已驗證");
+    const review = within(row).getByLabelText("已审查");
+    const verify = within(row).getByLabelText("已验证");
     expect(review.compareDocumentPosition(verify) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // 章落在名稱與任務數之間。
     const count = within(row).getByText("3/12");
@@ -1309,8 +1309,8 @@ describe("面板變更列的品質站章", () => {
       }),
     });
     const row = rowOf("inprog");
-    expect(within(row).getByLabelText("驗證中")).toBeTruthy();
-    for (const label of ["審查中", "已審查", "已審查·其後有變動"]) {
+    expect(within(row).getByLabelText("验证中")).toBeTruthy();
+    for (const label of ["审查中", "已审查", "已审查·其后有变动"]) {
       expect(within(row).queryByLabelText(label)).toBeNull();
     }
   });
@@ -1336,7 +1336,7 @@ describe("面板變更列的品質站章", () => {
       }),
     });
     const row = rowOf("inprog");
-    for (const label of ["審查中", "已審查", "已審查·其後有變動", "驗證中", "已驗證", "已驗證·其後有變動"]) {
+    for (const label of ["审查中", "已审查", "已审查·其后有变动", "验证中", "已验证", "已验证·其后有变动"]) {
       expect(within(row).queryByLabelText(label)).toBeNull();
     }
     expect(row.textContent).not.toContain("Someone");
@@ -1362,8 +1362,8 @@ describe("面板變更列的品質站章", () => {
       }),
     });
     const row = rowOf("inprog");
-    const review = within(row).getByLabelText("已審查");
-    const verify = within(row).getByLabelText("已驗證");
+    const review = within(row).getByLabelText("已审查");
+    const verify = within(row).getByLabelText("已验证");
     for (const badge of [review, verify]) {
       expect(badge.className).not.toContain("group-hover:");
     }
@@ -1386,8 +1386,8 @@ describe("面板變更列的品質站章", () => {
       }),
     });
     const row = rowOf("inprog");
-    const review = within(row).getByLabelText("已審查·其後有變動");
-    const verify = within(row).getByLabelText("已驗證·其後有變動");
+    const review = within(row).getByLabelText("已审查·其后有变动");
+    const verify = within(row).getByLabelText("已验证·其后有变动");
     expect(review.className).toContain(REVIEW_TONE.reviewedStale);
     expect(verify.className).toContain(VERIFY_TONE.verifiedStale);
     expect(VERIFY_TONE.verifiedStale).toBe(REVIEW_TONE.reviewedStale);
@@ -1406,18 +1406,26 @@ describe("面板變更列的品質站章", () => {
             reviewStatus: "reviewed",
             verifyStatus: "verified",
             worktree: { branch: "speclink/inprog", path: "/w/inprog" },
+            wave: 1,
           }),
         ],
       }),
     });
     const row = rowOf("inprog");
+    // 只有圖示：有角色，螢幕閱讀器才念得出名稱。
+    expect(within(row).getAllByRole("img").map((one) => one.getAttribute("aria-label"))).toEqual([
+      "第 1 波",
+      "已审查",
+      "已验证",
+      "worktree",
+    ]);
     const badge = within(row).getByLabelText("worktree");
-    expect(badge.getAttribute("title")).toBe("在 worktree speclink/inprog 中進行");
+    expect(badge.getAttribute("title")).toBe("在 worktree speclink/inprog 中实现");
     expect(badge.className).toContain(SEMANTIC_TONE.inProgress);
     // hover 灰底期間維持本色，與站章同規則。
     expect(badge.className).not.toContain("group-hover:");
     // 位置固定：站章之後、任務數之前。
-    const verify = within(row).getByLabelText("已驗證");
+    const verify = within(row).getByLabelText("已验证");
     const count = within(row).getByText("3/12");
     expect(verify.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(badge.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1459,8 +1467,8 @@ describe("面板載入回饋", () => {
 
   it("首訪未載入 → 分區標題照常、內容為佔位列", () => {
     renderPanel({ snapshot: snapshot({ workspaceLoading: true, changes: [], discussions: [] }) });
-    expect(screen.getByText("進行中")).toBeTruthy();
-    expect(screen.getByText("討論")).toBeTruthy();
+    expect(screen.getByText("进行中")).toBeTruthy();
+    expect(screen.getByText("讨论")).toBeTruthy();
     expect(document.querySelectorAll('[aria-busy="true"]').length).toBeGreaterThan(0);
   });
 
@@ -1471,7 +1479,7 @@ describe("面板載入回饋", () => {
 
   it("首訪未載入 → 不顯示空狀態文案", () => {
     renderPanel({ snapshot: snapshot({ workspaceLoading: true, changes: [], discussions: [] }) });
-    expect(screen.queryByText("尚無進行中變更")).toBeNull();
+    expect(screen.queryByText("暂无进行中变更")).toBeNull();
   });
 
   it("已載入 → 照常顯示資料，無佔位列", () => {
@@ -1538,7 +1546,7 @@ describe("面板載入回饋", () => {
       snapshot: snapshot({ workspaceLoadFailed: true, changes: [], discussions: [] }),
     });
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
-    expect(screen.queryByText("尚無進行中變更")).toBeNull();
+    expect(screen.queryByText("暂无进行中变更")).toBeNull();
     expect(screen.getAllByTestId("panel-section-load-failed").length).toBeGreaterThan(0);
   });
 
@@ -1697,7 +1705,7 @@ describe("面板內容卡收合", () => {
     expect(toggle("in-progress").getAttribute("aria-expanded")).toBe("false");
     expect(within(card("in-progress")).queryByTestId(/^panel-change-/)).toBeNull();
     expect(within(card("in-progress")).getByTestId("section-count").textContent).toBe("3");
-    expect(within(card("in-progress")).getByText("進行中")).toBeTruthy();
+    expect(within(card("in-progress")).getByText("进行中")).toBeTruthy();
     expect(chevronTokens(toggle("in-progress"))).not.toContain("rotate-90");
     // 其他卡不受影響。
     expect(toggle("proposed").getAttribute("aria-expanded")).toBe("true");
@@ -1755,7 +1763,7 @@ describe("面板內容卡收合", () => {
     h.pushSnapshot(snapshot({ tabs: [acme, speclink], activeKey: speclink.key, discussions: topics("s", 2) }));
     expect(toggle("discussions").getAttribute("aria-expanded")).toBe("false");
     expect(card("discussions").children).toHaveLength(1);
-    expect(within(card("discussions")).getByText("討論")).toBeTruthy();
+    expect(within(card("discussions")).getByText("讨论")).toBeTruthy();
     expect(within(card("discussions")).getByTestId("section-count").textContent).toBe("2");
     expect(chevronTokens(toggle("discussions"))).not.toContain("rotate-90");
     expect(chevronTokens(toggle("discussions"))).not.toContain("-rotate-90");
@@ -1814,26 +1822,26 @@ describe("面板內容卡收合", () => {
   });
 
   it("(f) 討論卡收起再展開：「還有 N 個…」溢出列回到未展開，「已轉出」卡全程照常呈現且維持展開", () => {
-    const openEight = Array.from({ length: 8 }, (_, i) => ({ slug: `open-${i}`, topic: `討論 ${i}`, promoted: false }));
-    const promotedThree = Array.from({ length: 3 }, (_, i) => ({ slug: `prom-${i}`, topic: `已轉出 ${i}`, promoted: true }));
+    const openEight = Array.from({ length: 8 }, (_, i) => ({ slug: `open-${i}`, topic: `讨论 ${i}`, promoted: false }));
+    const promotedThree = Array.from({ length: 3 }, (_, i) => ({ slug: `prom-${i}`, topic: `已转出 ${i}`, promoted: true }));
     renderPanel({ snapshot: snapshot({ discussions: [...openEight, ...promotedThree] }) });
     const promotedRows = () => within(card("promoted")).getAllByTestId(/^panel-discussion-/);
-    fireEvent.click(screen.getByText("還有 3 個…"));
+    fireEvent.click(screen.getByText("还有 3 个…"));
     fireEvent.click(toggle("promoted"));
     expect(screen.getByTestId("panel-discussion-open-7")).toBeTruthy();
     fireEvent.click(toggle("discussions"));
-    expect(screen.queryByText("還有 3 個…")).toBeNull();
+    expect(screen.queryByText("还有 3 个…")).toBeNull();
     expect(toggle("promoted").getAttribute("aria-expanded")).toBe("true");
     expect(promotedRows()).toHaveLength(3);
     fireEvent.click(toggle("discussions"));
-    expect(screen.getByText("還有 3 個…")).toBeTruthy();
+    expect(screen.getByText("还有 3 个…")).toBeTruthy();
     expect(screen.queryByTestId("panel-discussion-open-5")).toBeNull();
     expect(toggle("promoted").getAttribute("aria-expanded")).toBe("true");
     expect(promotedRows()).toHaveLength(3);
   });
 
   it("收起討論卡時已轉出卡照常呈現：仍在其下、收合狀態與計數不變", () => {
-    const promotedThree = Array.from({ length: 3 }, (_, i) => ({ slug: `prom-${i}`, topic: `已轉出 ${i}`, promoted: true }));
+    const promotedThree = Array.from({ length: 3 }, (_, i) => ({ slug: `prom-${i}`, topic: `已转出 ${i}`, promoted: true }));
     renderPanel({ snapshot: snapshot({ discussions: [{ slug: "d1", topic: "討論一", promoted: false }, ...promotedThree] }) });
     expect(toggle("promoted").getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle("discussions"));
@@ -1845,7 +1853,7 @@ describe("面板內容卡收合", () => {
 
   it("沒有收合記憶時四張卡展開、已轉出卡收合（收合集合壞值、已轉出記憶缺席）", () => {
     localStorage.setItem(TRAY_COLLAPSED_SECTIONS_STORAGE_KEY, "not json");
-    const promotedTwo = Array.from({ length: 2 }, (_, i) => ({ slug: `prom-${i}`, topic: `已轉出 ${i}`, promoted: true }));
+    const promotedTwo = Array.from({ length: 2 }, (_, i) => ({ slug: `prom-${i}`, topic: `已转出 ${i}`, promoted: true }));
     renderPanel({ snapshot: snapshot({ discussions: promotedTwo }) });
     for (const id of SECTIONS) expect(toggle(id).getAttribute("aria-expanded")).toBe("true");
     expect(toggle("promoted").getAttribute("aria-expanded")).toBe("false");
@@ -1855,7 +1863,7 @@ describe("面板內容卡收合", () => {
   });
 
   it("切換已轉出卡不寫入收合集合（展開狀態只存已轉出自己的記憶）", () => {
-    const promotedTwo = Array.from({ length: 2 }, (_, i) => ({ slug: `prom-${i}`, topic: `已轉出 ${i}`, promoted: true }));
+    const promotedTwo = Array.from({ length: 2 }, (_, i) => ({ slug: `prom-${i}`, topic: `已转出 ${i}`, promoted: true }));
     renderPanel({ snapshot: snapshot({ discussions: promotedTwo }) });
     // 寫入端會濾掉未知 id，看集合內容驗不出來；改驗收合集合的記憶鍵根本沒被寫入。
     fireEvent.click(toggle("promoted"));
@@ -1995,9 +2003,9 @@ describe("面板內容卡的收合記憶", () => {
 // （同一個 SectionCard）；預設收合、展開狀態沿用既有本機記憶，有料才現。
 describe("面板的已轉出卡", () => {
   const promoted = (n: number) =>
-    Array.from({ length: n }, (_, i) => ({ slug: `prom-${i}`, topic: `已轉出 ${i}`, promoted: true }));
+    Array.from({ length: n }, (_, i) => ({ slug: `prom-${i}`, topic: `已转出 ${i}`, promoted: true }));
   const openN = (n: number) =>
-    Array.from({ length: n }, (_, i) => ({ slug: `open-${i}`, topic: `討論中 ${i}`, promoted: false }));
+    Array.from({ length: n }, (_, i) => ({ slug: `open-${i}`, topic: `讨论中 ${i}`, promoted: false }));
   const toggle = () => sectionToggle("panel-section-promoted");
 
   it("預設收合：「討論」卡只列討論中，「已轉出」卡只剩標頭（「已轉出」、計數 3、箭頭朝右）", () => {
@@ -2006,7 +2014,7 @@ describe("面板的已轉出卡", () => {
     expect(toggle().getAttribute("role")).toBe("button");
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     expect(toggle().getAttribute("tabindex")).toBe("-1");
-    expect(within(toggle()).getByText("已轉出")).toBeTruthy();
+    expect(within(toggle()).getByText("已转出")).toBeTruthy();
     expect(within(card("promoted")).getByTestId("section-count").textContent).toBe("3");
     expect(chevronTokens(toggle())).not.toContain("rotate-90");
     expect(chevronTokens(toggle())).not.toContain("-rotate-90");
@@ -2074,7 +2082,7 @@ describe("面板的已轉出卡", () => {
     renderPanel({ snapshot: snapshot({ discussions: promoted(7) }) });
     fireEvent.click(toggle());
     expect(within(card("promoted")).getAllByTestId(/^panel-discussion-/)).toHaveLength(5);
-    fireEvent.click(within(card("promoted")).getByText("還有 2 個…"));
+    fireEvent.click(within(card("promoted")).getByText("还有 2 个…"));
     expect(within(card("promoted")).getAllByTestId(/^panel-discussion-/)).toHaveLength(7);
   });
 
@@ -2082,7 +2090,7 @@ describe("面板的已轉出卡", () => {
     renderPanel({ snapshot: snapshot({ discussions: [...openN(11), ...promoted(3)] }) });
     const discussions = card("discussions");
     expect(within(discussions).getAllByTestId(/^panel-discussion-open-/)).toHaveLength(5);
-    expect(discussions.lastElementChild?.textContent).toBe("還有 6 個…");
+    expect(discussions.lastElementChild?.textContent).toBe("还有 6 个…");
     expect(within(discussions).queryByTestId(/^panel-discussion-prom-/)).toBeNull();
     fireEvent.click(toggle());
     expect(within(discussions).queryByTestId(/^panel-discussion-prom-/)).toBeNull();

@@ -28,6 +28,9 @@ fn mock_server(mut routes: Vec<(&'static str, &'static str, u16, String)>) -> Mo
     if !routes.iter().any(|(_, suffix, _, _)| *suffix == "/binding") {
         routes.push(("GET", "/binding", 200, BINDING_BODY.to_string()));
     }
+    if let Some(route) = crate::remote_fixtures::unstamped_change(&routes) {
+        routes.push(route);
+    }
     let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").expect("bind mock server"));
     let port = server.server_addr().to_ip().expect("ip").port();
     let base = format!("http://127.0.0.1:{port}/api/speclink/v1/projects/demo");
@@ -392,6 +395,57 @@ fn remote_show_change_matches_fs_output_byte_for_byte() {
     );
 }
 
+/// `show_change_routes` with the single change answering `body`.
+fn status_routes(body: String) -> Vec<(&'static str, &'static str, u16, String)> {
+    let mut routes = show_change_routes();
+    for (_, path, _, answer) in routes.iter_mut() {
+        if *path == "/changes/demo" {
+            *answer = body.clone();
+        }
+    }
+    routes
+}
+
+#[test]
+fn remote_status_json_matches_fs_output_with_required() {
+    // spec verb-contract「status 標示必要的文件」：本機與連到遠端的 `status --json`
+    // 對相同的資料輸出相同的 required；舊版 Server 不回報時鍵不出現。
+    let fs = show_fs_project("status-fs");
+    let fs_json = fs.run(&["status", "--change", "demo", "--json"]);
+    assert!(fs_json.status.success(), "fs stderr: {}", stderr_of(&fs_json));
+    let report: serde_json::Value = serde_json::from_str(stdout_of(&fs_json).trim()).expect("stdout is JSON");
+    let required: Vec<_> = report["artifacts"].as_array().unwrap().iter().map(|a| a["required"].clone()).collect();
+    assert_eq!(required, [true, false, true, true].map(serde_json::Value::from), "{report}");
+
+    let mock = mock_server(status_routes(report.to_string()));
+    let p = TempProject::remote("status-remote", &mock.base, "backend");
+    let remote_json = p.run(&["status", "--change", "demo", "--json"]);
+    assert!(remote_json.status.success(), "remote stderr: {}", stderr_of(&remote_json));
+    assert_eq!(stdout_of(&remote_json), stdout_of(&fs_json), "--json output is byte-identical to fs mode");
+
+    let mut old = report.clone();
+    for art in old["artifacts"].as_array_mut().unwrap() {
+        art.as_object_mut().unwrap().remove("required");
+    }
+    let mock = mock_server(status_routes(old.to_string()));
+    let p = TempProject::remote("status-remote-old", &mock.base, "backend");
+    let old_json = p.run(&["status", "--change", "demo", "--json"]);
+    assert!(old_json.status.success(), "remote stderr: {}", stderr_of(&old_json));
+    let parsed: serde_json::Value = serde_json::from_str(stdout_of(&old_json).trim()).expect("stdout is JSON");
+    assert_eq!(parsed, old, "an older server's artifacts carry no required key");
+}
+
+#[test]
+fn status_json_of_a_change_that_does_not_exist_fails_with_no_json() {
+    // spec verb-contract「status 標示必要的文件」Scenario「變更不存在」：exit code 非零、
+    // 訊息與變更前相同、stdout 沒有 JSON。
+    let fs = show_fs_project("status-ghost-fs");
+    let out = fs.run(&["status", "--change", "ghost", "--json"]);
+    assert!(!out.status.success(), "a change that does not exist fails");
+    assert_eq!(stdout_of(&out), "", "stdout carries no JSON");
+    assert!(stderr_of(&out).contains("Change 'ghost' not found."), "stderr: {}", stderr_of(&out));
+}
+
 #[test]
 fn remote_show_spec_matches_fs_output_byte_for_byte() {
     let fs = TempProject::fs("show-spec-fs");
@@ -522,6 +576,115 @@ fn remote_show_missing_item_is_a_semantic_error_with_engine_wording() {
     );
 }
 
+// --- show 讀取已封存的變更（show-task-counts-and-archived）---
+
+const ARCHIVED_META: &str = "schema: spec-driven\ncreated: 2026-11-01\ncreated_by: Ann <ann@example.com>\nfrom_discussion: two\n\
+reviewed_at: 2026-11-20\nreviewed_tasks_total: 2\nreviewed_rounds: 2\nreviewed_scope:\n  - path: src/a.rs\n    hash: 0f9c\n\
+fields:\n  archive-reason: elsewhere\narchived_at: 2026-11-30T10:20:00+08:00\narchived_by: Ann <ann@example.com>\n";
+const ARCHIVED_PROPOSAL: &str = "## Why\n\nA reason.\n";
+const ARCHIVED_TASKS: &str = "- [x] 1.1 a\n- [x] 1.2 b\n";
+const ARCHIVED_VERIFY: &str = "# Verify — add-demo\n\n## Round 1\n\n**Scope**: src/a.rs\n";
+
+/// add-demo archived as 2026-11-30-add-demo: a stamped review, an open verify
+/// ticket, a free field and a delta spec.
+fn archived_fs_project(tag: &str) -> TempProject {
+    let p = TempProject::fs(tag);
+    let dir = "speclink/changes/archive/2026-11-30-add-demo";
+    p.write(&format!("{dir}/.meta.yaml"), ARCHIVED_META);
+    p.write(&format!("{dir}/proposal.md"), ARCHIVED_PROPOSAL);
+    p.write(&format!("{dir}/tasks.md"), ARCHIVED_TASKS);
+    p.write(&format!("{dir}/verify.md"), ARCHIVED_VERIFY);
+    p.write(&format!("{dir}/specs/auth/spec.md"), "## ADDED Requirements\n");
+    p
+}
+
+/// The same archived change on the wire: no active change and no spec of the
+/// name, the archived read, and its documents.
+fn archived_routes(name: &'static str) -> Vec<(&'static str, &'static str, u16, String)> {
+    let archived = serde_json::json!({
+        "name": "add-demo",
+        "archivedAs": "2026-11-30-add-demo",
+        "archivedAt": "2026-11-30T10:20:00+08:00",
+        "archivedBy": "Ann <ann@example.com>",
+        "schemaName": "spec-driven",
+        "created": "2026-11-01",
+        "fromDiscussions": ["two"],
+        "deltaCapabilities": ["auth"],
+        "review": { "state": "stamped", "stampedAt": "2026-11-20", "rounds": 2, "tasksTotal": 2,
+            "scope": [{ "path": "src/a.rs", "hash": "0f9c" }] },
+        "verify": { "state": "notPassed", "rounds": 1 },
+        "fields": { "archive-reason": "elsewhere" },
+        "createdBy": "Ann <ann@example.com>",
+    });
+    let not_found = r#"{"status":404,"reason":"not_found","message":"Change not found."}"#;
+    let (change, archived_path) = match name {
+        "add-demo" => ("/changes/add-demo", "/archived/add-demo"),
+        _ => ("/changes/2026-11-30-add-demo", "/archived/2026-11-30-add-demo"),
+    };
+    vec![
+        ("GET", "/specs", 200, r#"{"specs":[]}"#.into()),
+        ("GET", change, 404, not_found.into()),
+        ("GET", archived_path, 200, archived.to_string()),
+        (
+            "GET",
+            "/archived/2026-11-30-add-demo/artifacts/proposal.md",
+            200,
+            serde_json::json!({ "content": ARCHIVED_PROPOSAL }).to_string(),
+        ),
+        (
+            "GET",
+            "/archived/2026-11-30-add-demo/artifacts/tasks.md",
+            200,
+            serde_json::json!({ "content": ARCHIVED_TASKS }).to_string(),
+        ),
+    ]
+}
+
+#[test]
+fn remote_show_of_an_archived_change_matches_fs_output_byte_for_byte() {
+    let fs = archived_fs_project("show-archived-fs");
+    for name in ["add-demo", "2026-11-30-add-demo"] {
+        let mock = mock_server(archived_routes(name));
+        let p = TempProject::remote(&format!("show-archived-remote-{name}"), &mock.base, "backend");
+        for args in [vec!["show", name], vec!["show", name, "--json"], vec!["show", name, "--json", "--detail"]] {
+            let local = fs.run(&args);
+            assert!(local.status.success(), "fs {args:?}: {}", stderr_of(&local));
+            let remote = p.run(&args);
+            assert!(remote.status.success(), "remote {args:?}: {}", stderr_of(&remote));
+            assert_eq!(stdout_of(&remote), stdout_of(&local), "{args:?}");
+        }
+        let shown: serde_json::Value = serde_json::from_str(stdout_of(&p.run(&["show", name, "--json"])).trim()).unwrap();
+        assert_eq!(shown["archivedAs"], "2026-11-30-add-demo", "{name}");
+        assert_eq!((shown["completedTasks"].clone(), shown["totalTasks"].clone()), (serde_json::json!(2), serde_json::json!(2)));
+        assert_eq!(shown["verify"], serde_json::json!({ "state": "notPassed" }));
+        assert!(shown.get("stage").is_none(), "{shown}");
+        mock.find("GET", &format!("/archived/{name}"));
+    }
+}
+
+#[test]
+fn remote_show_of_an_archived_name_against_a_server_without_the_read_is_not_found() {
+    // spec Scenario「舊版 Server 沒有讀取端點」：訊息與變更前相同。
+    let not_found = r#"{"status":404,"reason":"not_found","message":"Change not found."}"#;
+    let mock = mock_server(vec![
+        ("GET", "/specs", 200, r#"{"specs":[]}"#.into()),
+        ("GET", "/changes/2026-11-30-add-demo", 404, not_found.into()),
+    ]);
+    let p = TempProject::remote("show-archived-old-server", &mock.base, "backend");
+    let out = p.run(&["show", "2026-11-30-add-demo", "--json"]);
+    assert!(!out.status.success());
+    assert!(stdout_of(&out).is_empty(), "{}", stdout_of(&out));
+    assert!(
+        stderr_of(&out).contains("Item '2026-11-30-add-demo' not found as a change or spec."),
+        "{}",
+        stderr_of(&out)
+    );
+    let out = p.run(&["show", "2026-11-30-add-demo", "--item-type", "change"]);
+    assert!(stderr_of(&out).contains("Change '2026-11-30-add-demo' not found."), "{}", stderr_of(&out));
+    // It asked the new path, and the server's 404 was the answer.
+    mock.find("GET", "/archived/2026-11-30-add-demo");
+}
+
 // --- list：人眼渲染兩模式同形（invalid 標記一度只在 fs 側渲染）---
 
 const LIST_GOOD_META: &str = "schema: spec-driven\ncreated: 2026-07-01\n";
@@ -597,8 +760,9 @@ fn remote_list_matches_fs_output_byte_for_byte_including_the_invalid_marker() {
 // --- list --json --detail：關卡、認領、分支與落地兩模式同鍵同值（verb-output-for-embedded D2）---
 
 const DETAIL_KEYS: [&str; 7] = ["review", "verify", "claimed", "branch", "landed", "createdBy", "fromDiscussions"];
-/// The keys change-and-discussion-list-fields adds to the detailed list.
-const LIST_FIELD_KEYS: [&str; 5] = ["whyExcerpt", "stage", "startedAt", "createdById", "readyAt"];
+/// The keys change-and-discussion-list-fields and design-open-questions-count
+/// add to the detailed list.
+const LIST_FIELD_KEYS: [&str; 6] = ["whyExcerpt", "stage", "startedAt", "createdById", "readyAt", "openQuestions"];
 const DETAIL_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const DETAIL_META: &str = "schema: spec-driven\ncreated: 2026-07-01\nreviewed_at: 2026-08-01\nreviewed_by: Rev <r@example.com>\nreviewed_with: claude\nreviewed_tasks_total: 1\nreviewed_scope:\n  - path: src/lib.rs\n    hash: 0f9c\nbranch: speclink/recorded\nlanded_commit: 0123456789abcdef0123456789abcdef01234567\nlanded_at: 2026-11-18T11:00:00+00:00\ncreated_by: Ann <ann@example.com>\nfrom_discussion: two\n";
 
@@ -800,6 +964,115 @@ fn remote_list_detail_against_an_old_server_succeeds_with_no_new_key() {
     assert_eq!(stdout_of(&detailed), stdout_of(&plain));
 }
 
+// --- the open questions of the design (design-open-questions-count) ---
+
+const OQ_DESIGN: &str = "## Context\n\n設計內容。\n\n## Open Questions\n\n- 匯出要不要分頁？\n- 權限跟誰走？\n";
+
+/// `show_fs_project` whose design leaves two questions open.
+fn open_questions_fs_project(tag: &str) -> TempProject {
+    let p = show_fs_project(tag);
+    p.write("speclink/changes/demo/design.md", OQ_DESIGN);
+    p
+}
+
+/// `show_change_routes` with the design of `open_questions_fs_project`, and a
+/// change list that is fs mode's detailed list (its keys are the wire's keys
+/// here): with `openQuestions`, or without it as an older server answers.
+fn open_questions_routes(fs: &TempProject, server_counts: bool) -> Vec<(&'static str, &'static str, u16, String)> {
+    let out = fs.run(&["list", "--json", "--detail"]);
+    assert!(out.status.success(), "fs stderr: {}", stderr_of(&out));
+    let mut listed: serde_json::Value = serde_json::from_str(&stdout_of(&out)).expect("fs list json");
+    if !server_counts {
+        for item in listed["changes"].as_array_mut().expect("changes") {
+            item.as_object_mut().unwrap().remove("openQuestions");
+        }
+    }
+    let mut routes = show_change_routes();
+    for (_, path, _, answer) in routes.iter_mut() {
+        match *path {
+            "/changes" => *answer = listed.to_string(),
+            "/changes/demo/artifacts/design" => {
+                *answer = serde_json::json!({ "artifact": "design", "content": OQ_DESIGN, "version": 1 }).to_string()
+            }
+            _ => {}
+        }
+    }
+    routes
+}
+
+#[test]
+fn local_and_remote_list_detail_and_show_give_the_same_open_questions() {
+    // spec verb-contract Scenario「三種執行方式輸出相同」的 CLI 兩模式。
+    let fs = open_questions_fs_project("oq-fs");
+    let mock = mock_server(open_questions_routes(&fs, true));
+    let p = TempProject::remote("oq-remote", &mock.base, "backend");
+    for args in [&["list", "--json", "--detail"][..], &["show", "demo", "--json"]] {
+        let (fs_out, remote_out) = (fs.run(args), p.run(args));
+        assert!(fs_out.status.success(), "fs stderr: {}", stderr_of(&fs_out));
+        assert!(remote_out.status.success(), "remote stderr: {}", stderr_of(&remote_out));
+        assert_eq!(stdout_of(&remote_out), stdout_of(&fs_out), "{args:?}: the same bytes in both modes");
+    }
+    assert_eq!(changes_of(&p.run(&["list", "--json", "--detail"]))[0]["openQuestions"], 2);
+    let shown: serde_json::Value = serde_json::from_str(&stdout_of(&p.run(&["show", "demo", "--json"]))).unwrap();
+    assert_eq!(shown["openQuestions"], 2);
+
+    // Without --detail the key stays out, also when the server sends it.
+    let (fs_plain, remote_plain) = (fs.run(&["list", "--json"]), p.run(&["list", "--json"]));
+    assert!(remote_plain.status.success(), "remote stderr: {}", stderr_of(&remote_plain));
+    assert_eq!(stdout_of(&remote_plain), stdout_of(&fs_plain), "the plain list: the same bytes in both modes");
+    for item in changes_of(&remote_plain) {
+        assert!(item.get("openQuestions").is_none(), "{item}");
+    }
+}
+
+#[test]
+fn remote_list_detail_offline_or_with_a_dead_key_fails_as_the_plain_list_does() {
+    // spec verb-contract Scenario「找不到變更、離線與認證失效」與 client-protocol
+    // Scenario「舊 Server、離線與認證失效」：`--detail` 的失敗和不帶它時相同。
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("probe port");
+        listener.local_addr().expect("addr").port()
+    }; // the listener is dropped: the port now refuses connections
+    let offline = TempProject::remote(
+        "oq-offline",
+        &format!("http://127.0.0.1:{port}/api/speclink/v1/projects/demo"),
+        "backend",
+    );
+    let mock = mock_server(vec![(
+        "GET",
+        "/changes",
+        401,
+        r#"{"status":401,"reason":"unauthenticated","message":"token expired"}"#.into(),
+    )]);
+    let dead_key = TempProject::remote("oq-dead-key", &mock.base, "backend");
+    for p in [&offline, &dead_key] {
+        let detailed = p.run(&["list", "--json", "--detail"]);
+        let plain = p.run(&["list", "--json"]);
+        assert!(!detailed.status.success());
+        assert_eq!(detailed.status.code(), plain.status.code());
+        assert_eq!(stderr_of(&detailed), stderr_of(&plain));
+        assert!(!stderr_of(&detailed).is_empty());
+        assert!(detailed.stdout.is_empty(), "no output: {}", stdout_of(&detailed));
+    }
+}
+
+#[test]
+fn remote_list_without_the_servers_open_questions_leaves_the_key_out_and_show_still_counts() {
+    // spec verb-contract Scenario「連到舊版 Server」。
+    let fs = open_questions_fs_project("oq-old-fs");
+    let mock = mock_server(open_questions_routes(&fs, false));
+    let p = TempProject::remote("oq-old-remote", &mock.base, "backend");
+    let listed = p.run(&["list", "--json", "--detail"]);
+    assert!(listed.status.success(), "stderr: {}", stderr_of(&listed));
+    let item = &changes_of(&listed)[0];
+    assert!(item.get("openQuestions").is_none(), "{item}");
+    assert_eq!(item["whyExcerpt"], "看板搜尋列需要入口。", "the other keys are there: {item}");
+    let shown = p.run(&["show", "demo", "--json"]);
+    assert!(shown.status.success(), "stderr: {}", stderr_of(&shown));
+    let shown: serde_json::Value = serde_json::from_str(&stdout_of(&shown)).unwrap();
+    assert_eq!(shown["openQuestions"], 2, "show counts from the design it reads");
+}
+
 #[test]
 fn remote_list_archived_against_an_old_server_gives_no_delta_capabilities() {
     // verb-contract「已封存變更的清單」Scenario「連到舊版 Server 時不失敗」：項目沒有
@@ -830,12 +1103,94 @@ fn remote_list_archived_against_an_old_server_gives_no_delta_capabilities() {
         1,
         "one request for the whole list: {calls:?}"
     );
+    // verb-contract「已封存變更清單的說明那一行」Scenario「連到舊版 Server 時鍵不出現」。
+    for item in list["archived"].as_array().unwrap() {
+        assert!(item.get("whyExcerpt").is_none(), "{item}");
+    }
+}
+
+const ARCHIVED_WHY: &str = "看板搜尋列缺席，跨卡找東西只能逐欄翻。";
+
+#[test]
+fn list_archived_gives_the_same_why_excerpt_in_both_modes() {
+    // verb-contract「已封存變更清單的說明那一行」Scenario「三種執行方式輸出相同」的本機與遠端兩種：
+    // 一個提案有 Why 內容的已封存變更，一個沒有提案的。
+    use crate::remote_read_verbs::{json_of, pair};
+    let proposal = format!("## Why\n\n{ARCHIVED_WHY}\n\n## What Changes\n\n- 加搜尋列。\n");
+    let p = pair(
+        "list-archived-why",
+        &[
+            ("archive/changes/2026-11-22-add-two/.meta.yaml", "schema: spec-driven\ncreated: 2026-11-01\n"),
+            ("archive/changes/2026-11-22-add-two/proposal.md", &proposal),
+            ("archive/changes/2026-11-10-old-one/.meta.yaml", "schema: spec-driven\n"),
+        ],
+    );
+    let args = ["list", "--archived", "--json"];
+    let (fs, remote) = (p.fs.run(&args), p.remote.run(&args));
+    assert!(fs.status.success() && remote.status.success(), "{}{}", stderr_of(&fs), stderr_of(&remote));
+    let (fs, remote) = (json_of(&fs), json_of(&remote));
+    assert_eq!(remote["archived"], fs["archived"]);
+    assert_eq!(fs["archived"][0]["datedName"], "2026-11-22-add-two");
+    assert_eq!(fs["archived"][0]["whyExcerpt"].as_str(), Some(ARCHIVED_WHY), "{fs}");
+    assert!(fs["archived"][1].get("whyExcerpt").is_none(), "an item with no proposal has no key: {fs}");
+}
+
+#[test]
+fn remote_list_archived_prints_the_why_excerpt_of_the_one_response() {
+    // 連到遠端的 CLI 以既有的已封存清單回應取得 `whyExcerpt`，不對每個變更另外發請求。
+    let archived = format!(
+        r#"{{"archived":[{{"datedName":"2026-11-22-add-two","date":"2026-11-22","name":"add-two","specCount":0,"fromDiscussions":[],"reviewOutcome":"none","verifyOutcome":"none","whyExcerpt":"{ARCHIVED_WHY}"}},{{"datedName":"2026-11-10-old-one","date":"2026-11-10","name":"old-one","specCount":0,"fromDiscussions":[],"reviewOutcome":"none","verifyOutcome":"none"}}]}}"#
+    );
+    let mock = mock_server(vec![("GET", "/archived", 200, archived)]);
+    let p = TempProject::remote("list-archived-why-one-request", &mock.base, "backend");
+    let out = p.run(&["list", "--archived", "--json"]);
+    assert!(out.status.success(), "stderr: {}", stderr_of(&out));
+    let list: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        list,
+        serde_json::json!({ "archived": [
+            {
+                "datedName": "2026-11-22-add-two", "date": "2026-11-22", "name": "add-two",
+                "reviewOutcome": "none", "verifyOutcome": "none", "whyExcerpt": ARCHIVED_WHY,
+            },
+            {
+                "datedName": "2026-11-10-old-one", "date": "2026-11-10", "name": "old-one",
+                "reviewOutcome": "none", "verifyOutcome": "none",
+            },
+        ] })
+    );
+    let calls = mock.captured.lock().unwrap();
+    assert_eq!(
+        calls.iter().filter(|c| c.path.contains("/archived")).count(),
+        1,
+        "one request for the whole list, none for a proposal: {calls:?}"
+    );
+}
+
+#[test]
+fn remote_list_archived_offline_fails_as_the_plain_list_does() {
+    // verb-contract「已封存變更清單的說明那一行」Scenario「離線時與之前相同地失敗」。
+    // The same check as `remote_list_archived_offline_fails_as_list_does` in
+    // remote_read_verbs.rs, which is older than the `whyExcerpt` key: this one
+    // keeps the scenario beside the other archived-list parity tests.
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("probe port");
+        listener.local_addr().expect("addr").port()
+    }; // the listener is dropped: the port now refuses connections
+    let url = format!("http://127.0.0.1:{port}/api/speclink/v1/projects/demo");
+    let p = TempProject::remote("list-archived-offline", &url, "backend");
+    let archived = p.run(&["list", "--archived", "--json"]);
+    let plain = p.run(&["list", "--json"]);
+    assert!(!archived.status.success());
+    assert_eq!(archived.status.code(), plain.status.code());
+    assert_eq!(stderr_of(&archived), stderr_of(&plain));
+    assert!(archived.stdout.is_empty(), "no output: {}", stdout_of(&archived));
 }
 
 #[test]
 fn remote_list_detail_gives_no_key_for_a_change_with_corrupt_metadata() {
     // Scenario「metadata 損壞的變更不帶新鍵」在遠端：Server 是外部邊界，回應就算同時
-    // 帶著 metaError 與關卡、認領、分支、落地欄位，CLI 也不輸出任何一個新鍵。
+    // 帶著 metaError 與關卡、認領、分支、落地欄位與待決問題數，CLI 也不輸出任何一個新鍵。
     let body = serde_json::json!({
         "changes": [{
             "name": "broken-change",
@@ -849,6 +1204,7 @@ fn remote_list_detail_gives_no_key_for_a_change_with_corrupt_metadata() {
             "claimedBy": "Alice",
             "branch": "speclink/broken-change",
             "landedCommit": DETAIL_COMMIT,
+            "openQuestions": 2,
         }]
     })
     .to_string();
@@ -861,11 +1217,12 @@ fn remote_list_detail_gives_no_key_for_a_change_with_corrupt_metadata() {
     assert_eq!(changes.len(), 1);
     assert!(changes[0].get("metaError").is_some(), "{}", changes[0]);
     assert_eq!(detail_keys_of(&changes[0]), Vec::<&str>::new(), "{}", changes[0]);
+    assert!(changes[0].get("openQuestions").is_none(), "{}", changes[0]);
 }
 
 #[test]
-fn list_detail_without_json_or_with_specs_is_a_usage_error_in_both_modes() {
-    // Scenario「--detail 不帶 --json 被拒絕」「--detail 與 --specs 並用被拒絕」。
+fn list_detail_without_json_is_a_usage_error_in_both_modes() {
+    // Scenario「--detail 不帶 --json 被拒絕」。
     let fs = detail_fs_project("list-detail-usage-fs");
     let mock = mock_server(list_routes());
     let remote = TempProject::remote("list-detail-usage-remote", &mock.base, "backend");
@@ -874,17 +1231,147 @@ fn list_detail_without_json_or_with_specs_is_a_usage_error_in_both_modes() {
         assert!(!alone.status.success());
         assert_eq!(stdout_of(&alone), "", "no list on stdout");
         assert!(stderr_of(&alone).contains("--json"), "{}", stderr_of(&alone));
-
-        let with_specs = p.run(&["list", "--specs", "--json", "--detail"]);
-        assert!(!with_specs.status.success());
-        assert_eq!(stdout_of(&with_specs), "");
-        let stderr = stderr_of(&with_specs);
-        assert!(stderr.contains("--specs") && stderr.contains("--detail"), "{stderr}");
     }
     assert!(
         mock.captured.lock().unwrap().iter().all(|c| !c.path.ends_with("/changes")),
         "a refused argv asks the server for nothing"
     );
+}
+
+// --- list --specs --json --detail：正式規格的摘要鍵兩模式同鍵同值（spec-list-detail-fields D5）---
+
+const SPEC_DETAIL_KEYS: [&str; 4] = ["purposeExcerpt", "requirementCount", "lastChange", "lastChangeDate"];
+const SPEC_LIST_AUTH: &str = "# auth\n\n## Purpose\n\n登入與工作階段的行為契約。\n\n## Requirements\n\n### Requirement: 登入\n\nIt SHALL work.\n\n<!-- @trace\nsource: add-login\nupdated: 2026-08-22\n-->\n\n---\n### Requirement: 單一登入\n\nIt SHALL work.\n\n<!-- @trace\nsource: add-sso\nupdated: 2026-11-20T10:00:00+08:00\n-->\n";
+const SPEC_LIST_SEARCH: &str = "# search\n\n## Requirements\n\n### Requirement: a\n\n### Requirement: b\n\n### Requirement: c\n";
+
+fn spec_list_fs_project(tag: &str) -> TempProject {
+    let p = TempProject::fs(tag);
+    p.write("speclink/specs/auth/spec.md", SPEC_LIST_AUTH);
+    p.write("speclink/specs/search/spec.md", SPEC_LIST_SEARCH);
+    p
+}
+
+/// What a server answers `GET /specs` with for `spec_list_fs_project`: the
+/// summary fields of the engine's detailed list, and its own `path`.
+const SPEC_LIST_WIRE: &str = r#"{"specs":[{"id":"auth","path":"specs/auth","purposeExcerpt":"登入與工作階段的行為契約。","requirementCount":2,"lastChange":"add-sso","lastChangeDate":"2026-11-20"},{"id":"search","path":"specs/search","requirementCount":3}]}"#;
+/// The same list from a server that does not have the summary fields.
+const SPEC_LIST_OLD_WIRE: &str = r#"{"specs":[{"id":"auth","path":"specs/auth"},{"id":"search","path":"specs/search"}]}"#;
+
+fn specs_of(out: &Output) -> Vec<serde_json::Value> {
+    let listed: serde_json::Value = serde_json::from_str(&stdout_of(out)).expect("list json");
+    assert!(listed.get("changes").is_none(), "--specs alone has no changes section");
+    listed["specs"].as_array().expect("specs").clone()
+}
+
+/// An item with no `path`: the one key that differs between a local project
+/// (its folder) and a server (the store's key).
+fn without_path(mut item: serde_json::Value) -> serde_json::Value {
+    item.as_object_mut().expect("an item").remove("path").expect("a path");
+    item
+}
+
+fn spec_list_requests(mock: &MockServer) -> usize {
+    mock.captured.lock().unwrap().iter().filter(|c| c.path.contains("/specs")).count()
+}
+
+#[test]
+fn remote_spec_list_detail_matches_fs_mode_key_for_key() {
+    // Scenario「三種執行方式輸出相同」：本機與連到 Server 的 `specs` 深度相等（`path` 除外）。
+    let fs = spec_list_fs_project("spec-list-detail-fs");
+    let mock = mock_server(vec![("GET", "/specs", 200, SPEC_LIST_WIRE.to_string())]);
+    let p = TempProject::remote("spec-list-detail-remote", &mock.base, "backend");
+    let args = ["list", "--specs", "--json", "--detail"];
+    let (fs_out, remote_out) = (fs.run(&args), p.run(&args));
+    assert!(fs_out.status.success(), "fs stderr: {}", stderr_of(&fs_out));
+    assert!(remote_out.status.success(), "remote stderr: {}", stderr_of(&remote_out));
+
+    let fs_specs: Vec<_> = specs_of(&fs_out).into_iter().map(without_path).collect();
+    let remote_specs: Vec<_> = specs_of(&remote_out).into_iter().map(without_path).collect();
+    assert_eq!(remote_specs, fs_specs);
+    assert_eq!(
+        fs_specs,
+        [
+            serde_json::json!({
+                "id": "auth",
+                "lastChange": "add-sso",
+                "lastChangeDate": "2026-11-20",
+                "purposeExcerpt": "登入與工作階段的行為契約。",
+                "requirementCount": 2,
+            }),
+            serde_json::json!({ "id": "search", "requirementCount": 3 }),
+        ]
+    );
+    // The keys print in one order in both modes: alphabetical.
+    let keys_in_order = |out: &Output| -> Vec<usize> {
+        let text = stdout_of(out);
+        ["\"id\"", "\"lastChange\"", "\"lastChangeDate\"", "\"path\"", "\"purposeExcerpt\"", "\"requirementCount\""]
+            .map(|key| text.find(key).unwrap_or_else(|| panic!("{key} in {text}")))
+            .to_vec()
+    };
+    for out in [&fs_out, &remote_out] {
+        let at = keys_in_order(out);
+        assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{}", stdout_of(out));
+    }
+    assert_eq!(spec_list_requests(&mock), 1, "one request for the spec list, none per spec");
+}
+
+#[test]
+fn remote_spec_list_without_detail_has_only_the_id_and_the_path() {
+    // 「連到遠端的 CLI 不帶 --detail 時 SHALL NOT 輸出這四個鍵」：Server 的回應帶著它們。
+    let mock = mock_server(vec![("GET", "/specs", 200, SPEC_LIST_WIRE.to_string())]);
+    let p = TempProject::remote("spec-list-plain-remote", &mock.base, "backend");
+    let plain = p.run(&["list", "--specs", "--json"]);
+    assert!(plain.status.success(), "stderr: {}", stderr_of(&plain));
+    assert_eq!(
+        specs_of(&plain),
+        [
+            serde_json::json!({ "id": "auth", "path": "specs/auth" }),
+            serde_json::json!({ "id": "search", "path": "specs/search" }),
+        ]
+    );
+    assert_eq!(spec_list_requests(&mock), 1);
+
+    // The output is the one an older server's answer gives, byte for byte.
+    let old = mock_server(vec![("GET", "/specs", 200, SPEC_LIST_OLD_WIRE.to_string())]);
+    let before = TempProject::remote("spec-list-plain-old-remote", &old.base, "backend");
+    for args in [&["list", "--specs", "--json"][..], &["list", "--specs", "--no-color"]] {
+        let (new, old) = (p.run(args), before.run(args));
+        assert!(new.status.success() && old.status.success(), "{args:?}: {}{}", stderr_of(&new), stderr_of(&old));
+        assert_eq!(stdout_of(&new), stdout_of(&old), "{args:?}");
+        assert!(stdout_of(&new).contains("auth"), "{args:?}: the list is there: {}", stdout_of(&new));
+    }
+}
+
+#[test]
+fn remote_spec_list_detail_against_an_old_server_succeeds_with_no_new_key() {
+    // Scenario「連到舊版 Server 時不失敗」：回應的每一項只有 `id` 與 `path`。
+    let mock = mock_server(vec![("GET", "/specs", 200, SPEC_LIST_OLD_WIRE.to_string())]);
+    let p = TempProject::remote("spec-list-detail-old-server", &mock.base, "backend");
+    let detailed = p.run(&["list", "--specs", "--json", "--detail"]);
+    assert!(detailed.status.success(), "stderr: {}", stderr_of(&detailed));
+    for item in specs_of(&detailed) {
+        for key in SPEC_DETAIL_KEYS {
+            assert!(item.get(key).is_none(), "{key}: {item}");
+        }
+    }
+    assert_eq!(stdout_of(&detailed), stdout_of(&p.run(&["list", "--specs", "--json"])));
+}
+
+#[test]
+fn remote_spec_list_detail_offline_fails_as_the_plain_spec_list_does() {
+    // Scenario「離線時與不帶 --detail 相同地失敗」。
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("probe port");
+        listener.local_addr().expect("addr").port()
+    }; // the listener is dropped: the port now refuses connections
+    let url = format!("http://127.0.0.1:{port}/api/speclink/v1/projects/demo");
+    let p = TempProject::remote("spec-list-detail-offline", &url, "backend");
+    let detailed = p.run(&["list", "--specs", "--json", "--detail"]);
+    let plain = p.run(&["list", "--specs", "--json"]);
+    assert!(!detailed.status.success());
+    assert_eq!(detailed.status.code(), plain.status.code());
+    assert_eq!(stderr_of(&detailed), stderr_of(&plain));
+    assert_eq!(stdout_of(&detailed), stdout_of(&plain));
 }
 
 // --- discuss：全家的成功訊息兩模式同形（conclude 的重收清單曾只在 fs 側可見）---
@@ -3177,4 +3664,138 @@ fn remote_review_stamp_classifies_gitlink_as_present_not_missing() {
         serde_json::json!([{ "path": "frontend", "hash": expected_hash }]),
         "scope must carry canonical gitlink fingerprint: {body}"
     );
+}
+
+// --- discuss set-cut：兩模式輸出逐位元相同
+//     （spec discussion-docs「以 set-cut 動詞改寫結論一刀的變更名稱」、server-verb-api「改寫結論一刀變更名稱的端點」）---
+
+const CUT_RECORD: &str = "---\ntopic: Talk\nslug: talk-a\nstatus: promoted\npromoted_to: b\ncreated: 2026-11-10\n---\n\n## Context\n\nx\n\n## Rounds\n\n## Conclusion\n\n**Decision**: 分刀。\n\n- **cut 1 `a`**: 第一刀\n- **cut 3 `name-a`**: 第三刀\n";
+
+#[test]
+fn remote_discuss_set_cut_matches_fs_output_byte_for_byte() {
+    // Scenario「remote 模式與宿主套件同語意」的本機與 remote 兩邊：寫入與沒有寫入各一次。
+    let rows: [(&[&str], serde_json::Value, &str); 4] = [
+        (
+            &["discuss", "set-cut", "talk-a", "cut 3", "b", "c", "d"],
+            serde_json::json!({ "slug": "talk-a", "cut": "cut 3", "changes": ["b", "c", "d"], "previousChanges": ["name-a"], "unpromoted": ["c", "d"], "changed": true }),
+            "set-cut-human",
+        ),
+        (
+            &["discuss", "set-cut", "talk-a", "Cut 3", "b", "c", "d", "--json"],
+            serde_json::json!({ "slug": "talk-a", "cut": "cut 3", "changes": ["b", "c", "d"], "previousChanges": ["name-a"], "unpromoted": ["c", "d"], "changed": true }),
+            "set-cut-json",
+        ),
+        (
+            &["discuss", "set-cut", "talk-a", "cut 3", "name-a"],
+            serde_json::json!({ "slug": "talk-a", "cut": "cut 3", "changes": ["name-a"], "previousChanges": ["name-a"], "unpromoted": ["name-a"], "changed": false }),
+            "set-cut-same",
+        ),
+        (
+            &["discuss", "set-cut", "talk-a", "cut 1", "a", "--no-color"],
+            serde_json::json!({ "slug": "talk-a", "cut": "cut 1", "changes": ["a"], "previousChanges": ["a"], "unpromoted": ["a"], "changed": false }),
+            "set-cut-same-plain",
+        ),
+    ];
+    for (args, response, tag) in rows {
+        let fs = TempProject::fs(&format!("{tag}-fs"));
+        fs.write("speclink/discussions/talk-a.md", CUT_RECORD);
+        let mock = mock_server(vec![("POST", "/discussions/talk-a/set-cut", 200, response.to_string())]);
+        let remote = TempProject::remote(&format!("{tag}-remote"), &mock.base, "backend");
+
+        let fs_out = fs.run(args);
+        let remote_out = remote.run(args);
+
+        assert!(fs_out.status.success(), "fs stderr: {}", stderr_of(&fs_out));
+        assert!(remote_out.status.success(), "remote stderr: {}", stderr_of(&remote_out));
+        assert_eq!(stdout_of(&remote_out), stdout_of(&fs_out), "{args:?}");
+        assert_eq!(stderr_of(&remote_out), "");
+        if args.contains(&"--json") {
+            assert_eq!(json_of(&remote_out), json_of(&fs_out), "{args:?}");
+        }
+        // The request carries the cut as given and the names in order.
+        let sent: serde_json::Value = serde_json::from_str(&mock.find("POST", "/discussions/talk-a/set-cut").body).unwrap();
+        let names: Vec<&str> = args[4..].iter().copied().filter(|a| !a.starts_with("--")).collect();
+        assert_eq!(sent, serde_json::json!({ "cut": args[3], "changes": names }), "{args:?}");
+    }
+}
+
+#[test]
+fn remote_discuss_set_cut_refusals_end_non_zero_like_fs_mode() {
+    // 找不到那一刀（404）、已封存（409）、名稱不合格（400）：兩模式都非零結束，
+    // stdout 沒有輸出，stderr 是引擎的那一行。
+    let fs = TempProject::fs("set-cut-refused-fs");
+    fs.write("speclink/discussions/talk-a.md", CUT_RECORD);
+    fs.write("speclink/discussions/archive/2026-11-10-old-talk.md", &CUT_RECORD.replace("talk-a", "old-talk"));
+    let rows: [(&[&str], &'static str, u16, &str); 3] = [
+        (&["discuss", "set-cut", "talk-a", "cut 9", "add-x"], "/discussions/talk-a/set-cut", 404, "not_found"),
+        (&["discuss", "set-cut", "old-talk", "cut 1", "add-x"], "/discussions/old-talk/set-cut", 409, "refused"),
+        (&["discuss", "set-cut", "talk-a", "cut 1", "Add X"], "/discussions/talk-a/set-cut", 400, "invalid_argument"),
+    ];
+    for (args, path, status, reason) in rows {
+        let fs_out = fs.run(args);
+        assert!(!fs_out.status.success(), "{args:?}");
+        assert_eq!(stdout_of(&fs_out), "", "{args:?}");
+        let line = stderr_of(&fs_out);
+        let message = line.trim().trim_start_matches("Error: ").trim_start_matches("error: ").to_string();
+        let body = serde_json::json!({ "status": status, "reason": reason, "message": message }).to_string();
+        let mock = mock_server(vec![("POST", path, status, body)]);
+        let remote = TempProject::remote(&format!("set-cut-refused-{status}"), &mock.base, "backend");
+
+        let remote_out = remote.run(args);
+
+        assert!(!remote_out.status.success(), "{args:?}");
+        assert_eq!(stdout_of(&remote_out), "", "{args:?}");
+        assert!(stderr_of(&remote_out).contains(&message), "{args:?}: {} vs {message}", stderr_of(&remote_out));
+    }
+}
+
+#[test]
+fn remote_discuss_set_cut_against_an_older_server_says_to_update_the_server() {
+    // 舊版 Server 沒有這個端點：回沒有引擎 reason 的 404。
+    let mock = mock_server(vec![(
+        "POST",
+        "/discussions/talk-a/set-cut",
+        404,
+        r#"{"error":{"code":"not_found","message":"找不到該路徑"}}"#.into(),
+    )]);
+    let remote = TempProject::remote("set-cut-old", &mock.base, "backend");
+    let out = remote.run(&["discuss", "set-cut", "talk-a", "cut 3", "b", "--json"]);
+    assert!(!out.status.success());
+    assert_eq!(stdout_of(&out), "");
+    assert!(
+        stderr_of(&out).contains("this server does not support discuss set-cut — update the server"),
+        "{}",
+        stderr_of(&out)
+    );
+}
+
+#[test]
+fn remote_discuss_set_cut_of_a_dot_name_is_an_invalid_slug_and_sends_nothing() {
+    let mock = mock_server(vec![]);
+    let remote = TempProject::remote("set-cut-dot", &mock.base, "backend");
+    let fs = TempProject::fs("set-cut-dot-fs");
+    for slug in [".", ".."] {
+        let fs_out = fs.run(&["discuss", "set-cut", slug, "cut 1", "b"]);
+        let remote_out = remote.run(&["discuss", "set-cut", slug, "cut 1", "b"]);
+        assert!(!fs_out.status.success() && !remote_out.status.success(), "{slug}");
+        assert_eq!(stdout_of(&remote_out), "", "{slug}");
+        assert_eq!(stderr_of(&remote_out), stderr_of(&fs_out), "{slug}: the same line in both modes");
+        assert!(stderr_of(&remote_out).contains("invalid slug"), "{slug}: {}", stderr_of(&remote_out));
+    }
+    let caps = mock.captured.lock().unwrap();
+    assert!(!caps.iter().any(|c| c.path.contains("set-cut")), "nothing was sent: {caps:?}");
+}
+
+#[test]
+fn remote_discuss_set_cut_does_not_read_a_response_without_changed_as_nothing_written() {
+    // `changed` 是必填（design D5）：回應少了它時不能印成「already lists」。
+    let body = serde_json::json!({ "slug": "talk-a", "cut": "cut 3", "changes": ["b"], "previousChanges": ["name-a"], "unpromoted": [] });
+    let mock = mock_server(vec![("POST", "/discussions/talk-a/set-cut", 200, body.to_string())]);
+    let remote = TempProject::remote("set-cut-no-changed", &mock.base, "backend");
+
+    let out = remote.run(&["discuss", "set-cut", "talk-a", "cut 3", "b"]);
+
+    assert!(!out.status.success(), "stdout: {}", stdout_of(&out));
+    assert_eq!(stdout_of(&out), "");
+    assert!(!stderr_of(&out).contains("already lists"), "{}", stderr_of(&out));
 }

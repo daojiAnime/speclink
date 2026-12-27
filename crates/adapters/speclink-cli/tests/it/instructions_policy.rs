@@ -69,6 +69,34 @@ fn instruction_text(payload: &serde_json::Value) -> String {
     payload["instruction"].as_str().unwrap_or_default().to_string()
 }
 
+/// The human output of `instructions specs`, once by default and once with `--no-color`:
+/// both runs succeed, and the `--no-color` one prints no color codes.
+fn human_specs_outputs(p: &TempProject) -> Vec<String> {
+    [&[][..], &["--no-color"][..]]
+        .into_iter()
+        .map(|flags| {
+            let mut args = vec!["instructions", "specs", "--change", "demo-change"];
+            args.extend_from_slice(flags);
+            let out = p.run(&args, &[]);
+            assert!(out.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&out.stderr));
+            let human = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(flags.is_empty() || !human.contains('\u{1b}'), "--no-color prints no color codes");
+            human
+        })
+        .collect()
+}
+
+/// A change that does not exist fails the way it always did: a non-zero exit, no payload
+/// on stdout, and the error on stderr, which is returned.
+fn missing_change_stderr(p: &TempProject, artifact: &str, flag: &str) -> String {
+    let out = p.run(&["instructions", artifact, "--change", "no-such-change", flag], &[]);
+    assert!(!out.status.success(), "a missing change fails");
+    assert!(out.stdout.is_empty(), "no payload: {}", String::from_utf8_lossy(&out.stdout));
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(stderr.contains("Change 'no-such-change' not found"), "{stderr}");
+    stderr
+}
+
 #[test]
 fn canonical_config_yaml_toggles_reach_the_tasks_instruction() {
     // Spec scenario 正典值生效: policy only in speclink/config.yaml.
@@ -336,19 +364,11 @@ fn the_specs_language_paragraph_carries_the_name_rule_in_every_output_mode() {
     let proposal = instruction_text(&json_payload(&p.instructions("proposal", &[])));
     assert!(!proposal.contains("Requirement and scenario names are prose"), "{proposal}");
 
-    for flags in [&[][..], &["--no-color"][..]] {
-        let mut args = vec!["instructions", "specs", "--change", "demo-change"];
-        args.extend_from_slice(flags);
-        let out = p.run(&args, &[]);
-        assert!(out.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&out.stderr));
-        let human = String::from_utf8_lossy(&out.stdout);
+    for human in human_specs_outputs(&p) {
         assert!(
             human.contains(&format!("\nInstruction:\n{instr}\n\nDependencies:\n")),
-            "{flags:?}: the Instruction section ends with the same paragraph: {human}"
+            "the Instruction section ends with the same paragraph: {human}"
         );
-        if !flags.is_empty() {
-            assert!(!human.contains('\u{1b}'), "--no-color prints no color codes");
-        }
     }
 }
 
@@ -374,11 +394,7 @@ fn an_unknown_artifact_id_lists_the_ids_on_stderr_with_and_without_json() {
         assert!(flag != Some("--no-color") || !stderr.contains('\u{1b}'), "--no-color prints no color codes: {stderr}");
     }
     // Scenario 找不到變更時維持既有錯誤.
-    let out = p.run(&["instructions", "specs/auth", "--change", "no-such-change", "--json"], &[]);
-    assert!(!out.status.success(), "a missing change fails");
-    assert!(out.stdout.is_empty(), "no payload: {}", String::from_utf8_lossy(&out.stdout));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("Change 'no-such-change' not found"), "{stderr}");
+    let stderr = missing_change_stderr(&p, "specs/auth", "--json");
     assert!(!stderr.contains("Use proposal"), "{stderr}");
 }
 
@@ -425,4 +441,89 @@ fn both_builtin_schemas_hand_the_short_title_shape_to_the_tasks_payload() {
         let template = payload["template"].as_str().unwrap_or_default();
         assert!(template.contains(PLACEHOLDER), "{schema}: {template}");
     }
+}
+
+// workflow-schemas「設計範本含 Open Questions 段落，提案與設計的說明寫明二級標題不翻譯」
+// Scenario「人眼輸出帶同一份範本」與「找不到變更時照既有方式失敗」.
+#[test]
+fn human_design_instructions_carry_the_open_questions_template_and_the_heading_rule() {
+    const NOTE: &str = "<!-- One \"- \" list item per question that is still open. When no question is open, write one sentence, not a list item. -->";
+    const HEADING_RULE: &str = "Keep each \"##\" section heading in English, exactly as given: do not translate it. Write the content under the heading in the artifact language.";
+    let p = TempProject::new("design-human", "tools:\n  - claude\n", "locale: tw\n");
+    let out = p.run(&["instructions", "design", "--change", "demo-change", "--no-color"], &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let human = String::from_utf8_lossy(&out.stdout);
+    assert!(!human.contains('\u{1b}'), "--no-color prints no color codes");
+    assert!(human.contains(&format!("\n## Open Questions\n\n{NOTE}\n")), "{human}");
+    assert_eq!(human.matches(HEADING_RULE).count(), 1, "{human}");
+
+    missing_change_stderr(&p, "design", "--no-color");
+}
+
+// workflow-schemas「specs 指示說明需求的四條寫法」Scenario「specs 指示列出四條寫法」、
+// 「人眼輸出帶同一段指引」與「找不到變更時照舊失敗」.
+#[test]
+fn the_specs_instruction_carries_the_writing_rules_in_every_output_mode() {
+    const RULES: [&str; 4] = [
+        "- One requirement, one thing.",
+        "- Open with the behavior.",
+        "- Conditions as a list, comparisons as a table.",
+        "- No history in the requirement.",
+    ];
+    const PLACEHOLDER: &str =
+        "<!-- One short sentence that states the behavior. Then the conditions, one per line. -->";
+    let p = TempProject::new("spec-writing-rules", "tools:\n  - claude\n", "schema: spec-driven\n");
+    let payload = json_payload(&p.instructions("specs", &[]));
+    assert!(payload["instruction"].is_string() && payload["template"].is_string(), "{payload}");
+    let instr = instruction_text(&payload);
+    for rule in RULES {
+        assert_eq!(instr.lines().filter(|l| l.starts_with(rule)).count(), 1, "one line for {rule}: {instr}");
+    }
+    for needle in [
+        "apply them to every requirement you add, and to the text you add or change in a MODIFIED requirement",
+        "Keep the exact names: commands, flags, field names, file names and values stay as they are.",
+        "MUST include full updated content",
+        "Scenarios MUST use exactly 4 hashtags",
+    ] {
+        assert!(instr.contains(needle), "the instruction carries {needle:?}: {instr}");
+    }
+    let template = payload["template"].as_str().unwrap_or_default();
+    assert!(template.contains(PLACEHOLDER), "{template}");
+    assert!(!template.contains("<!-- requirement text -->"), "{template}");
+
+    for human in human_specs_outputs(&p) {
+        for rule in RULES {
+            assert!(human.lines().any(|l| l.starts_with(rule)), "stdout carries {rule}: {human}");
+        }
+    }
+
+    missing_change_stderr(&p, "specs", "--json");
+}
+
+// Scenario「既有的自訂 schema 不被改寫」: a project schema forked before the writing rules
+// existed keeps its bytes through `speclink update`, and its specs instruction stays its own.
+#[test]
+fn update_leaves_a_forked_schema_without_the_writing_rules() {
+    let p = TempProject::new("forked-schema", "tools:\n  - claude\n", "schema: my-flow\n");
+    let out = p.run(&["schema", "fork", "spec-driven", "my-flow"], &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let meta = p.dir.join("speclink").join("changes").join("demo-change").join(".meta.yaml");
+    std::fs::write(meta, "schema: my-flow\ncreated: 2026-12-01\n").unwrap();
+    // The fork as an older release wrote it: the same document without the writing rules.
+    let path = p.dir.join("speclink").join("schemas").join("my-flow").join("schema.yaml");
+    let forked = std::fs::read_to_string(&path).unwrap();
+    let (head, rest) = forked.split_once("    Writing rules").expect("the fork carries the writing rules");
+    let (_, tail) = rest.split_once("    Purpose section").expect("the Purpose rule follows them");
+    let before = format!("{head}    Purpose section{tail}");
+    std::fs::write(&path, &before).unwrap();
+
+    let out = p.run(&["update"], &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "update leaves the custom schema as it is");
+
+    let instr = instruction_text(&json_payload(&p.instructions("specs", &[])));
+    for gone in ["Writing rules", "One requirement, one thing"] {
+        assert!(!instr.contains(gone), "the custom schema has no {gone:?}: {instr}");
+    }
+    assert!(instr.contains("Purpose section (new capabilities only):"), "the instruction is the file's own text: {instr}");
 }

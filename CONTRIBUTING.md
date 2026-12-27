@@ -25,7 +25,7 @@ npm install
 npm run build -w apps/server-web
 ```
 
-The five one-command entry points (`npm run dev`, `npm run dev:server`, `npm run dev:desktop`, `npm run dev:reset`, and `npm run cli`) are in [Development](docs/development.md). That document also lists the system packages that the desktop app needs.
+The six one-command entry points (`npm run dev`, `npm run dev:server`, `npm run dev:desktop`, `npm run dev:herd`, `npm run dev:reset`, and `npm run cli`) are in [Development](docs/development.md). That document also lists the system packages that the desktop apps need.
 
 ## Run the tests
 
@@ -37,10 +37,11 @@ Run the tests for each area that you change. CI runs the same commands.
 | One Rust crate | `cargo test -p <crate>` |
 | `packages/ui` | `npm test -w packages/ui` |
 | `apps/desktop` | `npm test -w apps/desktop` |
+| `apps/herd` | `npm test -w apps/herd` |
 | `apps/server-web` | `npm test -w apps/server-web` |
 | The Node SDK | `npm --prefix crates/adapters/speclink-node run build`, then `npm --prefix crates/adapters/speclink-node test` |
 
-`npm run test:all` runs everything. It takes a long time, and a fresh clone needs three build steps first. See [Tests](docs/development.md#tests).
+`npm run test:all` runs everything. It takes a long time, and a fresh clone needs four build steps first. See [Tests](docs/development.md#tests).
 
 If you change the human output or the `--json` output of a command, update the golden files in the same pull request. The golden tests are in `crates/engine/speclink-core/tests/golden`.
 
@@ -63,7 +64,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 
 - Common types: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `chore`.
 - The scope is the area that you change, for example `cli`, `desktop`, `server-web`, or `docs`.
-- A commit that belongs to a Speclink change uses the change name as the scope: `speclink(<change-name>): <description>`.
+- The commit that archives a Speclink change has its own subject: `speclink(<change-name>): <description>`. The release process finds the archived changes by this subject. The other commits of a change use the format above.
 - The maintainers write descriptions in Traditional Chinese. English descriptions are welcome too.
 
 ## Send a pull request

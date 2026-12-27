@@ -10,12 +10,13 @@
 //!
 //! Regenerate goldens deliberately with: UPDATE_GOLDEN=1 cargo test -p speclink-core --test it render_golden::
 
+use crate::{assert_has, assert_lacks, out_of_order};
 use speclink_core::init;
 use speclink_core::skills::{self, Tool};
 use std::path::{Path, PathBuf};
 
-struct TempRoot {
-    dir: PathBuf,
+pub(super) struct TempRoot {
+    pub(super) dir: PathBuf,
 }
 
 impl TempRoot {
@@ -309,23 +310,238 @@ fn trace_skill_walks_the_chain_and_treats_git_lookup_as_best_effort() {
     }
 }
 
-/// Spec trace-skill「查無規格的考古降級」＋「降級不可見原則」: no-spec
-/// questions go to codebase archaeology in the same answer format, and internal
-/// pipeline words never reach the answer copy.
+/// Spec trace-skill「evidence 缺失的靜默補查」× Example「反查 add-auth 時的命中」: the
+/// lookup matches the whole commit message, so a change named only in the body is found,
+/// and a commit that only names another change with a longer name is no hit.
 #[test]
-fn trace_skill_keeps_degradations_invisible_and_archaeology_in_format() {
+fn trace_skill_looks_a_change_up_in_the_whole_commit_message() {
+    for (rel, content) in skill_for_both_tools("trace-lookup", "trace") {
+        let step = section_between(&rel, &content, "4. **Locate the touched code**", "5. **Let live code have the last word**");
+        assert_has(
+            &rel,
+            step,
+            &[
+                "`git log -F --grep=\"<change-name>\" --name-only --diff-merges=first-parent`",
+                "lists the files of each hit, a merge commit included",
+                "subject and body",
+                "the body's `Change:` line",
+                "Drop a commit that only names another change with a longer name (`add-auth-remote` when you look up `add-auth`)",
+                "Nothing found → answer from the discussion and proposal content",
+            ],
+        );
+        assert_lacks(&rel, step, &["match commit subjects"]);
+    }
+}
+
+/// Spec trace-skill「查無規格的考古降級」＋「降級不可見原則」: no-spec questions go to
+/// codebase archaeology in the same answer format, and the answer never describes how it
+/// was found — a rule of behavior, not a list of banned words. The harness-limits section
+/// wins over it.
+#[test]
+fn trace_skill_never_describes_how_the_answer_was_found() {
     for (rel, content) in skill_for_both_tools("trace-degrade", "trace") {
-        for needle in [
-            "Do NOT reply \"no spec found\"",
-            "`git log -S` and `git blame`",
-            "NEVER contains internal pipeline words",
-            "identical whether it was assembled from the chain, from git history, or from code archaeology",
+        assert_has(
+            &rel,
+            &content,
+            &[
+                "Do NOT reply \"no spec found\"",
+                "`git log -S` and `git blame`",
+                "identical whether it was assembled from the chain, from git history, or from code archaeology",
+            ],
+        );
+        // The rule stands where the answer is written; the closing checklist points to it.
+        let compose = section_between(&rel, &content, "7. **Compose the answer**", "**Output**");
+        assert_has(
+            &rel,
+            compose,
+            &[
+                "The answer does not describe how it was found",
+                "it does not say which record is missing or where you looked instead",
+                "natural citations of one story",
+                "A word that the question or a source uses stays as it is",
+                "When this file opens with a `## Harness limits` section, that section wins: say which steps you skipped because of it",
+            ],
+        );
+        let rules = trace_guardrails(&rel, &content);
+        assert_has(&rel, rules, &["The answer does not describe how it was found, and it names the steps that a `## Harness limits` section made you skip (step 7)"]);
+        assert_lacks(&rel, rules, &["natural citations of one story"]);
+        // The old wording: a banned-word list, and a rule that hid an open point too.
+        assert_lacks(
+            &rel,
+            &content,
+            &["internal pipeline words", "\"degraded\"", "\"fallback\"", "\"old era\"", "no evidence recorded", "never what the reader sees"],
+        );
+    }
+}
+
+/// Spec trace-skill「查遍來源仍沒有答案時說明」: a point that no source answers is named in
+/// `**Not found**` with the places searched — never filled with a guess, never left out in
+/// silence; the section is absent when every point has an answer, and a step the harness
+/// limits skipped is not a place that was searched.
+#[test]
+fn trace_skill_names_what_no_source_answers() {
+    for (rel, content) in skill_for_both_tools("trace-not-found", "trace") {
+        let content = normalize_eol(&content);
+        let compose = section_between(&rel, &content, "7. **Compose the answer**", "**Output**");
+        assert_has(
+            &rel,
+            compose,
+            &[
+                "You searched every source and a point of the question still has no answer",
+                "put that point in the `**Not found**` section, one line per point, with the places you searched",
+                "Do not fill it with a guess",
+                "Every point has an answer → leave the section out",
+                "A step you skipped because of a `## Harness limits` section is not a place you searched",
+            ],
+        );
+        let template = section_between(&rel, &content, "**Output**", "**Guardrails**");
+        let sources = position(&rel, template, "**Sources**");
+        let not_found = position(&rel, template, "**Not found**\n- <point of the question> — searched: <places>");
+        assert!(sources < not_found, "{rel}: the open points close the answer");
+        let rules = trace_guardrails(&rel, &content);
+        assert_has(&rel, rules, &["a claim you cannot source is left out", "goes into `**Not found**`"]);
+        assert_lacks(&rel, rules, &["gets qualified or dropped"]);
+    }
+}
+
+/// The closing checklist of a generated trace skill.
+fn trace_guardrails<'a>(rel: &str, content: &'a str) -> &'a str {
+    &content[position(rel, content, "**Guardrails**")..]
+}
+
+/// The numbered steps of a generated lookup skill: from `**Steps**` to `**Output**`.
+fn lookup_steps<'a>(rel: &str, content: &'a str) -> &'a str {
+    &content[position(rel, content, "**Steps**")..position(rel, content, "**Output**")]
+}
+
+/// Spec lookup-skill「查詢順序與讀取上限」: the six steps run in a fixed order,
+/// the `--detail` listing runs only when no name matched, every read has a limit
+/// of 3 with the rest named as not read, and a change in a worktree is read there.
+#[test]
+fn lookup_skill_runs_the_steps_in_order_within_the_read_limits() {
+    for (rel, content) in skill_for_both_tools("lookup-order", "lookup") {
+        let mut last = 0;
+        for step in [
+            "Run `speclink list --json`",
+            "Run `speclink list --specs --json` and match",
+            "run `speclink list --specs --json --detail`",
+            "`speclink show <capability> --item-type spec`",
+            "`speclink artifact cat specs/<capability> --change <name>`",
+            "`speclink discuss search <keyword>... --json`",
+            "`speclink discuss show <slug>`",
         ] {
-            assert!(
-                content.contains(needle),
-                "{rel}: missing degradation phrase {needle:?}"
-            );
+            let at = position(&rel, &content, step);
+            assert!(at > last, "{rel}: {step:?} is out of order");
+            last = at;
         }
+        for needle in [
+            // 名稱命中的變更，它要改的規格也是候選
+            "or when it is in the `deltaCapabilities` of a change whose name matches",
+            // `--detail` 只在沒有名稱命中時執行
+            "No name matches → run `speclink list --specs --json --detail`",
+            "Run it only in this case",
+            "a spec whose summary matches is a candidate",
+            // 只有正式規格的候選才用 show 讀；變更要新增的規格還沒有正式規格
+            "Take the candidates that `speclink list --specs --json` listed",
+            "it has no canonical spec yet, and step 4 reads its delta",
+            // 三個讀取上限，超過的只列名稱（討論只列 slug）
+            "Read the first 3 with `speclink show <capability> --item-type spec`",
+            "Every other canonical candidate goes into the answer by name, as not read.",
+            "Read at most 3 deltas",
+            "every other such change goes into the answer by name, as not read",
+            "read at most 3 records",
+            "every other hit goes into the answer by its slug",
+            "At most 3 specs, 3 deltas and 3 discussion records were read",
+            // 變更在 worktree 裡時到那份副本讀
+            "run the command from its `worktree.path`",
+            // 規格已回答時不搜尋討論
+            "Steps 3 and 4 answer the whole question → skip this step.",
+        ] {
+            assert!(content.contains(needle), "{rel}: missing {needle:?}");
+        }
+    }
+}
+
+/// Spec lookup-skill「答案逐句標示來源」＋「查不到時照實回答」: every statement
+/// sits in one of three source classes, a spec and a delta that differ are both
+/// given, and an empty or failed search is reported with what was searched.
+#[test]
+fn lookup_skill_cites_a_source_class_and_reports_what_it_searched() {
+    for (rel, content) in skill_for_both_tools("lookup-sources", "lookup") {
+        for needle in [
+            // 三種來源與各自的說法
+            "| canonical spec | in effect | the capability and the requirement title |",
+            "| change in flight | not in effect yet — it becomes canonical when the change is archived | the change and the capability |",
+            "| discussion | decided, not written into a spec yet | the slug |",
+            "A record without a Conclusion decides nothing: say that the topic is still under discussion.",
+            // 兩者不同時都寫
+            "give both: the rule now, and what it becomes when that change is archived",
+            // 只有進行中的變更提到時，先說正式規格還沒有涵蓋
+            "No canonical spec covers the topic, and a change in flight does → start the answer with one sentence that says no canonical spec covers it yet",
+            "Do not fill a gap from code, from general knowledge or with a guess.",
+            // 查不到時列出查過的範圍
+            "list what you searched",
+            "how many canonical specs you compared the keywords against",
+            "**Searched**: <N> canonical specs compared",
+            // 指令失敗時寫出指令與錯誤
+            "name the command and its error message, and say which part you did not check",
+            "Do not report that part as \"not covered\".",
+            // 列出正式規格之前不得說沒有涵蓋
+            "Never say that the specs do not cover a topic, or that a document is not a canonical spec, before step 2 listed the canonical specs.",
+        ] {
+            assert!(content.contains(needle), "{rel}: missing {needle:?}");
+        }
+    }
+}
+
+/// Spec lookup-skill「唯讀且不依賴其他技能」: the Claude render is a read-only
+/// fork, the Codex render is not; the numbered steps name no other skill and run
+/// no git. The read-verbs-only half sits with the command extraction, in
+/// speclink-verbs/tests/skill_commands.rs.
+#[test]
+fn lookup_skill_is_read_only_and_names_no_skill_in_its_steps() {
+    for (rel, content) in skill_for_both_tools("lookup-readonly", "lookup") {
+        let claude = rel.starts_with(".claude/");
+        assert_eq!(content.contains("context: fork\nagent: Explore\n"), claude, "{rel}: fork frontmatter");
+        assert_eq!(content.contains("disallowedTools"), claude, "{rel}: disallowedTools");
+
+        let steps = lookup_steps(&rel, &content);
+        for skill_reference in ["speclink-", "speclink:"] {
+            assert!(!steps.contains(skill_reference), "{rel}: a numbered step names a skill ({skill_reference})");
+        }
+        assert!(!steps.contains("`git "), "{rel}: a numbered step runs git");
+    }
+}
+
+/// Spec skill-routing「入口路由由技能描述承載」＋「出口交棒由技能結尾承載」for
+/// lookup: the description opens with its trigger, trace and manual do not carry
+/// that trigger, and the closing referrals are suggestions only.
+#[test]
+fn lookup_skill_routes_by_its_description_and_ends_with_suggestions_only() {
+    let description = |name: &str| {
+        skills::registry()
+            .into_iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("the {name} skill is registered"))
+            .description
+    };
+    let lookup = description("lookup");
+    for needle in ["what the specs say about a topic", "a change in flight"] {
+        assert!(lookup.contains(needle), "the lookup description must state {needle:?}: {lookup}");
+    }
+    for other in ["trace", "manual"] {
+        assert!(
+            !description(other).contains("what the specs say"),
+            "the {other} description must not carry the lookup trigger"
+        );
+    }
+    for (rel, content) in skill_for_both_tools("lookup-route", "lookup") {
+        assert!(content.contains("\ndescription: \"Use when "), "{rel}: the description must open with `Use when `");
+        let related = content
+            .lines()
+            .find(|l| l.starts_with("**Related skills**"))
+            .unwrap_or_else(|| panic!("{rel}: no Related skills section"));
+        assert!(related.contains("suggestions only"), "{rel}: {related}");
     }
 }
 
@@ -548,17 +764,20 @@ fn review_skill_binds_locale_across_output_chain() {
 
 // --- every product skill: the shared conversation-language paragraph ---
 
-const CONVERSATION_LANGUAGE_OPENING: &str = "**Conversation language**:";
+pub(super) const CONVERSATION_LANGUAGE_OPENING: &str = "**Conversation language**:";
+pub(super) const CONVERSATION_WORDING_OPENING: &str = "**Conversation wording**:";
 
-/// The paragraph sits exactly once between `after` (the frontmatter close, the fork
-/// preamble or the invocation note) and the first line of the skill's own body.
+/// The two paragraphs sit exactly once each, the wording paragraph right after the
+/// language paragraph, between `after` (the frontmatter close, the fork preamble or
+/// the invocation note) and the first line of the skill's own body.
 fn assert_conversation_language_before_body(rel: &str, content: &str, body: &str, after: &str) {
     let content = normalize_eol(content);
-    assert_eq!(
-        content.matches(CONVERSATION_LANGUAGE_OPENING).count(),
-        1,
-        "{rel}: the conversation-language paragraph appears exactly once"
-    );
+    for opening in [CONVERSATION_LANGUAGE_OPENING, CONVERSATION_WORDING_OPENING] {
+        assert_eq!(content.matches(opening).count(), 1, "{rel}: {opening} appears exactly once");
+    }
+    // Both paragraphs, word for word and in order, with one blank line between them.
+    let source = normalize_eol(include_str!("../../assets/skills/conversation-language.md"));
+    assert!(content.contains(source.trim()), "{rel}: the paragraphs must match their source word for word");
     assert!(
         content.contains("keep the language it is written in"),
         "{rel}: missing the keep-the-existing-language rule"
@@ -572,13 +791,14 @@ fn assert_conversation_language_before_body(rel: &str, content: &str, body: &str
     let body_at = content
         .find(first_line)
         .unwrap_or_else(|| panic!("{rel}: missing the body's first line {first_line:?}"));
+    let wording = content.find(CONVERSATION_WORDING_OPENING).unwrap();
     assert!(
-        after_at < paragraph && paragraph < body_at,
-        "{rel}: the paragraph must sit after {after:?} and before the body"
+        after_at < paragraph && paragraph < wording && wording < body_at,
+        "{rel}: the paragraphs must sit after {after:?} and before the body"
     );
 }
 
-fn read_generated(root: &Path, rel: &str) -> String {
+pub(super) fn read_generated(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel.split('/').collect::<PathBuf>())).expect(rel)
 }
 
@@ -590,11 +810,15 @@ fn read_generated(root: &Path, rel: &str) -> String {
 fn every_product_skill_carries_conversation_language_once() {
     let source = normalize_eol(include_str!("../../assets/skills/conversation-language.md"));
     let paragraph = source.trim();
+    // The paragraphs do not follow the `locale` or the `conversation`: the skill reads
+    // the effective wording when it runs.
     for (locale, locale_line) in [
         ("tw", "locale: tw\n"),
         ("ja", "locale: ja\n"),
         ("en", "locale: en\n"),
         ("unset", ""),
+        ("plain", "conversation: plain\n"),
+        ("technical", "conversation: technical\n"),
     ] {
         for tool in Tool::ALL {
             let skills_dir = tool.skills_dir();
@@ -640,13 +864,10 @@ fn every_product_skill_carries_conversation_language_once() {
     }
 
     for skill in skills::registry() {
-        assert!(
-            !skills::skill_body(skill.name)
-                .unwrap()
-                .contains(CONVERSATION_LANGUAGE_OPENING),
-            "instructions --skill {}: the raw body must not carry the paragraph",
-            skill.name
-        );
+        let body = skills::skill_body(skill.name).unwrap();
+        for opening in [CONVERSATION_LANGUAGE_OPENING, CONVERSATION_WORDING_OPENING] {
+            assert!(!body.contains(opening), "instructions --skill {}: the raw body must not carry {opening}", skill.name);
+        }
     }
 }
 
@@ -768,19 +989,19 @@ fn document_skills_bind_locale() {
 /// Read one generated skill for both built-in tools. `tag` keeps parallel
 /// tests in distinct sandboxes — two tests sharing a tag race on the same
 /// temp dir.
-fn skill_for_both_tools(tag: &str, skill: &str) -> Vec<(String, String)> {
+pub(super) fn skill_for_both_tools(tag: &str, skill: &str) -> Vec<(String, String)> {
     generated_skill_for_both_tools(tag, skill, false)
 }
 
 /// [`skill_for_both_tools`] for the skills gated behind the worktree policy: their
 /// fixture must turn the policy on, or they are not in the generation set at all.
-fn worktree_skill_for_both_tools(tag: &str, skill: &str) -> Vec<(String, String)> {
+pub(super) fn worktree_skill_for_both_tools(tag: &str, skill: &str) -> Vec<(String, String)> {
     generated_skill_for_both_tools(tag, skill, true)
 }
 
 /// A workspace initialized for one tool; with `config`, that workflow config is
 /// written and the skills are regenerated from it.
-fn workspace_for(tag: &str, tool: Tool, config: Option<&str>) -> TempRoot {
+pub(super) fn workspace_for(tag: &str, tool: Tool, config: Option<&str>) -> TempRoot {
     let root = TempRoot::new(tag);
     init::init(&root.dir, &[tool], true, "speclink").unwrap();
     if let Some(config) = config {
@@ -1098,6 +1319,38 @@ fn position(rel: &str, content: &str, needle: &str) -> usize {
     content
         .find(needle)
         .unwrap_or_else(|| panic!("{rel}: missing {needle:?}"))
+}
+
+/// propose-skill「從討論建立變更前對照結論各刀的名稱」: the generated propose skill
+/// (claude and codex) matches the change name against the cuts before the last-cut
+/// judgment, gives the three cases, the `discuss set-cut` example, the rule against a
+/// re-conclusion, the fix for an earlier cut, and the skip when there are no cuts.
+#[test]
+fn propose_skill_matches_the_change_name_against_the_cuts() {
+    for (rel, content) in skill_for_both_tools("propose-cut-names", "propose") {
+        let from_discussion = position(&rel, &content, "--from-discussion <slug>\n   ```");
+        let matching = position(&rel, &content, "**Match the change name against the conclusion's cuts first.**");
+        let last_cut = position(&rel, &content, "**Is this the last cut the conclusion planned?");
+        assert!(from_discussion < matching && matching < last_cut, "{rel}: the match comes before the last-cut judgment");
+
+        let cases = [
+            "The name is inside a cut's bold → create the change as below.",
+            "The name replaces the name a cut planned, or you are splitting one cut into several changes → first write that cut's whole list into its bold",
+            "The name belongs to no cut of the conclusion → create the change as usual, and say in the closing summary that it is a change outside the conclusion",
+        ];
+        let at: Vec<usize> = cases.iter().map(|c| position(&rel, &content, c)).collect();
+        assert!(matching < at[0] && at.windows(2).all(|w| w[0] < w[1]) && at[2] < last_cut, "{rel}: the three cases in order");
+        for needle in [
+            "speclink discuss set-cut <slug> \"cut 3\" add-x-core add-x-ui",
+            "only the last piece gets `--last`",
+            "count a cut as spun out only by whether the names inside its bold are in `promoted_to`",
+            "Do not re-conclude the discussion to change a cut's names: a re-conclusion flags every in-flight change this record spun out for re-ingest.",
+            "A cut that was spun out earlier under other names is fixed the same way",
+            "The conclusion plans no cuts → skip this match.",
+        ] {
+            assert!(content.contains(needle), "{rel}: the name match lacks {needle:?}");
+        }
+    }
 }
 
 /// Spec propose-skill「依是否改到正式規格選擇 schema」: the choice comes after the
@@ -2461,9 +2714,9 @@ fn quality_skill_pauses_after_every_round_for_the_user() {
             content.contains("**Stop and ask"),
             "{rel}: the round's pause must be a step of its own"
         );
-        // Three exits are always on the menu plus a conditional fourth (the
-        // closing stamps, must-fix sets empty only): the fix-nothing one is
-        // the one a drift back to auto-fixing would drop.
+        // The other exits depend on what the round found or on how the run
+        // stopped; the fix-nothing one is always on the menu, and it is the one
+        // a drift back to auto-fixing would drop.
         assert!(
             content.contains("Fix nothing and stop"),
             "{rel}: the pause must offer the fix-nothing exit"
@@ -2486,6 +2739,133 @@ fn quality_skill_pauses_after_every_round_for_the_user() {
             content.contains("with reservations"),
             "{rel}: the closing path must name the reservation stamp for carried findings"
         );
+    }
+}
+
+/// Spec quality-skill「兩站時序的編排行為」: the pause shows what a fix would change in the
+/// artifacts before the user answers, and the fix round finishes such a fix through the
+/// stations' gate instead of ending the run.
+#[test]
+fn quality_skill_finishes_fixes_that_change_the_artifacts() {
+    for (rel, content) in skill_for_both_tools("quality-artifact-fix", "quality") {
+        let pause = section_between(&rel, &content, "4. **Stop and ask", "5. **Fix exactly what was chosen**");
+        let (listed, options) = pause.split_once("The options:").unwrap_or_else(|| panic!("{rel}: the pause has no options"));
+        assert_has(
+            &rel,
+            listed,
+            &[
+                "the findings whose fix would touch an artifact",
+                "the fix adds a task or changes what a Requirement means",
+                "show under it the tasks to add and the Requirements to change",
+                "A severe problem that a station left out of its ticket, because the fixes did not cause it, is listed here too",
+            ],
+        );
+        assert_has(&rel, options, &["every finding from both stations, the listed tasks and Requirement changes included"]);
+
+        let fix = section_between(&rel, &content, "5. **Fix exactly what was chosen**", "6. **Another round, still no stamp**");
+        assert_has(
+            &rel,
+            fix,
+            &[
+                "Then pass both stations' **Verification gate** before moving on",
+                "A fix that adds a task or changes what a Requirement means is finished here as well, by the gate's own steps",
+                "the user runs no other skill for it",
+                "start no new round and go back to step 4's pause",
+                "say what is done and what is missing",
+                "the stopped fix goes on from there",
+            ],
+        );
+        assert_lacks(&rel, &content, &["this run ends as **scope changed**"]);
+
+        // After such a stop, the fixes that did land can go to a round of their own.
+        let validate = section_between(&rel, options, "- **Validate what is fixed**", "- **Fix nothing and stop**");
+        assert_has(
+            &rel,
+            validate,
+            &[
+                "offer this option only when a **scope changed** stop led to this pause and chosen fixes are in place",
+                "passes both stations' **Verification gate** on those fixes and goes to step 6",
+                "stays in its ticket, unresolved, and does not count as passed on",
+                "that fix is first handled as the gate says for a fix that stopped halfway, and its `[M]` tasks stay as they are",
+            ],
+        );
+        assert_has(&rel, options, &["**validate what is fixed** goes to step 6"]);
+    }
+}
+
+/// Spec quality-skill「修到乾淨選項」: one answer covers the rounds that follow. The option
+/// needs a must-fix finding, says that artifact changes are included, reports each round
+/// without asking, and comes back to the pause in eight cases — with no stamp in any of them.
+/// A must-fix finding the user passed on earlier counts nowhere here and is not fixed.
+#[test]
+fn quality_skill_offers_fix_until_clean() {
+    for (rel, content) in skill_for_both_tools("quality-until-clean", "quality") {
+        // Example「停頓處的選項」: the options stand in the table's column order, and each
+        // carries the condition that decides its cells.
+        let pause = section_between(&rel, &content, "The options:", "**Top-severity findings left unfixed are confirmed here, once.**");
+        let headings = ["- **Fix everything**", "- **Fix until clean**", "- **Fix a selection**", "- **Validate what is fixed**", "- **Fix nothing and stop**", "- **Go to the closing stamps**", "Options with nothing to act on"];
+        let option = |index: usize| section_between(&rel, pause, headings[index], headings[index + 1]);
+        assert_has(&rel, option(1), &["offer this option only when the round left at least one must-fix finding"]);
+        assert_has(&rel, option(5), &["offer this option ONLY when both stations' must-fix sets are empty"]);
+        for unconditional in [0, 2, 4] {
+            assert_lacks(&rel, option(unconditional), &["offer this option"]);
+        }
+        assert_has(
+            &rel,
+            pause,
+            &[
+                "the must-fix set leaves out the must-fix findings that a ticket carries as `(accepted)`",
+                "**Fix everything** and **Fix until clean** do not touch them",
+                "the user names one under **Fix a selection** to have it fixed after all",
+            ],
+        );
+        assert_has(&rel, pause, &["a round where both stations found nothing offers **Fix nothing and stop** and the closing options"]);
+        assert_has(
+            &rel,
+            option(1),
+            &[
+                "This round and every later round count as a **Fix everything** answer",
+                "fixes that add a task or change what a Requirement means included",
+                "The option's description says so",
+            ],
+        );
+        assert_has(&rel, &content, &["A **fix everything**, **fix until clean** or **fix a selection** answer continues to step 5"]);
+
+        let round = section_between(&rel, &content, "6. **Another round, still no stamp**", "7. **Closing stamps, back to back**");
+        let (_, until_clean) = round.split_once("**While Fix until clean is on**").unwrap_or_else(|| panic!("{rel}: step 6 does not say how the option runs"));
+        assert_has(
+            &rel,
+            until_clean,
+            &[
+                "report a summary after each round instead of asking",
+                "with every finding of that round except those step 4 leaves out",
+                "the round's number",
+                "the findings that were fixed",
+                "how many must-fix findings are left",
+                "the artifact passages that changed",
+                "the tasks that were added",
+                "never stamps, archives, commits or pushes",
+            ],
+        );
+        let stops = [
+            "Stop at step 4's pause, and say why, when one of these applies.",
+            "first finish what the gate says to finish",
+            "- both stations' must-fix sets are empty",
+            "- a fix can go two or more ways and the user has to choose",
+            "- a fix needs an `[M]` manual task",
+            "- a write-back or a schema switch is refused, or `speclink validate` still fails after its errors were corrected",
+            "- the build or an affected test stays red after you tried to fix it",
+            "- a station ended as **scope changed / failed** over a severe problem that the fixes did not cause",
+            "- a station still has must-fix findings, and no fewer than in the round before",
+            "- a finding of the top severity cannot be fixed",
+        ];
+        assert_eq!(out_of_order(until_clean, &stops), None, "{rel}: the eight stops, in order\n{until_clean}");
+
+        // The rule that every round pauses names the option as its one exception.
+        let why = section_between(&rel, &content, "**Why every round pauses**", "**Entry condition**");
+        assert_has(&rel, why, &["**Fix until clean**", "A clean round is not an exception"]);
+        let guardrails = section_between(&rel, &content, "**Guardrails**", "## Next steps");
+        assert_has(&rel, guardrails, &["only **Fix until clean** skips it"]);
     }
 }
 
@@ -2540,7 +2920,7 @@ fn quality_skill_warns_before_stale_stamps() {
         // step-1 pause as the exception, so the rules do not contradict each other.
         for needle in [
             "and the main-branch comparison before the first round (step 1) — nothing else",
-            "apart from step 1's main-branch comparison, which runs before any station starts, this skill's only pause is step 4",
+            "apart from step 1's main-branch comparison, which runs before any station starts, this skill's only pause before the stamps is step 4",
         ] {
             assert!(content.contains(needle), "{rel}: missing {needle:?}");
         }
@@ -2563,10 +2943,10 @@ fn quality_skill_warns_before_stale_stamps() {
     }
 }
 
-/// Spec「worktree-merge 技能的生成」＋「收尾流程指示」: a standalone template whose
-/// preflight, conflict and cleanup stop points are all stated.
+/// Spec「worktree-merge 技能的生成」＋「收尾流程指示」: a standalone template that
+/// states its preflight, the one way it lands on the main branch, and the cleanup.
 #[test]
-fn worktree_merge_skill_states_preflight_conflict_and_cleanup() {
+fn worktree_merge_skill_states_preflight_landing_and_cleanup() {
     for (rel, content) in worktree_skill_for_both_tools("wt-merge", "worktree-merge") {
         // preflight: both trees clean, and never acting on the user's behalf
         assert!(
@@ -2588,62 +2968,57 @@ fn worktree_merge_skill_states_preflight_conflict_and_cleanup() {
             content.contains("Do **NOT** commit on their behalf"),
             "{rel}: must forbid committing for the user"
         );
-        // merge ladder: rebase the branch onto the verified target inside the
-        // worktree first, then land it as a fast-forward so the graph stays a
-        // straight line instead of collecting a merge node per parallel change.
-        assert!(
-            content.contains("rebase \"<target-branch>\""),
-            "{rel}: the ladder must rebase the branch onto the verified merge target"
-        );
-        assert!(
-            content.contains("merge --ff-only"),
-            "{rel}: a successful rebase must land as a fast-forward"
-        );
-        // the rebase runs inside the worktree, so the prerequisite must not
-        // claim otherwise — a reader who believes it stops or rebases in the
-        // wrong tree.
+        // the branch is rebased onto the verified target inside the worktree, then
+        // lands as a fast-forward: no merge node, whatever happened on the way.
+        assert_has(&rel, &content, &["rebase \"<target-branch>\"", "merge --ff-only"]);
+        assert_lacks(&rel, &content, &["plain merge", "fall back", "merge --abort"]);
         assert!(
             !content.contains("not in the worktree"),
-            "{rel}: the prerequisite contradicts step 3, which rebases inside the worktree"
+            "{rel}: the prerequisite contradicts step 4, which rebases inside the worktree"
         );
-        // a fast-forward can be refused when the target moved on mid-flight —
-        // with parallel worktrees that is a live race, and leaving it unstated
-        // strands the agent on a mutating step.
-        assert!(
-            content.contains("If the fast-forward is refused"),
-            "{rel}: a refused fast-forward must have a stated exit"
+        // both starting points are recorded before anything moves, and everything that
+        // can fail comes before the fast-forward.
+        let steps = [
+            "**Record both starting points**",
+            "**Rebase inside the worktree**",
+            "**Check the stamps before the merge**",
+            "**Fast-forward the main branch**",
+            "**Report the landing, carry the quality baseline over, then clean up**",
+            "**Confirm and hand off**",
+        ];
+        assert_eq!(out_of_order(&content, &steps), None, "{rel}: the steps, in order");
+        // a refused fast-forward has an exit: one redo with a new pre-merge HEAD, then stop.
+        let land = section_between(&rel, &content, "**Fast-forward the main branch**", "**Report the landing, carry");
+        assert_has(
+            &rel,
+            land,
+            &[
+                "go back to step 3 with a new pre-merge HEAD",
+                "The second refusal",
+                "update-ref \"refs/speclink/pre-merge/<change-name>\"",
+                "leaves no merge node",
+            ],
         );
-        // ladder fallback: a rebase conflict restores the branch untouched and
-        // drops back to the plain merge, so the worst case equals the old flow.
-        assert!(
-            content.contains("rebase --abort") && content.contains("fall back to a plain merge"),
-            "{rel}: a rebase conflict must restore the branch and fall back to the plain merge"
+        let guardrails = section_between(&rel, &content, "**Guardrails**", "## Next steps");
+        assert_has(
+            &rel,
+            guardrails,
+            &[
+                "The branch landed as a fast-forward only",
+                "The main checkout was not touched before the check of the stamps and the tests passed",
+                "Never force-remove a worktree that still has uncommitted work",
+            ],
         );
-        // conflict: abort, report, never edit
-        assert!(
-            content.contains("merge --abort"),
-            "{rel}: a conflict must abort rather than leave a half-merge"
-        );
-        assert!(
-            content.contains("do **NOT** commit a partial merge"),
-            "{rel}: must forbid committing a partial merge"
-        );
-        // the guardrail list must carry the rebase red line too, not just merge
-        assert!(
-            content.contains("Never resolve rebase conflicts"),
-            "{rel}: the guardrails must forbid resolving rebase conflicts"
-        );
-        // both ladder exits reach the success output, so it has to say which
-        // one was taken — a merge node the user was not told about is a surprise
-        assert!(
-            content.contains("Landed as"),
-            "{rel}: the success output must state whether it landed as a fast-forward"
-        );
+        assert_lacks(&rel, guardrails, &["Never resolve"]);
         // cleanup and hand-off
         assert!(
             content.contains("worktree remove") && content.contains("branch -d"),
             "{rel}: a successful merge must remove the worktree and delete the branch"
         );
+        // The success output hands off by the states of step 8, and names each of them.
+        let output = section_between(&rel, &content, "**Output On Success**", "**Output On Stop**");
+        let states = ["Next: <step 8 hand-off", "stamps still hold →", "not run or stamps were not carried over →", "unchecked manual tasks →"];
+        assert_eq!(out_of_order(output, &states), None, "{rel}: the hand-off of the output\n{output}");
         // Prefix-agnostic: the slash token renders as `/speclink-` for Claude
         // and `$speclink-` for codex, so match the skill names themselves.
         assert!(
@@ -2692,13 +3067,77 @@ fn baseline_skill_loads_workflow_config_and_applies_specs_rules() {
     }
 }
 
+// --- baseline skill: writing rules (spec-requirement-writing-rules) ---
+
+/// Spec「基準盤點的需求照規格的寫法撰寫」Scenario「技能檔的撰寫規則含三條寫法」與
+/// 「驗證不檢查寫法」: Step 4 carries the three writing rules, the exact-names and
+/// no-history sentences, and every rule it had before; Step 5 still runs strict
+/// validation and adds no check on how a requirement is written.
+#[test]
+fn baseline_skill_writes_requirements_by_the_spec_writing_rules() {
+    const ADDED: [&str; 6] = [
+        "- **One requirement, one thing.** Each behavior you inventory gets its own requirement",
+        "- **Open with the behavior.** The first sentence is short and says who does what.",
+        "- **Conditions as a list, comparisons as a table.** Put three or more conditions, cases or exceptions in a bullet list, one per line. Put values that differ by case in a table.",
+        "Keep the exact names: commands, flags, field names and values stay as they are.",
+        "No revision history in requirement text",
+        "The three rules above and every `rules.specs` entry apply together",
+    ];
+    const KEPT: [&str; 4] = [
+        "- **Evidence or flag it.** Every requirement traces to code or tests you actually read.",
+        "- Behavior only — no implementation details (module names, algorithms) in requirement text.",
+        "- 4 hashes for `#### Scenario:`, SHALL/MUST keywords in English, prose in the `specLocale` language.",
+        "- **Honour every `rules.specs` entry.** Every spec you write MUST honour every entry, verbatim",
+    ];
+    for (rel, content) in skill_for_both_tools("baseline-writing", "baseline") {
+        let step4 = section_between(&rel, &content, "## Step 4", "## Step 5");
+        for phrase in ADDED.iter().chain(&KEPT) {
+            assert!(step4.contains(phrase), "{rel}: Step 4 must carry {phrase:?}\n{step4}");
+        }
+        let step5 = section_between(&rel, &content, "## Step 5", "## Guardrails");
+        for phrase in ["speclink validate --specs --all --strict", "Fix structural findings"] {
+            assert!(step5.contains(phrase), "{rel}: Step 5 still carries {phrase:?}\n{step5}");
+        }
+        for word in ["one thing", "first sentence", "table", "writing rule", "revision history"] {
+            assert!(!step5.contains(word), "{rel}: Step 5 must not check the writing ({word})\n{step5}");
+        }
+    }
+}
+
+/// Scenario「規則與語言設定無關」: Step 4 reads the same for every `locale` and
+/// `spec_locale` value the requirement names. Rendering a skill file takes no language
+/// input today, so this is a guard: it fails only when someone gives it one.
+#[test]
+fn baseline_writing_rules_do_not_follow_the_language_settings() {
+    const REL: &str = ".claude/skills/speclink-baseline/SKILL.md";
+    let rendered: Vec<String> = [
+        ("unset", "schema: spec-driven\n"),
+        ("spec-auto", "spec_locale: auto\n"),
+        ("spec-tw", "spec_locale: tw\n"),
+        ("spec-ja", "spec_locale: ja\n"),
+        ("spec-en", "spec_locale: en\n"),
+        ("tw", "locale: tw\n"),
+        ("ja", "locale: ja\n"),
+        ("en", "locale: en\n"),
+    ]
+    .into_iter()
+    .map(|(tag, config)| {
+        let root = workspace_for(&format!("baseline-lang-{tag}"), Tool::Claude, Some(config));
+        let content = read_generated(&root.dir, REL);
+        section_between(REL, &content, "## Step 4", "## Step 5").to_string()
+    })
+    .collect();
+    assert!(rendered[0].contains("- **One requirement, one thing.**"), "{}", rendered[0]);
+    assert!(rendered.windows(2).all(|w| w[0] == w[1]), "the writing rules read the same for every language setting");
+}
+
 // --- discuss and improve skills: discuss-conclusion-bullets ---
 
 /// One block of a generated skill: the text from `start` (inclusive) up to the first
 /// `end` after it — a step up to the next step heading, or a `speclink discuss
 /// conclude` heredoc up to its `CONCLUSION_EOF` line. Bounding the block keeps a
 /// phrase missing from THIS block from being found further down the file.
-fn section_between<'a>(rel: &str, content: &'a str, start: &str, end: &str) -> &'a str {
+pub(super) fn section_between<'a>(rel: &str, content: &'a str, start: &str, end: &str) -> &'a str {
     let from = content
         .find(start)
         .unwrap_or_else(|| panic!("{rel}: missing {start:?}"));

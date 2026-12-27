@@ -9,14 +9,16 @@ import {
 } from "react";
 import {
   Archive,
+  CheckCheck,
   Code2,
   FileText,
   GitBranch,
   Hand,
   ListChecks,
   ListOrdered,
-  MoreHorizontal,
   PenTool,
+  RotateCcw,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Undo2,
@@ -30,7 +32,8 @@ import type {
   Verb,
   VerbDrawerResult,
 } from "../adapter";
-import { specDeltaCounts, sumDeltaCounts } from "../delta";
+import { specDeltaCounts, specPath, sumDeltaCounts } from "../delta";
+import { keepUnread, settle, useFailures, type FailureText } from "../lib/useGenerationLoad";
 import {
   changeStage,
   planBlockedBy,
@@ -44,28 +47,25 @@ import { relativeDays } from "../time";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "./ui/dropdown-menu";
-import { StatusPill, type StatusPillTone } from "./ui/status-pill";
+import { DropdownMenuSeparator } from "./ui/dropdown-menu";
+import { StatusPill } from "./ui/status-pill";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./ui/tabs";
 import { SourceChipRow } from "./SourceDiscussionChip";
 import { changeDocSummary } from "./changeDocSummary";
 import { DesignDoc } from "./DesignDoc";
-import type { PathReveal } from "./DocParts";
+import { DocNote, type PathReveal } from "./DocParts";
 import { ProposalDoc } from "./ProposalDoc";
 import { DocSkeleton } from "./skeletons";
 import { PlanDoc } from "./PlanDoc";
+import { QualityDoc, hasQuality } from "./QualityDoc";
+import { QualityStamp, qualityStamps } from "./QualityStamp";
 import { TaskList } from "./TaskList";
 import { DeltaBadges, DeltaCapSection } from "./DeltaBadges";
 import { AnalyzePanel } from "./AnalyzePanel";
 import { TicketTabBody, useStationTickets } from "./TicketView";
 import { useDocNav } from "./useDocNav";
+import { DetailMenu, MenuAction } from "./DetailMenu";
 import {
   IdentityName,
   STAGE_PILL_TONE,
@@ -84,15 +84,27 @@ import {
   DocBody,
   DocHeader,
   DocTiles,
+  ReadingCard,
   changeDocTocKey,
+  type DetailLayout,
   type DetailRelation,
 } from "./DetailShell";
-import { REVIEW_ICON, REVIEW_LABEL_KEY, REVIEW_PILL_TONE, type ReviewBadgeStatus } from "./reviewStyle";
-import { VERIFY_ICON, VERIFY_LABEL_KEY, VERIFY_PILL_TONE, type VerifyBadgeStatus } from "./verifyStyle";
-import { setTaskMark } from "../tasks";
+import { REVIEW_ICON } from "./reviewStyle";
+import { VERIFY_ICON } from "./verifyStyle";
+import { parseTaskDoc, setTaskMark } from "../tasks";
 
 export interface ChangeDetailPageProps {
   change: ChangeItem | null;
+  /** 排法；缺席＝整頁。一欄時不畫身分區、出處與排程，審查與驗證合成「品質」，動作都收進「⋯」；認領只有整頁有。 */
+  layout?: DetailLayout;
+  /** 目前的文件由外面指定，兩種版面用同一個值；缺席＝頁自己記，從「提案」起。 */
+  tab?: string;
+  /** 使用者換到另一份文件。 */
+  onTabChange?: (tab: string) => void;
+  /** 正在實作這個變更的 agent 要顯示的字：任務裡第一項還沒完成的程式任務會標出它。 */
+  working?: string;
+  /** 這個變更要讀的都讀完了，讀不到的也算；重讀後不再通知。 */
+  onLoaded?: () => void;
   /** 刷新世代——遞增即重載已載入的文件內容（未傳＝0，行為等同僅開啟時載入）。 */
   refreshGen?: number;
   loadDocument: (change: string, artifact: string) => Promise<string | null>;
@@ -156,9 +168,17 @@ export interface ChangeDetailPageProps {
   onOpenSpec?: (capability: string) => void;
   /** 提案影響段路徑籤的本機路徑動作（文案依平台）；未提供（無本機目錄）時只有複製鈕。 */
   pathReveal?: PathReveal;
+  /** 宿主自己的主要動作，排在標題列動作的最右邊。 */
+  primaryAction?: ReactNode;
+  /** 宿主不提供封存：已就緒的主要鈕與「⋯」選單都沒有。 */
+  hideArchive?: boolean;
+  /** 文件讀不到時的說明，寫在那一份文件的位置；未提供時沿用「沒有這份文件」的說法。 */
+  failureText?: FailureText;
 }
 
 type Doc = string | null | undefined;
+
+const ticketPath = (station: string) => `${station}.md`;
 
 /** disabled 元素不可靠地接收 hover；用可互動 wrapper 承接 tooltip trigger。 */
 function UnavailableAction({ reason, children }: { reason?: string; children: ReactElement }) {
@@ -175,65 +195,32 @@ function UnavailableAction({ reason, children }: { reason?: string; children: Re
   );
 }
 
-/** 一站的章籤資料：狀態非 none 才有。 */
-interface Stamp {
-  station: "review" | "verify";
-  tone: StatusPillTone;
-  icon: ReactElement;
-  label: string;
-  /** 蓋章日期與蓋章者——進行中（inReview／inVerify）不帶。 */
-  at?: string | null;
-  by?: string | null;
-}
-
-/** 「品質關卡」列的站章籤：圖示＋狀態詞，已蓋章時旁接蓋章日期；蓋章日期與蓋章者完整
-    識別（含 email）收進提示，整枚章籤（含日期）為觸發點，可用鍵盤聚焦叫出。兩站同構，
-    只換站別——資料缺席（進行中、無戳記）時整個提示缺席，章籤也不進 Tab 序。 */
-function QualityStamp({ stamp }: { stamp: Stamp }) {
-  // 既有 data 標記維持站別各一份（回歸對照沿用 data-review-row／data-verify-row）。
-  const rowMark = stamp.station === "review" ? { "data-review-row": "" } : { "data-verify-row": "" };
-  const toneMark = stamp.station === "review" ? { "data-review-tone": "" } : { "data-verify-tone": "" };
-  const detail = [stamp.at, stamp.by].filter(Boolean).join(" · ");
-  const chip = (
-    <span {...rowMark} tabIndex={detail ? 0 : undefined} className="inline-flex shrink-0 items-center gap-1.5">
-      <StatusPill {...toneMark} tone={stamp.tone} icon={stamp.icon}>
-        {stamp.label}
-      </StatusPill>
-      {stamp.at && <span className="font-mono text-[11px] text-muted-foreground">{stamp.at}</span>}
-    </span>
-  );
-  if (!detail) return chip;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{chip}</TooltipTrigger>
-      <TooltipContent>{detail}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** 「⋯」選單項：圖示＋標籤，停用時項目下方以灰字列出原因（選單項不接 hover 提示）。 */
-function MenuAction({ icon, label, reason }: { icon: ReactElement; label: string; reason?: string }) {
-  return (
-    <span className="flex min-w-0 flex-col gap-0.5">
-      <span className="flex items-center gap-2.5">
-        {icon}
-        <span data-menu-label>{label}</span>
-      </span>
-      {reason && (
-        <span data-menu-reason className="pl-[26px] text-xs whitespace-normal text-muted-foreground">
-          {reason}
-        </span>
-      )}
-    </span>
-  );
-}
-
 /** 分頁 → 該分頁對應的變更目錄內檔案（排程沒有檔案；規格另依 capability 組路徑）。 */
 const TAB_FILES: Record<string, string> = {
   proposal: "proposal.md",
   design: "design.md",
   tasks: "tasks.md",
 };
+
+/**
+ * 一欄的閱讀區裡，`at` 這個位置的內容來自變更資料夾的哪一個檔案：規格看在哪一份能力，品質看那條發現是哪一站的。
+ * 分析結果與畫面自己的說明不是從檔案來的，是 null。
+ */
+export function changeArtifactAt(at: Element): string | null {
+  const capability = at.closest<HTMLElement>("[data-spec-cap]")?.dataset.specCap;
+  if (capability) return specPath(capability);
+  const station = at.closest<HTMLElement>("[data-station]")?.dataset.station;
+  if (station) return ticketPath(station);
+  return TAB_FILES[at.closest<HTMLElement>("[data-doc-tab]")?.dataset.docTab ?? ""] ?? null;
+}
+
+/** 這種版面要顯示哪一份：兩種版面有幾份不同，指定的那一份不在時改看最接近的。 */
+function shownDoc(picked: string, column: boolean, change: ChangeItem, open: Record<TicketStation, boolean>): string {
+  if (!["quality", "review", "verify"].includes(picked)) return column && picked === "plan" ? "tasks" : picked;
+  if (column) return hasQuality(change) ? "quality" : "tasks";
+  const station = picked === "quality" ? (open.review ? "review" : "verify") : (picked as TicketStation);
+  return open[station] ? station : "proposal";
+}
 
 /** 「開啟 ▾」的對象（design D4）：目前文件對應的 artifact 與其已載入原文。規格文件取
  * 選定的 capability（未選定或已不在清單時取第一份）；排程沒有檔案；工單只載解析後的回合、不帶原文。 */
@@ -247,9 +234,9 @@ function documentTarget(
   if (tab === "specs") {
     const caps = Object.keys(specDocs ?? {});
     const cap = specCap && caps.includes(specCap) ? specCap : caps[0];
-    return cap ? { doc: { change: name, artifact: `specs/${cap}/spec.md` }, content: specDocs?.[cap] ?? null } : null;
+    return cap ? { doc: { change: name, artifact: specPath(cap) }, content: specDocs?.[cap] ?? null } : null;
   }
-  if (tab === "review" || tab === "verify") return { doc: { change: name, artifact: `${tab}.md` } };
+  if (tab === "review" || tab === "verify") return { doc: { change: name, artifact: ticketPath(tab) } };
   const artifact = TAB_FILES[tab];
   return artifact ? { doc: { change: name, artifact }, content: loaded[tab] ?? null } : null;
 }
@@ -262,6 +249,11 @@ function documentTarget(
  */
 export function ChangeDetailPage({
   change,
+  layout,
+  tab: pickedTab,
+  onTabChange,
+  working,
+  onLoaded,
   refreshGen,
   loadDocument,
   loadCapabilities,
@@ -287,8 +279,12 @@ export function ChangeDetailPage({
   renderDocumentActions,
   onOpenSpec,
   pathReveal,
+  primaryAction,
+  hideArchive,
+  failureText,
 }: ChangeDetailPageProps) {
   const { t, tn } = useI18n();
+  const column = layout === "column";
   const [meta, setMeta] = useState<ChangeMetaInfo | null>(null);
   // 前置候選名冊：陣列＝查詢結果、null＝自清單派生（無查詢或查詢失敗）、undefined＝查詢中。
   const [roster, setRoster] = useState<string[] | null | undefined>(null);
@@ -297,8 +293,14 @@ export function ChangeDetailPage({
   const [tasksMd, setTasksMd] = useState<Doc>();
   // undefined＝capability 清單與其規格文件尚未載完（與「無 delta 規格」的空物件分流）。
   const [specDocs, setSpecDocs] = useState<Record<string, string | null> | undefined>();
-  // 受控分頁：工單分頁退場時要能把當前分頁切回「提案」（design D3）。
-  const [tab, setTab] = useState("proposal");
+  // 以分頁為鍵；其中一份規格是它的路徑。
+  const { failures, noting, clearFailures } = useFailures(failureText);
+  // 受控分頁：工單分頁退場時要能把當前分頁切回「提案」（design D3）。外面有指定時以外面的為準。
+  const [ownTab, setOwnTab] = useState("proposal");
+  const setTab = (next: string) => {
+    setOwnTab(next);
+    onTabChange?.(next);
+  };
   // 能力籤→規格段、D 籤→決策卡、「前往」→任務列的跳轉請求（與已封存頁同一套）。
   const nav = useDocNav(setTab);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -317,49 +319,50 @@ export function ChangeDetailPage({
   const requestSeq = useRef(0);
   // 已發起載入的世代——判斷外部世代是否落後需補載。
   const loadedGen = useRef(-1);
+  // 文件都讀完（含讀不到）的變更。
+  const [settled, setSettled] = useState<string | null>(null);
 
   const loadAll = (g: number, target: string, clear: boolean) => {
     const seq = ++requestSeq.current;
     loadedGen.current = g;
     if (clear) {
+      clearFailures();
       setMeta(null);
       setProposal(undefined);
       setDesign(undefined);
       setTasksMd(undefined);
       setSpecDocs(undefined);
+      setSettled(null);
       setRoster(loadDependsCandidates ? undefined : null);
     }
+    const isLatest = () => requestSeq.current === seq;
     const fresh = <T,>(apply: (v: T) => void) => (v: T) => {
-      if (requestSeq.current === seq) apply(v);
+      if (isLatest()) apply(v);
     };
-    // 失敗收斂：還沒有東西可顯示才落終態空文案（undefined 停著＝永久骨架）；
-    // 已有內容維持前值——重載的短暫失敗不得抹成假空態。
-    const settled = <T,>(apply: Dispatch<SetStateAction<T | null | undefined>>) => () => {
-      if (requestSeq.current === seq) apply((prev) => (prev === undefined ? null : prev));
-    };
+    const read = (tab: string, artifact: string, apply: Dispatch<SetStateAction<Doc>>) =>
+      noting(tab, loadDocument(target, artifact), isLatest).then(fresh(apply)).catch(settle(apply, null, isLatest));
     void loadMeta(target).then(fresh(setMeta)).catch(() => undefined);
     if (loadDependsCandidates) {
       // 失敗：首載退回自清單派生（null），重載維持前一次的名冊。
-      void loadDependsCandidates(target).then(fresh(setRoster)).catch(settled(setRoster));
+      void loadDependsCandidates(target).then(fresh(setRoster)).catch(settle(setRoster, null, isLatest));
     }
-    void loadDocument(target, "proposal.md").then(fresh(setProposal)).catch(settled(setProposal));
-    void loadDocument(target, "design.md").then(fresh(setDesign)).catch(settled(setDesign));
-    void loadDocument(target, "tasks.md").then(fresh(setTasksMd)).catch(settled(setTasksMd));
-    void loadCapabilities(target)
-      .then(async (caps) => {
-        const entries = await Promise.all(
-          caps.map(
-            async (cap) => [cap, await loadDocument(target, `specs/${cap}/spec.md`)] as const,
-          ),
-        );
-        if (requestSeq.current === seq) setSpecDocs(Object.fromEntries(entries));
-      })
+    const proposalRead = read("proposal", "proposal.md", setProposal);
+    const designRead = read("design", "design.md", setDesign);
+    const tasksRead = read("tasks", "tasks.md", setTasksMd);
+    // 說得出原因時，一份讀不到（undefined）不影響其他份；說不出來時整頁沿用「沒有規格」。
+    const loadSpec = (cap: string) => {
+      const reading = noting(specPath(cap), loadDocument(target, specPath(cap)), isLatest);
+      return failureText ? reading.catch(() => undefined) : reading;
+    };
+    const loadSpecs = async () => {
+      const caps = await loadCapabilities(target);
+      return Promise.all(caps.map(async (cap) => [cap, await loadSpec(cap)] as const));
+    };
+    const specsRead = noting("specs", loadSpecs(), isLatest)
+      .then(fresh((docs) => setSpecDocs((prev) => keepUnread(docs, prev))))
       // 首載失敗收斂為空集（undefined 停著＝永久骨架）；重載失敗維持前值，不抹成假空態。
-      .catch(() => {
-        if (requestSeq.current === seq) {
-          setSpecDocs((prev) => (prev === undefined ? {} : prev));
-        }
-      });
+      .catch(settle(setSpecDocs, {}, isLatest));
+    void Promise.all([proposalRead, designRead, tasksRead, specsRead]).then(fresh(() => setSettled(target)));
   };
 
   // 開啟／換 change：清空後全量載入（載入中狀態屬新內容的正確呈現）。
@@ -382,18 +385,35 @@ export function ChangeDetailPage({
   const inReview = change?.reviewStatus === "inReview";
   const inVerify = change?.verifyStatus === "inVerify";
   // 兩站工單（design D3）：分頁出現時載入、隨世代重載、分頁消失時清回未載入。
-  const tickets = useStationTickets(name, { review: inReview, verify: inVerify }, gen, loadStationTicket);
+  const { tickets, failures: ticketFailures } = useStationTickets(
+    name,
+    { review: inReview, verify: inVerify },
+    gen,
+    loadStationTicket,
+    failureText,
+  );
+  const allSettled =
+    name !== null &&
+    settled === name &&
+    (!inReview || tickets.review !== undefined) &&
+    (!inVerify || tickets.verify !== undefined);
+  useEffect(() => {
+    if (allSettled) onLoaded?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, allSettled]);
   // 開啟／換 change 從「提案」起。
   useEffect(() => {
-    setTab("proposal");
+    setOwnTab("proposal");
     nav.reset();
   }, [name]);
   // 停在工單分頁而該站翻為非進行中（工單已蓋章或放棄刪除）：分頁消失，退回「提案」。
   useEffect(() => {
-    if ((tab === "review" && !inReview) || (tab === "verify" && !inVerify)) setTab("proposal");
-  }, [tab, inReview, inVerify]);
+    if ((ownTab === "review" && !inReview) || (ownTab === "verify" && !inVerify)) setOwnTab("proposal");
+  }, [ownTab, inReview, inVerify]);
 
   if (!change) return null;
+
+  const tab = shownDoc(pickedTab ?? ownTab, column, change, { review: inReview, verify: inVerify });
 
   // 分析結果是否對本 change 開啟——分析鈕切換態與面板呈現共用同一判定（design D2）。
   const verbOpen = !!(detailVerb && detailVerb.change === change.name);
@@ -450,33 +470,8 @@ export function ChangeDetailPage({
     }
   };
 
-  // 兩站章籤：圖示＋狀態詞依四態上色（stamp／progress／warning／destructive），
   // 只在「狀態」區的「品質關卡」列渲染——身分區只放階段籤。
-  const reviewStatus: ReviewBadgeStatus | null =
-    !change.reviewStatus || change.reviewStatus === "none" ? null : change.reviewStatus;
-  const verifyStatus: VerifyBadgeStatus | null =
-    !change.verifyStatus || change.verifyStatus === "none" ? null : change.verifyStatus;
-  const stamps: Stamp[] = [];
-  if (reviewStatus) {
-    stamps.push({
-      station: "review",
-      tone: REVIEW_PILL_TONE[reviewStatus],
-      icon: REVIEW_ICON[reviewStatus],
-      label: t(REVIEW_LABEL_KEY[reviewStatus]),
-      at: reviewStatus === "inReview" ? undefined : change.reviewedAt,
-      by: reviewStatus === "inReview" ? undefined : change.reviewedBy,
-    });
-  }
-  if (verifyStatus) {
-    stamps.push({
-      station: "verify",
-      tone: VERIFY_PILL_TONE[verifyStatus],
-      icon: VERIFY_ICON[verifyStatus],
-      label: t(VERIFY_LABEL_KEY[verifyStatus]),
-      at: verifyStatus === "inVerify" ? undefined : change.verifiedAt,
-      by: verifyStatus === "inVerify" ? undefined : change.verifiedBy,
-    });
-  }
+  const stamps = qualityStamps(change, t);
 
   // 階段守門原因（archive-readiness-gating D4）：封存非已就緒、刪除非提案中時停用；
   // unavailable（remote 能力缺失）原因優先於階段原因——「這條通道做不到」比「現在還
@@ -516,26 +511,86 @@ export function ChangeDetailPage({
     },
     { t, tn },
   );
-  const calloutSlot = summary.callout && <div data-doc-callout>{summary.callout}</div>;
+  // 一欄時數字磚只在任務與品質；手動任務的提示等程式任務都完成才出現。
+  const columnTasks = column ? parseTaskDoc(tasksMd).flatMap((item) => (item.kind === "task" ? [item] : [])) : [];
+  const tiles = column && tab !== "tasks" && tab !== "quality" ? [] : summary.tiles;
+  const nextCode = columnTasks.find((task) => !task.done && !task.manual);
+  const calloutSlot = !(tab === "tasks" && nextCode) && summary.callout && <div data-doc-callout>{summary.callout}</div>;
   // 工單節點的徽章：末輪序號（載入完成且有輪次時）。
   const lastRound = (station: TicketStation) => {
     const rounds = tickets[station]?.rounds ?? [];
     return rounds.length > 0 ? Math.max(...rounds.map((r) => r.index)) : null;
   };
 
+  // 兩種版面都有的動作：整頁是按鈕，一欄放不下整排按鈕，都在「⋯」。
+  const analyze = {
+    icon: Sparkles,
+    label: t("common.analyze"),
+    reason: unavailable?.analyze,
+    onSelect: () => (verbOpen ? onClearVerb?.() : onRunVerb?.("analyze", change.name)),
+  };
+  const revert = stage === "in-progress" &&
+    onRevert && { icon: Undo2, label: t("common.revert"), onSelect: () => onRevert(change.name) };
+  // 「⋯」最後面的兩項，兩種版面相同。
+  const endItems = (
+    <>
+      {!hideArchive && (
+        <>
+          <MenuAction
+            icon={Archive}
+            label={t("detail.archiveMenu")}
+            reason={archiveReason}
+            onSelect={() => onRunVerb?.("archive", change.name)}
+          />
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <MenuAction
+        icon={Trash2}
+        label={t("detail.deleteMenu")}
+        reason={deleteReason}
+        destructive
+        onSelect={() => onDelete?.(change.name)}
+      />
+    </>
+  );
+  const columnActions = (
+    <>
+      <DetailMenu frameless>
+        <MenuAction {...analyze} />
+        {revert && <MenuAction {...revert} />}
+        {onSetAllTasks && columnTasks.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <MenuAction
+              icon={CheckCheck}
+              label={t("tasks.completeAll")}
+              disabled={taskBusy || columnTasks.every((task) => task.done)}
+              onSelect={() => void handleSetAll(true)}
+            />
+            <MenuAction icon={RotateCcw} label={t("tasks.resetAll")} disabled={taskBusy} onSelect={() => void handleSetAll(false)} />
+          </>
+        )}
+        <DropdownMenuSeparator />
+        {endItems}
+      </DetailMenu>
+      {primaryAction}
+    </>
+  );
+
   const actions = (
     <>
-      <UnavailableAction reason={unavailable?.analyze}>
+      <UnavailableAction reason={analyze.reason}>
         <Button
           variant="outline"
           size="sm"
           aria-pressed={verbOpen}
-          disabled={unavailable?.analyze !== undefined}
-          title={unavailable?.analyze}
+          disabled={analyze.reason !== undefined}
+          title={analyze.reason}
           className={verbOpen ? "bg-accent" : undefined}
-          onClick={() => (verbOpen ? onClearVerb?.() : onRunVerb?.("analyze", change.name))}
+          onClick={analyze.onSelect}
         >
-          <Sparkles className="h-3.5 w-3.5" /> {t("common.analyze")}
+          <Sparkles className="h-3.5 w-3.5" /> {analyze.label}
         </Button>
       </UnavailableAction>
       {/* 認領（remote-claim-ownership D4）：僅未認領的 change 提供入口——已有持有人時
@@ -553,13 +608,13 @@ export function ChangeDetailPage({
         </UnavailableAction>
       )}
       {/* 依階段的主要鈕（實心主色）：退回提案中（僅派生進行中）點擊交宿主先確認，UI 不預判守門。 */}
-      {stage === "in-progress" && onRevert && (
-        <Button size="sm" onClick={() => onRevert(change.name)}>
-          <Undo2 className="h-3.5 w-3.5" /> {t("common.revert")}
+      {revert && (
+        <Button size="sm" variant={primaryAction ? "outline" : "default"} onClick={revert.onSelect}>
+          <Undo2 className="h-3.5 w-3.5" /> {revert.label}
         </Button>
       )}
       {/* 已就緒才有「封存」主要鈕，與「⋯」選單項同一守門。 */}
-      {stage === "ready" && (
+      {stage === "ready" && !hideArchive && (
         <UnavailableAction reason={unavailable?.archive}>
           <Button
             size="sm"
@@ -571,31 +626,8 @@ export function ChangeDetailPage({
           </Button>
         </UnavailableAction>
       )}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon-sm" aria-label={t("detail.more")}>
-            <MoreHorizontal className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72">
-          <DropdownMenuItem
-            className="h-auto py-1.5"
-            disabled={archiveReason !== undefined}
-            onSelect={() => onRunVerb?.("archive", change.name)}
-          >
-            <MenuAction icon={<Archive />} label={t("detail.archiveMenu")} reason={archiveReason} />
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            variant="destructive"
-            className="h-auto py-1.5"
-            disabled={deleteReason !== undefined}
-            onSelect={() => onDelete?.(change.name)}
-          >
-            <MenuAction icon={<Trash2 />} label={t("detail.deleteMenu")} reason={deleteReason} />
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <DetailMenu>{endItems}</DetailMenu>
+      {primaryAction}
     </>
   );
 
@@ -641,6 +673,60 @@ export function ChangeDetailPage({
       </Badge>
     );
   };
+
+  const docs = (
+    <TabsList variant={column ? "strip" : "tree"} aria-label={t("detail.tree")}>
+      <TabsTrigger value="proposal">
+        <FileText className="h-3.5 w-3.5" /> {t("common.tabProposal")}
+      </TabsTrigger>
+      <TabsTrigger value="design">
+        <PenTool className="h-3.5 w-3.5" /> {t("common.tabDesign")}
+      </TabsTrigger>
+      <TabsTrigger value="tasks">
+        <ListChecks className="h-3.5 w-3.5" /> {t("common.tabTasks")}
+        <Badge variant={pct === 100 ? "default" : "secondary"} className="ml-auto">
+          {taskBadge}
+        </Badge>
+      </TabsTrigger>
+      <TabsTrigger value="specs">
+        <Code2 className="h-3.5 w-3.5" /> {t("common.tabSpecs")}
+        <span className="ml-auto">
+          <DeltaBadges counts={delta} />
+        </span>
+      </TabsTrigger>
+      {column && hasQuality(change) && (
+        <TabsTrigger value="quality">
+          <ShieldCheck className="h-3.5 w-3.5" /> {t("drawer.tab.quality")}
+        </TabsTrigger>
+      )}
+      {!column && (
+        <>
+          <TabsTrigger value="plan">
+            <ListOrdered className="h-3.5 w-3.5" /> {t("drawer.tab.plan")}
+            {wave !== null && (
+              <Badge variant="secondary" className="ml-auto">
+                {planWaveLabel(wave, t)}
+              </Badge>
+            )}
+          </TabsTrigger>
+          {/* 條件式工單節點（spec desktop-app「詳情頁的工單分頁」）：排程之後、審查在前，
+              與「品質關卡」列章籤同序；節點名即站名，徽章為末輪序號。 */}
+          {inReview && (
+            <TabsTrigger value="review">
+              {REVIEW_ICON.inReview} {t("drawer.tab.review")}
+              {ticketBadge("review")}
+            </TabsTrigger>
+          )}
+          {inVerify && (
+            <TabsTrigger value="verify">
+              {VERIFY_ICON.inVerify} {t("drawer.tab.verify")}
+              {ticketBadge("verify")}
+            </TabsTrigger>
+          )}
+        </>
+      )}
+    </TabsList>
+  );
 
   const tree = (
     <>
@@ -696,48 +782,7 @@ export function ChangeDetailPage({
       />
 
       <DetailTreeLabel>{t("detail.tree")}</DetailTreeLabel>
-      <TabsList variant="tree" aria-label={t("detail.tree")}>
-        <TabsTrigger value="proposal">
-          <FileText className="h-3.5 w-3.5" /> {t("common.tabProposal")}
-        </TabsTrigger>
-        <TabsTrigger value="design">
-          <PenTool className="h-3.5 w-3.5" /> {t("common.tabDesign")}
-        </TabsTrigger>
-        <TabsTrigger value="tasks">
-          <ListChecks className="h-3.5 w-3.5" /> {t("common.tabTasks")}
-          <Badge variant={pct === 100 ? "default" : "secondary"} className="ml-auto">
-            {taskBadge}
-          </Badge>
-        </TabsTrigger>
-        <TabsTrigger value="specs">
-          <Code2 className="h-3.5 w-3.5" /> {t("common.tabSpecs")}
-          <span className="ml-auto">
-            <DeltaBadges counts={delta} />
-          </span>
-        </TabsTrigger>
-        <TabsTrigger value="plan">
-          <ListOrdered className="h-3.5 w-3.5" /> {t("drawer.tab.plan")}
-          {wave !== null && (
-            <Badge variant="secondary" className="ml-auto">
-              {planWaveLabel(wave, t)}
-            </Badge>
-          )}
-        </TabsTrigger>
-        {/* 條件式工單節點（spec desktop-app「詳情頁的工單分頁」）：排程之後、審查在前，
-            與「品質關卡」列章籤同序；節點名即站名，徽章為末輪序號。 */}
-        {inReview && (
-          <TabsTrigger value="review">
-            {REVIEW_ICON.inReview} {t("drawer.tab.review")}
-            {ticketBadge("review")}
-          </TabsTrigger>
-        )}
-        {inVerify && (
-          <TabsTrigger value="verify">
-            {VERIFY_ICON.inVerify} {t("drawer.tab.verify")}
-            {ticketBadge("verify")}
-          </TabsTrigger>
-        )}
-      </TabsList>
+      {docs}
 
       <DetailTreeLabel>{t("detail.status")}</DetailTreeLabel>
       <DetailStatus>
@@ -781,16 +826,23 @@ export function ChangeDetailPage({
   return (
     <TooltipProvider>
       {/* 直向節點、Enter／Space 才切換（design D2）：方向鍵掃過節點不逐一載文件。 */}
-      <Tabs value={tab} onValueChange={setTab} orientation="vertical" activationMode="manual" className="h-full">
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        orientation={column ? "horizontal" : "vertical"}
+        activationMode="manual"
+        className="h-full"
+      >
         {/* 換文件或換變更（‹ ›）都讓閱讀區自頂端呈現：頁不因換變更重掛。 */}
         <DetailShell
           data-change-detail
-          tree={tree}
+          layout={layout}
+          tree={column ? docs : tree}
           activeDoc={`${change.name}\u0000${tab}`}
           tocKey={tocKey}
           bodyRef={bodyRef}
         >
-          <DetailActions>{actions}</DetailActions>
+          <DetailActions layout={layout}>{column ? columnActions : actions}</DetailActions>
 
           {/* 分析結果（validate＋analyze 合併）於閱讀卡之上呈現——僅當前 change 相符時。 */}
           {verbOpen && detailVerb && (
@@ -803,16 +855,18 @@ export function ChangeDetailPage({
             </Card>
           )}
 
-          <Card className="flex flex-col gap-5 p-6">
+          <ReadingCard layout={layout} tab={tab}>
             <DocHeader
               title={t(DOC_TITLE_KEYS[tab])}
               badges={summary.badges}
               actions={renderDocumentActions?.(docTarget)}
-              provenance={[
-                tab === "plan" ? t("plan.derivedFrom") : docPath && <span className="font-mono">{docPath}</span>,
-              ]}
+              provenance={
+                column
+                  ? []
+                  : [tab === "plan" ? t("plan.derivedFrom") : docPath && <span className="font-mono">{docPath}</span>]
+              }
             />
-            <DocTiles tiles={summary.tiles} />
+            <DocTiles tiles={tiles} />
             {tab !== "proposal" && calloutSlot}
             <DocBody ref={bodyRef}>
               {/* undefined＝載入在途、null＝文件不存在（空殼 change）——載入中畫骨架，
@@ -823,7 +877,7 @@ export function ChangeDetailPage({
                 ) : (
                   <ProposalDoc
                     content={proposal}
-                    empty={t("list.noProposalDoc")}
+                    empty={failures.proposal ?? t("list.noProposalDoc")}
                     deltaCaps={specCaps}
                     onOpenCapability={nav.openSpec}
                     pathReveal={pathReveal}
@@ -835,10 +889,11 @@ export function ChangeDetailPage({
                 {design === undefined ? (
                   <DocSkeleton />
                 ) : (
-                  <DesignDoc content={design} empty={t("list.noDesignDoc")} jump={nav.designJump} onJumped={nav.clearDesignJump} />
+                  <DesignDoc content={design} empty={failures.design ?? t("list.noDesignDoc")} jump={nav.designJump} onJumped={nav.clearDesignJump} />
                 )}
               </TabsContent>
-              <TabsContent value="tasks">
+              {/* 一欄時看別份也留著：打開過的群組回來時仍開著。 */}
+              <TabsContent value="tasks" {...(column && { forceMount: true, hidden: tab !== "tasks" })}>
                 {taskError && (
                   <div className="mb-2 text-sm text-destructive">
                     {t("tasks.writeFailed").replace("{msg}", taskError)}
@@ -851,6 +906,8 @@ export function ChangeDetailPage({
                 )}
                 {tasksMd === undefined ? (
                   <DocSkeleton />
+                ) : tasksMd === null && failures.tasks ? (
+                  <DocNote>{failures.tasks}</DocNote>
                 ) : (
                   <TaskList
                     markdown={tasksMd}
@@ -862,10 +919,12 @@ export function ChangeDetailPage({
                     onReorder={
                       onMoveTask ? (from, to, before) => void handleReorder(from, to, before) : undefined
                     }
-                    onSetAll={(done) => void handleSetAll(done)}
+                    onSetAll={column ? undefined : (done) => void handleSetAll(done)}
                     onJumpDecision={nav.jumpDecision}
                     locate={nav.taskLocate}
                     onLocated={nav.clearTaskLocate}
+                    collapseDone={column}
+                    working={working && nextCode ? { ordinal: nextCode.ordinal, label: working } : undefined}
                   />
                 )}
               </TabsContent>
@@ -873,13 +932,14 @@ export function ChangeDetailPage({
                 {specDocs === undefined ? (
                   <DocSkeleton />
                 ) : specCaps.length === 0 ? (
-                  <div className="py-6 text-sm text-muted-foreground">{t("list.noDeltaSpecs")}</div>
+                  <DocNote>{failures.specs ?? t("list.noDeltaSpecs")}</DocNote>
                 ) : (
                   Object.entries(specDocs).map(([cap, doc]) => (
                     <DeltaCapSection
                       key={cap}
                       cap={cap}
                       doc={doc}
+                      empty={failures[specPath(cap)]}
                       jump={nav.specJump}
                       onJumped={nav.clearSpecJump}
                       onOpenSpec={newCaps.includes(cap) ? undefined : onOpenSpec}
@@ -887,21 +947,26 @@ export function ChangeDetailPage({
                   ))
                 )}
               </TabsContent>
+              {column && (
+                <TabsContent value="quality">
+                  <QualityDoc change={change} tickets={tickets} failures={ticketFailures} />
+                </TabsContent>
+              )}
               <TabsContent value="plan">
                 <PlanDoc change={change} changes={changes ?? []} roster={roster} onSetDepends={onSetDepends} />
               </TabsContent>
               {inReview && (
                 <TabsContent value="review">
-                  <TicketTabBody station="review" ticket={tickets.review} />
+                  <TicketTabBody station="review" ticket={tickets.review} failure={ticketFailures.review} />
                 </TabsContent>
               )}
               {inVerify && (
                 <TabsContent value="verify">
-                  <TicketTabBody station="verify" ticket={tickets.verify} />
+                  <TicketTabBody station="verify" ticket={tickets.verify} failure={ticketFailures.verify} />
                 </TabsContent>
               )}
             </DocBody>
-          </Card>
+          </ReadingCard>
         </DetailShell>
       </Tabs>
     </TooltipProvider>

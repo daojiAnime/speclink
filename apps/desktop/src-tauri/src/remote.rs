@@ -15,7 +15,7 @@ use speclink_remote::credentials::{CredentialKind, CredentialStore};
 use serde::Serialize;
 use speclink_core::workspace::{Workspace, DEFAULT_SPEC_DIR, LEGACY_SPEC_DIR};
 use speclink_desktop_core::settings::{
-    read_workflow_settings_from_text, rewrite_workflow_content_text, rewrite_workflow_fields_text,
+    read_workflow_settings_from_text, rewrite_remote_workflow_fields_text, rewrite_workflow_content_text,
     AppSettings, ContentEdit, WorkflowPolicyFields, WorkflowSettings,
 };
 use speclink_protocol::binding::BindingResponse;
@@ -23,6 +23,7 @@ use speclink_protocol::command::{
     ArchiveDiscussionResponse, ArchiveResponse, ClaimResponse, PromoteDiscussionResponse,
     ReviewTicketResponse,
 };
+use speclink_protocol::error::ErrorReason;
 use speclink_protocol::events::TransportKind;
 use speclink_remote::events::StreamUrl;
 use speclink_protocol::query::{
@@ -30,18 +31,20 @@ use speclink_protocol::query::{
     DiscussionCut, DiscussionInfo, ImportBundle,
     ImportReportResponse, ImportScope, ListSpecsResponse,
     PlanChangeEntry, PlanResponse, PlanUnpromotedCut, ScopeBundle, ScopesResponse, SearchResponse,
-    ShowDiscussionResponse, SpecDocumentResponse, StationOutcome, StationState,
+    ShowDiscussionResponse, SpecDocumentResponse, SpecSummary, StationOutcome, StationState,
 };
 use speclink_core::model::ReviewedScopeEntry;
 use speclink_core::station::{ArchivedOutcome, Station, StationId, REVIEW, VERIFY};
-use speclink_desktop_core::query::{archived_status_str, put_station_fields, station_view, StationView};
+use speclink_desktop_core::query::{
+    archived_status_str, put_station_fields, station_by_noun, station_view, ticket_json_from_text, StationView,
+};
 use speclink_core::config::AppConfig;
 use speclink_core::init::ToolSelection;
 use speclink_protocol::skills::{SkillsRequest, SkillsResponse};
 use speclink_host::transfer::{
     first_version_report, from_first_version, local_documents, FIRST_VERSION, UNSUPPORTED_VERSION,
 };
-use speclink_remote::client::Client;
+use speclink_remote::client::{ArchiveFlags, Client};
 use speclink_remote::skills as remote_skills;
 use speclink_remote::RemoteError;
 use std::collections::{BTreeMap, HashMap};
@@ -472,9 +475,7 @@ impl TokenManager {
 /// 這次失敗算不算離線：連不上 Server，或 Server 有回應但不能服務（500 以上）。
 /// 其他有狀態碼的回應（401、403、404、409…）是 Server 正常的答覆，不算。
 fn counts_toward_offline(error: &RemoteError) -> bool {
-    let unreachable =
-        error.status.is_none() && error.reason.is_none() && error.message.starts_with("server unreachable");
-    unreachable || error.status.is_some_and(|status| status >= 500)
+    error.kind() == Some(ErrorReason::Unavailable)
 }
 
 /// 這個錯誤是不是 Server 對請求做出的裁決：有狀態碼而且低於 500（403、404、409…）。
@@ -943,6 +944,40 @@ fn schedule_of(entry: &PlanChangeEntry) -> serde_json::Map<String, serde_json::V
         .collect()
 }
 
+/// 桌面 remote 規格清單的一項（spec-list-detail-fields D6）：server 的 SpecSummary
+/// 原樣攤平，再補本機清單項同名的 `purposeTbd`。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteSpecItem {
+    #[serde(flatten)]
+    pub summary: SpecSummary,
+    /// 回應帶詳細欄位時才有；舊版 Server 的回應只有名稱，這個鍵就缺席。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose_tbd: Option<bool>,
+}
+
+/// `remote_list_specs` 的 payload。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RemoteSpecList {
+    pub specs: Vec<RemoteSpecItem>,
+}
+
+/// 規格清單回應轉成清單項：回應有 `purposeExcerpt` 或 `requirementCount` 的項目
+/// （Server 有送詳細欄位），以 desktop-core 的同一個判斷補上佔位標記。
+pub fn spec_list_items(response: ListSpecsResponse) -> RemoteSpecList {
+    let specs = response
+        .specs
+        .into_iter()
+        .map(|summary| {
+            let server_sent_detail = summary.purpose_excerpt.is_some() || summary.requirement_count.is_some();
+            let purpose_tbd = server_sent_detail
+                .then(|| speclink_desktop_core::query::purpose_is_placeholder(summary.purpose_excerpt.as_deref()));
+            RemoteSpecItem { summary, purpose_tbd }
+        })
+        .collect();
+    RemoteSpecList { specs }
+}
+
 /// `remote_list_changes` 的 payload：清單項＋頂層 planError（成環時為訊息，否則 null）、
 /// plan 的 next 與尚未轉出的刀（plan 不可得時為 null 與空陣列）。
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1207,16 +1242,32 @@ pub struct RemoteDiscussionDocument {
     pub cuts: Vec<DiscussionCut>,
 }
 
+/// server 回 404 讀成「沒有內容」（與本地語意一致），其他錯誤原樣上拋——離線或
+/// server 出錯不得被讀成沒有內容。
+pub(crate) fn none_if_missing<T>(found: Result<T, RemoteError>) -> Result<Option<T>, RemoteError> {
+    match found {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.status == Some(404) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// 讀文件的結果只取內文，404 照 [`none_if_missing`] 讀成 `None`。各端點回的文件型別不同，
+/// 所以由呼叫端給取內文的方式。
+pub(crate) fn content_if_found<T>(
+    found: Result<T, RemoteError>,
+    content: impl FnOnce(T) -> String,
+) -> Result<Option<String>, RemoteError> {
+    Ok(none_if_missing(found)?.map(content))
+}
+
 /// GET /discussions/{slug} 的結果轉成桌面的討論記錄回應（舊 server 缺 `cuts` 時
 /// protocol 已讀作空陣列），404 與本地語意一致為 None。
 pub(crate) fn discussion_document_of(
     shown: Result<ShowDiscussionResponse, RemoteError>,
 ) -> Result<Option<RemoteDiscussionDocument>, RemoteError> {
-    match shown {
-        Ok(shown) => Ok(Some(RemoteDiscussionDocument { content: shown.content, cuts: shown.cuts })),
-        Err(e) if e.status == Some(404) => Ok(None),
-        Err(e) => Err(e),
-    }
+    let shown = none_if_missing(shown)?;
+    Ok(shown.map(|shown| RemoteDiscussionDocument { content: shown.content, cuts: shown.cuts }))
 }
 
 /// 拖排寫回的 CAS 收斂迴圈（決策 5）：讀現況 → 重算全文 → PUT 帶 If-Match；
@@ -1429,6 +1480,23 @@ pub struct DiscussionLists {
 pub struct SetTasksFailure {
     pub completed: usize,
     pub error: RemoteError,
+}
+
+impl std::fmt::Display for SetTasksFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "批次寫回中止（已完成 {} 筆）：{}", self.completed, self.error)
+    }
+}
+
+/// 退回提案中失敗時交給前端的文字：帶守門證據時與本地 bridge 用同一個轉譯（前端守門
+/// 對話框只認一種形狀），沒有證據就是原訊息。
+pub(crate) fn revert_error_text(error: RemoteError) -> String {
+    match error.evidence {
+        Some(evidence) => {
+            speclink_desktop_core::manage::revert_blocked_error(evidence.checked_tasks, &evidence.touched_files)
+        }
+        None => error.message,
+    }
 }
 
 /// 以 project[/repo] 識別對 origin handshake（決策 6，fail-closed）：成功回
@@ -1691,8 +1759,8 @@ impl RemoteWorkspace {
     pub fn list_specs(
         &self,
         credentials: &dyn CredentialStore,
-    ) -> Result<ListSpecsResponse, RemoteError> {
-        self.run(credentials, |client| client.list_specs())
+    ) -> Result<RemoteSpecList, RemoteError> {
+        self.run(credentials, |client| client.list_specs()).map(spec_list_items)
     }
 
     /// Server 提供給 `checkout` 的工具的技能（remote-skill-delivery D6），連同解析好的
@@ -1765,8 +1833,9 @@ impl RemoteWorkspace {
         })
     }
 
-    /// 政策四欄位 targeted rewrite：GET 全文 → 共用文字 seam → PUT 全文＋
-    /// 畫面讀得的 expected revision。PUT 仍由 server 做 role／驗證／CAS。
+    /// 政策欄位 targeted rewrite：GET 全文 → desktop-core 的遠端改寫入口（worktree 與沒改選
+    /// 的無效值沿用文件當下的值）→ PUT 全文＋畫面讀得的 expected revision。PUT 仍由 server
+    /// 做 role／驗證／CAS。
     pub fn write_workflow_fields(
         &self,
         credentials: &dyn CredentialStore,
@@ -1778,9 +1847,11 @@ impl RemoteWorkspace {
         let config = self
             .run(credentials, |client| client.config())
             .map_err(RemoteSettingsError::from)?;
-        let rewritten =
-            rewrite_workflow_fields_text(config.content.as_deref().unwrap_or_default(), fields)
-                .map_err(RemoteSettingsError::local)?;
+        let rewritten = rewrite_remote_workflow_fields_text(
+            config.content.as_deref().unwrap_or_default(),
+            fields,
+        )
+        .map_err(RemoteSettingsError::local)?;
         self.run_write(credentials, |client| {
             client.put_config(&rewritten, expected_revision)
         })
@@ -1901,6 +1972,36 @@ impl RemoteWorkspace {
         self.run(credentials, |client| client.station_ticket_if_any(station, change))
     }
 
+    /// 遠端活工單的前端資料：[`Self::station_ticket`] 的 rounds 經 [`station_ticket_payload`]
+    /// 組成與本機同形的資料；無工單與不認得的 rules baseline 都是 `None`。不認得的站別
+    /// 不拼 URL、不送請求，直接 `None`。
+    pub fn live_ticket_json(
+        &self,
+        credentials: &dyn CredentialStore,
+        change: &str,
+        station: &str,
+    ) -> Result<Option<serde_json::Value>, RemoteError> {
+        let Some(st) = station_by_noun(station) else {
+            return Ok(None);
+        };
+        Ok(self.station_ticket(credentials, change, st.noun)?.and_then(station_ticket_payload))
+    }
+
+    /// 遠端封存工單的前端資料：封存文件端點只給原文，取回後交引擎解析；沒有帶走（404）
+    /// 與格式壞掉都是 `None`。不認得的站別不送請求，直接 `None`。
+    pub fn archived_ticket_json(
+        &self,
+        credentials: &dyn CredentialStore,
+        dated_name: &str,
+        station: &str,
+    ) -> Result<Option<serde_json::Value>, RemoteError> {
+        let Some(st) = station_by_noun(station) else {
+            return Ok(None);
+        };
+        let document = none_if_missing(self.archived_document(credentials, dated_name, st.doc))?;
+        Ok(document.and_then(|document| ticket_json_from_text(st.noun, &document.content)))
+    }
+
     pub fn change_status(
         &self,
         credentials: &dyn CredentialStore,
@@ -1958,7 +2059,7 @@ impl RemoteWorkspace {
 
     /// 退回提案中:打 DELETE /changes/{name}/in-progress。200 Ack 涵蓋實際
     /// 移除與未開工冪等;守門 409 的證據落在 RemoteError::evidence,由
-    /// command 層轉為與本地 bridge 同形狀的結構化錯誤 JSON。
+    /// [`revert_error_text`] 轉為與本地 bridge 同形狀的結構化錯誤 JSON。
     pub fn revert_change_to_proposed(
         &self,
         credentials: &dyn CredentialStore,
@@ -2023,18 +2124,25 @@ impl RemoteWorkspace {
         carry_review: bool,
         carry_verify: bool,
     ) -> Result<ArchiveResponse, RemoteError> {
-        self.run_write(credentials, |client| client.archive(change, carry_review, carry_verify))
+        let flags = ArchiveFlags { carry_review, carry_verify, ..Default::default() };
+        self.run_write(credentials, |client| client.archive(change, flags))
     }
 
-    /// 三選項對話框的「放棄審查／放棄驗證」：刪掉該站的工單。`station` 是引擎的站別詞
-    /// （`review`／`verify`），由呼叫端先認過。
+    /// 三選項對話框的「放棄審查／放棄驗證」：刪掉該站的工單。`station` 只認引擎的站別詞
+    /// （`review`／`verify`）；其他值在檢查可否寫入之前就回錯，不拼 URL、不送請求。
     pub fn discard_station(
         &self,
         credentials: &dyn CredentialStore,
         change: &str,
         station: &str,
     ) -> Result<(), RemoteError> {
-        self.run_write(credentials, |client| client.station_discard(station, change)).map(|_| ())
+        let st = station_by_noun(station).ok_or_else(|| RemoteError {
+            message: format!("unknown station: {station}"),
+            reason: Some("invalid_argument".to_string()),
+            status: None,
+            evidence: None,
+        })?;
+        self.run_write(credentials, |client| client.station_discard(st.noun, change)).map(|_| ())
     }
 
     /// active 討論同樣疊 board resource 排序 overlay（決策 4）；archived 清單
@@ -2372,6 +2480,7 @@ mod board_order_tests {
             stage: None,
             created_by_id: None,
             ready_at: None,
+            open_questions: None,
         }
     }
 
@@ -2384,6 +2493,24 @@ mod board_order_tests {
         for key in ["reviewStatus", "verifyStatus", "review", "verify"] {
             assert!(payload["changes"][0].get(key).is_none(), "{key}: {payload}");
         }
+    }
+
+    #[test]
+    fn the_open_questions_of_a_server_change_nothing_the_board_reads() {
+        // spec client-protocol Scenario「桌面 app 的看板不變」：欄位、排程與關卡標示都不讀
+        // openQuestions。清單項和不提供這個欄位的 Server 只差這一個鍵，畫面沒有讀它。
+        let listed = |open_questions| {
+            let mut summary = change("demo", 1, 2);
+            summary.open_questions = open_questions;
+            let stage = super::change_stage(&summary);
+            let list = super::merge_plan(vec![summary], &BoardOrderDoc::default(), Err(super::unavailable("no plan".into())));
+            (stage, serde_json::to_value(&list).unwrap())
+        };
+        let (old_stage, old) = listed(None);
+        let (new_stage, mut new) = listed(Some(2));
+        assert_eq!(new_stage, old_stage);
+        assert_eq!(new["changes"][0].as_object_mut().unwrap().remove("openQuestions"), Some(serde_json::json!(2)));
+        assert_eq!(new, old);
     }
 
     #[test]
@@ -3668,6 +3795,43 @@ mod migration_bundle_tests {
 }
 
 #[cfg(test)]
+mod none_if_missing_tests {
+    use super::{content_if_found, none_if_missing};
+    use speclink_remote::RemoteError;
+
+    fn error(status: Option<u16>) -> RemoteError {
+        RemoteError { message: "boom".into(), reason: None, status, evidence: None }
+    }
+
+    #[test]
+    fn a_found_value_is_some_and_unchanged() {
+        assert_eq!(none_if_missing(Ok("# Proposal\n")).unwrap(), Some("# Proposal\n"));
+    }
+
+    #[test]
+    fn a_404_reads_as_none() {
+        assert_eq!(none_if_missing::<String>(Err(error(Some(404)))).unwrap(), None);
+    }
+
+    #[test]
+    fn every_other_error_passes_through_unchanged() {
+        // 500＝server 壞掉；沒有狀態＝連不上。兩者都不得被讀成「沒有內容」。
+        for status in [Some(500), None] {
+            let passed = none_if_missing::<String>(Err(error(status))).unwrap_err();
+            assert_eq!((passed.status, passed.message.as_str()), (status, "boom"));
+        }
+    }
+
+    #[test]
+    fn a_found_document_gives_its_content_and_the_rest_reads_the_same() {
+        let content = |document: (&str, &str)| document.1.to_string();
+        assert_eq!(content_if_found(Ok(("proposal", "# Proposal\n")), content).unwrap().as_deref(), Some("# Proposal\n"));
+        assert_eq!(content_if_found(Err(error(Some(404))), content).unwrap(), None);
+        assert_eq!(content_if_found(Err(error(Some(500))), content).unwrap_err().message, "boom");
+    }
+}
+
+#[cfg(test)]
 mod discussion_document_tests {
     use super::discussion_document_of;
     use speclink_protocol::query::ShowDiscussionResponse;
@@ -3703,6 +3867,41 @@ mod discussion_document_tests {
         let error = |status| RemoteError { message: "boom".into(), reason: None, status, evidence: None };
         assert_eq!(discussion_document_of(Err(error(Some(404)))).unwrap(), None);
         assert_eq!(discussion_document_of(Err(error(Some(500)))).unwrap_err().message, "boom");
+    }
+}
+
+#[cfg(test)]
+mod error_text_tests {
+    use super::{revert_error_text, SetTasksFailure};
+    use speclink_protocol::command::RevertBlockedEvidence;
+    use speclink_remote::RemoteError;
+
+    fn error(message: &str, evidence: Option<RevertBlockedEvidence>) -> RemoteError {
+        RemoteError { message: message.into(), reason: None, status: Some(409), evidence }
+    }
+
+    #[test]
+    fn a_blocked_revert_becomes_the_structured_error_of_the_local_bridge() {
+        let touched = vec!["src/a.rs".to_string()];
+        let evidence = RevertBlockedEvidence { checked_tasks: 1, touched_files: touched.clone() };
+        let text = revert_error_text(error("work traces found", Some(evidence)));
+
+        let json: serde_json::Value = serde_json::from_str(&text).expect("structured error");
+        assert_eq!(json["kind"], "revertBlocked");
+        assert_eq!(json["checkedTasks"], 1);
+        assert_eq!(json["touchedFiles"], serde_json::json!(["src/a.rs"]));
+        assert_eq!(text, speclink_desktop_core::manage::revert_blocked_error(1, &touched));
+    }
+
+    #[test]
+    fn a_revert_error_without_evidence_keeps_its_message() {
+        assert_eq!(revert_error_text(error("change not found: demo", None)), "change not found: demo");
+    }
+
+    #[test]
+    fn a_stopped_batch_reports_the_finished_count_and_the_reason() {
+        let failure = SetTasksFailure { completed: 2, error: error("離線", None) };
+        assert_eq!(failure.to_string(), "批次寫回中止（已完成 2 筆）：離線");
     }
 }
 

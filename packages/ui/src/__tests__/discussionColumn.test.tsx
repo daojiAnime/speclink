@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, render as rtlRender, screen, fireEvent, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 
 import { I18nProvider, MESSAGES } from "../i18n";
@@ -13,7 +14,7 @@ function render(ui: ReactElement) {
 }
 
 import { KanbanBoard } from "../components/KanbanBoard";
-import { DiscussionColumn, discussionChipStage } from "../components/DiscussionColumn";
+import { DiscussionCard, DiscussionColumn, discussionChipStage } from "../components/DiscussionColumn";
 import { DISCUSSION_TONE } from "../stage";
 import type { ChangeItem, ArchivedItem, DiscussionItem, DiscussionLists } from "../adapter";
 
@@ -79,7 +80,7 @@ describe("DiscussionColumn 拖排（design D6）", () => {
     expect(openCard).toBeTruthy();
     expect(openCard.getAttribute("aria-label")).toContain("Open topic");
     // D3：promoted 收於欄底收合列，展開後衍生樹細列不參與拖排。
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     expect(
       screen.getByText("Fanout topic").closest('[aria-roledescription="sortable"]'),
     ).toBeNull();
@@ -106,10 +107,10 @@ describe("DiscussionColumn（兩級呈現）", () => {
     // 建立者僅圓點（anatomy：全名進 tooltip、卡面不直出）與輪數。
     expect(within(card).getByLabelText("Momo Chen <momo@example.com>")).toBeTruthy();
     expect(within(card).queryByText("Momo Chen <momo@example.com>")).toBeNull();
-    expect(within(card).getByText(/3 輪/)).toBeTruthy();
+    expect(within(card).getByText(/3 轮/)).toBeTruthy();
     // 有複製 slug 鈕，但無動詞（封存／轉為變更）按鈕。
-    expect(within(card).getByRole("button", { name: /複製/ })).toBeTruthy();
-    expect(within(card).queryByRole("button", { name: /封存/ })).toBeNull();
+    expect(within(card).getByRole("button", { name: /复制/ })).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: /归档/ })).toBeNull();
     expect(within(card).queryByRole("button", { name: /轉為變更/ })).toBeNull();
   });
 
@@ -119,14 +120,14 @@ describe("DiscussionColumn（兩級呈現）", () => {
     // 行內尾隨（釘住 desktop-ux-polish 落地的位置）：複製鈕與 slug 同在名稱列容器內。
     const title = within(card).getByText("open-topic");
     const nameRow = title.parentElement as HTMLElement;
-    expect(within(nameRow).getByRole("button", { name: /複製/ })).toBeTruthy();
+    expect(within(nameRow).getByRole("button", { name: /复制/ })).toBeTruthy();
     // 建立者圓點為靜態 metadata：走中性，不佔用主色（與變更卡同款）。
     const avatar = within(card).getByLabelText("Momo Chen <momo@example.com>");
     expect(avatar.className).toContain("bg-muted");
     expect(avatar.className).not.toContain("bg-primary");
     // 建立者圓點缺席時不渲染（createdBy 為 undefined 的卡）。
     // meta 列：輪數與建立時間並排。
-    expect(within(card).getByText(/3 輪/)).toBeTruthy();
+    expect(within(card).getByText(/3 轮/)).toBeTruthy();
     expect(within(card).getByText("2026-07-01")).toBeTruthy();
   });
 
@@ -139,9 +140,9 @@ describe("DiscussionColumn（兩級呈現）", () => {
     const card = screen.getByText("auth-flow").closest("[data-discussion]") as HTMLElement;
     const segment = card.querySelector("[data-last-updated]") as HTMLElement;
     expect(segment.textContent).toBe("今天");
-    expect(segment.getAttribute("aria-label")).toMatch(/^最後更新 /);
+    expect(segment.getAttribute("aria-label")).toMatch(/^最近更新 /);
     const meta = segment.parentElement as HTMLElement;
-    expect(meta.firstElementChild?.textContent).toBe("3 輪");
+    expect(meta.firstElementChild?.textContent).toBe("3 轮");
     expect(meta.lastElementChild).toBe(segment);
     // 卡片在欄內的位置與沒有這一段時相同（順序仍是清單順序）。
     const slugs = [...document.querySelectorAll("[data-discussion]")].map((el) => el.getAttribute("data-discussion"));
@@ -156,7 +157,7 @@ describe("DiscussionColumn（兩級呈現）", () => {
     expect(card("old-one").querySelector("[data-last-updated]")?.textContent).toBe("3 天前");
     for (const slug of ["open-topic", "garbled"]) {
       expect(card(slug).querySelector("[data-last-updated]")).toBeNull();
-      expect(within(card(slug)).getByText(/3 輪/)).toBeTruthy();
+      expect(within(card(slug)).getByText(/3 轮/)).toBeTruthy();
     }
     expect(within(card("garbled")).queryByText("not-a-time")).toBeNull();
   });
@@ -182,7 +183,7 @@ describe("DiscussionColumn（兩級呈現）", () => {
       />,
     );
     const card = screen.getByText("open-topic").closest("[data-discussion]") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: /複製/ }));
+    fireEvent.click(within(card).getByRole("button", { name: /复制/ }));
     expect(writeText).toHaveBeenCalledWith("open-topic");
     expect(onOpenDiscussion).not.toHaveBeenCalled();
   });
@@ -199,7 +200,7 @@ describe("DiscussionColumn（兩級呈現）", () => {
       />,
     );
     const card = screen.getByText("Settled topic").closest("[data-discussion]") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: /封存/ }));
+    fireEvent.click(within(card).getByRole("button", { name: /归档/ }));
     expect(onArchiveDiscussion).toHaveBeenCalledWith("settled");
     // 轉為變更（promote）已撤除。
     expect(within(card).queryByRole("button", { name: /轉為變更/ })).toBeNull();
@@ -220,7 +221,7 @@ describe("DiscussionColumn（兩級呈現）", () => {
       />,
     );
     const card = screen.getByText("Settled topic").closest("[data-discussion]") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: /封存/ }).parentElement as HTMLElement);
+    fireEvent.click(within(card).getByRole("button", { name: /归档/ }).parentElement as HTMLElement);
     expect(onOpenDiscussion).toHaveBeenCalledWith("settled");
     expect(onArchiveDiscussion).not.toHaveBeenCalled();
   });
@@ -250,13 +251,13 @@ describe("DiscussionColumn（兩級呈現）", () => {
       />,
     );
     // D3：promoted 收於欄底收合列，展開後 active 全卡仍同屏可見。
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     expect(screen.getByText("Open topic")).toBeTruthy();
     expect(screen.queryByText(/已促轉/)).toBeNull();
     // D4：slug（檔名）為細列首行錨點、topic 降為次行描述、帶複製 slug 鈕。
     const row = screen.getByText("fanout").closest("[data-discussion]") as HTMLElement;
     expect(within(row).getByText("Fanout topic")).toBeTruthy();
-    expect(within(row).getByRole("button", { name: /複製/ })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: /复制/ })).toBeTruthy();
     // 樹狀前綴：末列 └、其餘 ├（三個子變更 → 2 個 ├、1 個 └）。
     expect(within(row).getAllByText("├")).toHaveLength(2);
     expect(within(row).getAllByText("└")).toHaveLength(1);
@@ -265,8 +266,8 @@ describe("DiscussionColumn（兩級呈現）", () => {
     expect(within(row).getByText("cut-gone")).toBeTruthy();
     // 子項帶階段標示：cut-a 提案中、cut-b 進行中、cut-gone 已刪除。
     expect(within(row).getByText("提案中")).toBeTruthy();
-    expect(within(row).getByText("進行中")).toBeTruthy();
-    expect(within(row).getByText("已刪除")).toBeTruthy();
+    expect(within(row).getByText("进行中")).toBeTruthy();
+    expect(within(row).getByText("已删除")).toBeTruthy();
     fireEvent.click(screen.getByText("Fanout topic"));
     expect(onOpenDiscussion).toHaveBeenCalledWith("fanout");
   });
@@ -279,10 +280,10 @@ describe("DiscussionColumn（兩級呈現）", () => {
         archived={chipArchived}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     const row = screen.getByText("fanout").closest("[data-discussion]") as HTMLElement;
     const slugSpan = screen.getByText("fanout");
-    const copyBtn = within(row).getByRole("button", { name: /複製/ });
+    const copyBtn = within(row).getByRole("button", { name: /复制/ });
     // 行內尾隨（design D4 複製鈕位置規則）：按鈕是 slug 文字容器的子元素，
     // 直接跟在最後一個字元後流動。
     expect(slugSpan.contains(copyBtn)).toBe(true);
@@ -299,13 +300,13 @@ describe("DiscussionColumn（兩級呈現）", () => {
         archived={chipArchived}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     const row = screen.getByText("fanout").closest("[data-discussion]") as HTMLElement;
-    const copyBtn = within(row).getByRole("button", { name: "複製 slug" });
+    const copyBtn = within(row).getByRole("button", { name: "复制 slug" });
     fireEvent.click(copyBtn);
     await act(async () => {});
     expect(copyBtn.querySelector("svg.lucide-check")).toBeTruthy();
-    expect(within(row).getByRole("status").textContent).toBe("已複製");
+    expect(within(row).getByRole("status").textContent).toBe("已复制");
     act(() => {
       vi.advanceTimersByTime(1400);
     });
@@ -328,16 +329,16 @@ describe("DiscussionColumn（兩級呈現）", () => {
         onOpenDiscussion={onOpenDiscussion}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     const row = screen.getByText("fanout").closest("[data-discussion]") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: /複製/ }));
+    fireEvent.click(within(row).getByRole("button", { name: /复制/ }));
     expect(writeText).toHaveBeenCalledWith("fanout");
     expect(onOpenDiscussion).not.toHaveBeenCalled();
   });
 
   it("空清單顯示欄空狀態", () => {
     render(<DiscussionColumn discussions={[]} changes={[]} archived={[]} />);
-    expect(screen.getByText("尚無討論")).toBeTruthy();
+    expect(screen.getByText("暂无讨论")).toBeTruthy();
   });
 });
 
@@ -350,7 +351,7 @@ describe("DiscussionColumn 欄底已轉出收合列（design D3）", () => {
         archived={chipArchived}
       />,
     );
-    const bar = screen.getByRole("button", { name: /已轉出/ });
+    const bar = screen.getByRole("button", { name: /已转出/ });
     expect(bar.textContent).toContain("1");
     expect(bar.getAttribute("aria-expanded")).toBe("false");
     // 預設收合：細列不呈現、active 全卡照常。
@@ -362,8 +363,8 @@ describe("DiscussionColumn 欄底已轉出收合列（design D3）", () => {
     expect(screen.getByText("Fanout topic")).toBeTruthy();
     expect(screen.getByText("Open topic")).toBeTruthy();
     // 欄標題不切換。
-    expect(screen.getByText("討論")).toBeTruthy();
-    expect(screen.queryByText("已轉出討論")).toBeNull();
+    expect(screen.getByText("讨论")).toBeTruthy();
+    expect(screen.queryByText("已转出討論")).toBeNull();
     // 再點收合。
     fireEvent.click(bar);
     expect(screen.queryByText("Fanout topic")).toBeNull();
@@ -371,7 +372,7 @@ describe("DiscussionColumn 欄底已轉出收合列（design D3）", () => {
 
   it("無 promoted 討論時欄底收合列缺席", () => {
     render(<DiscussionColumn discussions={[openD]} changes={[]} archived={[]} />);
-    expect(screen.queryByRole("button", { name: /已轉出/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /已转出/ })).toBeNull();
   });
 });
 
@@ -386,7 +387,7 @@ describe("DiscussionColumn 計數只算 active 與空狀態（design D3）", () 
     );
     // active 2（open＋concluded）；promoted 計數呈於收合列、不進欄徽章。
     expect(screen.getByTestId("column-count").textContent).toBe("2");
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     expect(screen.getByTestId("column-count").textContent).toBe("2");
   });
 
@@ -398,7 +399,7 @@ describe("DiscussionColumn 計數只算 active 與空狀態（design D3）", () 
         archived={chipArchived}
       />,
     );
-    expect(screen.queryByText("尚無討論")).toBeNull();
+    expect(screen.queryByText("暂无讨论")).toBeNull();
     expect(screen.getByTestId("column-count").textContent).toBe("0");
   });
 
@@ -411,14 +412,14 @@ describe("DiscussionColumn 計數只算 active 與空狀態（design D3）", () 
     expect(col.className).not.toContain("border-t-");
     const count = screen.getByTestId("column-count");
     for (const cls of DISCUSSION_TONE.badge.split(" ")) expect(count.className).toContain(cls);
-    const heading = screen.getByText("討論");
+    const heading = screen.getByText("讨论");
     const icon = heading.previousElementSibling as HTMLElement;
     expect(icon.getAttribute("class")).toContain(DISCUSSION_TONE.icon);
   });
 
   it("已轉出收合列維持中性", () => {
     render(<DiscussionColumn discussions={[promotedD]} changes={[]} archived={[]} />);
-    const toggle = screen.getByRole("button", { name: /已轉出/ });
+    const toggle = screen.getByRole("button", { name: /已转出/ });
     expect(toggle.className).toContain("text-muted-foreground");
     expect(toggle.className).not.toContain("stage-");
   });
@@ -448,11 +449,11 @@ describe("DiscussionColumn 結論分區三態（conclusion-gated-discussion-arch
     // 收合列預設收合 → 可見的 mid-flight 即上區全卡。
     const card = col.querySelector('[data-discussion="mid-flight"]') as HTMLElement;
     expect(card).not.toBeNull();
-    expect(within(card).getByText("已轉出・尚無結論")).toBeTruthy();
-    expect(within(card).queryByRole("button", { name: "封存" })).toBeNull();
+    expect(within(card).getByText("已转出·暂无结论")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "归档" })).toBeNull();
     // 欄徽章計上區卡數（含未結論 promoted）；收合列只計已有結論的 promoted。
     expect(screen.getByTestId("column-count").textContent).toBe("1");
-    expect(screen.getByText("已轉出 1")).toBeTruthy();
+    expect(screen.getByText("已转出 1")).toBeTruthy();
   });
 
   it("concluded === true 的 promoted 收進欄底收合列，不出上區", () => {
@@ -461,7 +462,7 @@ describe("DiscussionColumn 結論分區三態（conclusion-gated-discussion-arch
     );
     const col = column("discussions")!;
     expect(col.querySelector('[data-discussion="fanout"]')).toBeNull();
-    expect(screen.getByText("已轉出 1")).toBeTruthy();
+    expect(screen.getByText("已转出 1")).toBeTruthy();
     expect(screen.getByTestId("column-count").textContent).toBe("0");
   });
 
@@ -469,8 +470,8 @@ describe("DiscussionColumn 結論分區三態（conclusion-gated-discussion-arch
     render(<DiscussionColumn discussions={[promotedD]} changes={chipChanges} archived={chipArchived} />);
     const col = column("discussions")!;
     expect(col.querySelector('[data-discussion="fanout"]')).toBeNull();
-    expect(screen.queryByText("已轉出・尚無結論")).toBeNull();
-    expect(screen.getByText("已轉出 1")).toBeTruthy();
+    expect(screen.queryByText("已转出·暂无结论")).toBeNull();
+    expect(screen.getByText("已转出 1")).toBeTruthy();
   });
 });
 
@@ -494,12 +495,12 @@ describe("DiscussionColumn hold 分區（discussion-hold-until-release）", () =
     const col = column("discussions")!;
     const card = col.querySelector('[data-discussion="fanout"]') as HTMLElement;
     expect(card).not.toBeNull();
-    expect(within(card).getByText("已轉出・保留中")).toBeTruthy();
-    expect(within(card).queryByRole("button", { name: "封存" })).toBeNull();
+    expect(within(card).getByText("已转出·保留中")).toBeTruthy();
+    expect(within(card).queryByRole("button", { name: "归档" })).toBeNull();
     expect(within(card).queryByText("cut-a")).toBeNull();
     // 徽章計上區卡數（含保留中）；收合列只計已釋放的 promoted。
     expect(screen.getByTestId("column-count").textContent).toBe("1");
-    expect(screen.getByText("已轉出 1")).toBeTruthy();
+    expect(screen.getByText("已转出 1")).toBeTruthy();
     expect(col.querySelector('[data-discussion="released"]')).toBeNull();
   });
 
@@ -513,8 +514,8 @@ describe("DiscussionColumn hold 分區（discussion-hold-until-release）", () =
     );
     const col = column("discussions")!;
     expect(col.querySelector('[data-discussion="fanout"]')).toBeNull();
-    expect(screen.queryByText("已轉出・保留中")).toBeNull();
-    expect(screen.getByText("已轉出 1")).toBeTruthy();
+    expect(screen.queryByText("已转出·保留中")).toBeNull();
+    expect(screen.getByText("已转出 1")).toBeTruthy();
   });
 
   it("concluded 為 false 時不論 hold 仍標「已轉出・尚無結論」", () => {
@@ -526,8 +527,8 @@ describe("DiscussionColumn hold 分區（discussion-hold-until-release）", () =
       />,
     );
     const card = column("discussions")!.querySelector('[data-discussion="fanout"]') as HTMLElement;
-    expect(within(card).getByText("已轉出・尚無結論")).toBeTruthy();
-    expect(within(card).queryByText("已轉出・保留中")).toBeNull();
+    expect(within(card).getByText("已转出·暂无结论")).toBeTruthy();
+    expect(within(card).queryByText("已转出·保留中")).toBeNull();
   });
 });
 
@@ -539,19 +540,19 @@ describe("DiscussionColumn promoted chip 階段配色（design D2）", () => {
       promotedTo: ["cut-a", "cut-b", "cut-ready", "cut-arch", "cut-gone"],
     };
     render(<DiscussionColumn discussions={[d]} changes={chipChanges} archived={chipArchived} />);
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     const chipCls = (label: string) => screen.getByText(label).className;
     // 提案中/進行中沿 STAGE_BADGE 的各階段淡底實色字。
     expect(chipCls("提案中")).toContain("bg-stage-proposed/10");
-    expect(chipCls("進行中")).toContain("bg-stage-in-progress/10");
+    expect(chipCls("进行中")).toContain("bg-stage-in-progress/10");
     // 已就緒為實心（以 text-primary-foreground 辨識，與淡底區隔）。
-    expect(chipCls("已就緒")).toContain("bg-stage-ready");
-    expect(chipCls("已就緒")).toContain("text-primary-foreground");
+    expect(chipCls("已就绪")).toContain("bg-stage-ready");
+    expect(chipCls("已就绪")).toContain("text-primary-foreground");
     // 已封存中性色。
-    expect(chipCls("已封存")).toContain("bg-muted");
+    expect(chipCls("已归档")).toContain("bg-muted");
     // 已刪除 destructive 加刪除線。
-    expect(chipCls("已刪除")).toContain("text-destructive");
-    expect(chipCls("已刪除")).toContain("line-through");
+    expect(chipCls("已删除")).toContain("text-destructive");
+    expect(chipCls("已删除")).toContain("line-through");
   });
 });
 
@@ -559,10 +560,10 @@ describe("discussionChipStage（spec Example「chip 階段派生矩陣」）", (
   // | promoted_to 子 change 的所在 | chip 標示 |
   const rows: Array<[string, string]> = [
     ["cut-a", "提案中"], // active 清單，無 started、0/24
-    ["cut-b", "進行中"], // active 清單，有 started、13/24
-    ["cut-ready", "已就緒"], // active 清單，24/24
-    ["cut-arch", "已封存"], // 封存清單（dated name 尾碼命中）
-    ["cut-gone", "已刪除"], // 兩清單皆無（討論維持已促轉）
+    ["cut-b", "进行中"], // active 清單，有 started、13/24
+    ["cut-ready", "已就绪"], // active 清單，24/24
+    ["cut-arch", "已归档"], // 封存清單（dated name 尾碼命中）
+    ["cut-gone", "已删除"], // 兩清單皆無（討論維持已促轉）
   ];
   // 函式回傳 i18n key；斷言值仍為 spec Example 的 zh-TW 標示（經字典解析）。
   it.each(rows)("%s → %s", (name, label) => {
@@ -611,7 +612,7 @@ describe("KanbanBoard 四欄整合", () => {
     render(
       <KanbanBoard changes={changes} discussions={{ active: [], archived: [] }} />,
     );
-    expect(within(column("discussions") as HTMLElement).getByText("尚無討論")).toBeTruthy();
+    expect(within(column("discussions") as HTMLElement).getByText("暂无讨论")).toBeTruthy();
   });
 
   it("未傳 discussions 時維持三欄（向後相容）", () => {
@@ -630,21 +631,21 @@ describe("DiscussionColumn 容器卡與受控收合列（desktop-board-reskin）
     expect(cls).toContain("rounded-2xl");
     expect(cls).toContain("bg-sidebar");
     expect(cls).toContain("border");
-    const heading = screen.getByText("討論");
+    const heading = screen.getByText("讨论");
     expect(heading.className).not.toContain("uppercase");
     expect(heading.parentElement!.className).toContain("bg-card");
   });
 
   it("「尚無討論」置中灰字，與其他欄的空文案同款", () => {
     render(<DiscussionColumn discussions={[]} changes={[]} archived={[]} />);
-    const empty = screen.getByText("尚無討論");
+    const empty = screen.getByText("暂无讨论");
     expect(empty.className).toContain("text-center");
     expect(empty.className).toContain("text-muted-foreground");
   });
 
   it("收合列為白底上緣細線列，右端收合時為 ›、展開時朝上（指向其上方展開的細列）；promoted 細列為白底細框 8px 圓角", () => {
     render(<DiscussionColumn discussions={[openD, promotedD]} changes={chipChanges} archived={chipArchived} />);
-    const bar = screen.getByRole("button", { name: /已轉出/ });
+    const bar = screen.getByRole("button", { name: /已转出/ });
     expect(bar.className).toContain("bg-card");
     expect(bar.className).toContain("border-t");
     const chevron = () => (bar.querySelector("svg.lucide-chevron-right")!.getAttribute("class") ?? "").split(/\s+/);
@@ -677,7 +678,7 @@ describe("DiscussionColumn 容器卡與受控收合列（desktop-board-reskin）
         onPromotedExpandedChange={onChange}
       />,
     );
-    const bar = screen.getByRole("button", { name: /已轉出/ });
+    const bar = screen.getByRole("button", { name: /已转出/ });
     fireEvent.click(bar);
     expect(onChange).toHaveBeenCalledWith(true);
     expect(bar.getAttribute("aria-expanded")).toBe("false");
@@ -695,7 +696,7 @@ describe("DiscussionColumn 容器卡與受控收合列（desktop-board-reskin）
         onPromotedExpandedChange={onChange}
       />,
     );
-    const bar = screen.getByRole("button", { name: /已轉出/ });
+    const bar = screen.getByRole("button", { name: /已转出/ });
     expect(bar.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("Fanout topic")).toBeTruthy();
     expect(screen.getByText("Open topic")).toBeTruthy();
@@ -705,7 +706,7 @@ describe("DiscussionColumn 容器卡與受控收合列（desktop-board-reskin）
 
   it("非受控（兩個 props 皆缺席）：點收合列仍自行展開", () => {
     render(<DiscussionColumn discussions={[openD, promotedD]} changes={chipChanges} archived={chipArchived} />);
-    const bar = screen.getByRole("button", { name: /已轉出/ });
+    const bar = screen.getByRole("button", { name: /已转出/ });
     fireEvent.click(bar);
     expect(bar.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("Fanout topic")).toBeTruthy();
@@ -723,7 +724,7 @@ describe("DiscussionColumn 容器卡與受控收合列（desktop-board-reskin）
       />,
     );
     expect(screen.getByText("Fanout topic")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     expect(onChange).toHaveBeenCalledWith(false);
   });
 });
@@ -741,7 +742,7 @@ describe("DiscussionColumn 收合列展開區與欄殼（quality round 1）", ()
     render(
       <DiscussionColumn discussions={[...manyOpen, promotedD]} changes={chipChanges} archived={chipArchived} />,
     );
-    const bar = screen.getByRole("button", { name: /已轉出/ });
+    const bar = screen.getByRole("button", { name: /已转出/ });
     fireEvent.click(bar);
     const block = bar.previousElementSibling as HTMLElement;
     const blockCls = block.className.split(/\s+/);
@@ -758,7 +759,7 @@ describe("DiscussionColumn 收合列展開區與欄殼（quality round 1）", ()
 
   it("收合時沒有展開區塊，收合列緊接在卡片區之後", () => {
     render(<DiscussionColumn discussions={[openD, promotedD]} changes={chipChanges} archived={chipArchived} />);
-    const bar = screen.getByRole("button", { name: /已轉出/ });
+    const bar = screen.getByRole("button", { name: /已转出/ });
     expect((bar.previousElementSibling as HTMLElement).className).toContain("flex-1");
   });
 
@@ -767,7 +768,7 @@ describe("DiscussionColumn 收合列展開區與欄殼（quality round 1）", ()
       // @ts-expect-error — promotedExpanded 與 onPromotedExpandedChange 必須同進同出
       <DiscussionColumn discussions={[openD, promotedD]} changes={chipChanges} archived={chipArchived} promotedExpanded />,
     );
-    const bar = screen.getByRole("button", { name: /已轉出/ });
+    const bar = screen.getByRole("button", { name: /已转出/ });
     expect(bar.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(bar);
     expect(bar.getAttribute("aria-expanded")).toBe("true");
@@ -782,7 +783,7 @@ describe("DiscussionColumn 收合列展開區與欄殼（quality round 1）", ()
     expect(strip(disc.children[0].className)).toEqual(strip(prop.children[0].className));
     expect(disc.children[1].className).toBe(prop.children[1].className);
     expect(disc.children[2].className).toBe(prop.children[2].className);
-    expect(screen.getByText("尚無討論").className).toBe(screen.getByText("沒有提案中的變更").className);
+    expect(screen.getByText("暂无讨论").className).toBe(screen.getByText("没有提案中的变更").className);
   });
 });
 
@@ -798,7 +799,7 @@ describe("看板捲動區是定位容器（copy-button-live-region-pin）", () =
         archivedChanges={chipArchived}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /已轉出/ }));
+    fireEvent.click(screen.getByRole("button", { name: /已转出/ }));
     const grid = column("proposed")!.closest(".overflow-x-auto") as HTMLElement;
     const scrollers = [grid, ...Array.from(grid.querySelectorAll<HTMLElement>(".overflow-y-auto"))];
     // grid＋四欄卡片區＋已轉出展開區。
@@ -815,5 +816,38 @@ describe("英文介面的討論卡輪數", () => {
     });
     const card = screen.getByText("open-topic").closest("[data-discussion]") as HTMLElement;
     expect(within(card).getByText(/1 round/).textContent).not.toContain("rounds");
+  });
+});
+
+// 規格 herd-side-detail「看板清單的卡片寫出做到哪裡與誰在做」與「把名稱放進旁邊 agent 的輸入區」。
+describe("看板以外的清單用同一張討論卡", () => {
+  const buttons = () => screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent);
+
+  it("名稱旁的動作排在複製按鈕後面，按它不會打開卡片；名稱是按鈕，按 Enter 打開", async () => {
+    const onOpen = vi.fn();
+    render(<DiscussionCard d={openD} onOpenDiscussion={onOpen} opensFromName nameActions={<button>放進輸入區</button>} />);
+    expect(buttons()).toEqual(["open-topic", MESSAGES["zh-TW"]["discussion.copySlug"], "放進輸入區"]);
+    await userEvent.click(screen.getByRole("button", { name: "放進輸入區" }));
+    expect(onOpen).not.toHaveBeenCalled();
+    screen.getByRole("button", { name: "open-topic" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onOpen.mock.calls).toEqual([["open-topic"]]);
+  });
+
+  it("看板會自己收走的討論：寫「已轉出」，不說它沒有結論；留在上區的照舊", () => {
+    const promoted = (extra: Partial<DiscussionItem>) => ({ ...openD, status: "promoted" as const, promotedTo: ["bulk-export"], ...extra });
+    const { rerender } = render(<DiscussionCard d={promoted({ concluded: true })} />);
+    expect(screen.getByText("已转出")).toBeTruthy();
+    rerender(<DiscussionCard d={promoted({ concluded: true, hold: true })} />);
+    expect(screen.getByText("已转出·保留中")).toBeTruthy();
+    rerender(<DiscussionCard d={promoted({ concluded: false })} />);
+    expect(screen.getByText("已转出·暂无结论")).toBeTruthy();
+  });
+
+  it("都沒有給時，名稱列的結構和以前相同", () => {
+    render(<DiscussionCard d={openD} onOpenDiscussion={vi.fn()} />);
+    const name = document.querySelector("[data-name]")!;
+    expect(name.tagName).toBe("SPAN");
+    expect([...name.parentElement!.children].map((child) => child.tagName)).toEqual(["SPAN", "BUTTON", "SPAN"]);
   });
 });

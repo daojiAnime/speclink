@@ -62,13 +62,20 @@ impl ParsedVerb {
     }
 
     /// The parsed verb itself, for the facts only argv holds.
-    pub(crate) fn spec(&self) -> &SpecVerb {
+    pub fn spec(&self) -> &SpecVerb {
         &self.verb
     }
 
     /// Whether this verb is `review stamp` or `verify stamp`.
     pub fn is_stamp(&self) -> bool {
         self.stamp_stdin.is_some()
+    }
+
+    /// Whether this verb is a stamp whose scope comes with it, on stdin: it
+    /// was given the host-only `--stdin`. Any other stamp takes the scope from
+    /// the files of the checkout.
+    pub fn brings_stamp_scope(&self) -> bool {
+        self.stamp_stdin == Some(true)
     }
 
     /// Whether this verb reads stdin — see [`StdinPolicy`]. A stamp reads it
@@ -80,6 +87,15 @@ impl ParsedVerb {
         }
     }
 
+}
+
+/// A verb the caller parsed with its own tree (the CLI flattens [`SpecVerb`]
+/// into its root), which has no host-only `--stdin` on the stamps.
+impl From<SpecVerb> for ParsedVerb {
+    fn from(verb: SpecVerb) -> ParsedVerb {
+        let stamp_stdin = station::is_stamp(&verb).then_some(false);
+        ParsedVerb { verb, stamp_stdin }
+    }
 }
 
 impl ToCommand for ParsedVerb {
@@ -135,10 +151,16 @@ mod tests {
     #[test]
     fn only_the_two_stamps_are_stamps() {
         for argv in [&["review", "stamp", "x"][..], &["verify", "stamp", "x", "--stdin"]] {
-            assert!(parse(argv).expect("parses").is_stamp(), "{argv:?}");
+            let parsed = parse(argv).expect("parses");
+            assert!(parsed.is_stamp(), "{argv:?}");
+            assert_eq!(parsed.brings_stamp_scope(), argv.contains(&"--stdin"), "{argv:?}");
+            // The CLI's own tree gives the verb without the host-only flag.
+            assert_eq!(ParsedVerb::from(parsed.verb).stamp_stdin, Some(false), "{argv:?}");
         }
         for argv in [&["review", "add-round", "x"][..], &["verify", "show", "x"], &["list"]] {
-            assert!(!parse(argv).expect("parses").is_stamp(), "{argv:?}");
+            let parsed = parse(argv).expect("parses");
+            assert!(!parsed.is_stamp() && !parsed.brings_stamp_scope(), "{argv:?}");
+            assert_eq!(ParsedVerb::from(parsed.verb).stamp_stdin, None, "{argv:?}");
         }
     }
 
@@ -210,18 +232,52 @@ mod tests {
     }
 
     #[test]
-    fn list_detail_goes_with_json_and_never_with_specs() {
-        // spec verb-contract「清單的詳細輸出」：三個解析情境。兩條檢查在這個共用的
-        // 解析裡，CLI 與宿主套件因此給出同一個用法錯誤。
+    fn discuss_set_cut_parses_to_the_slug_the_cut_and_the_names() {
+        // spec discussion-docs「以 set-cut 動詞改寫結論一刀的變更名稱」：三組位置參數，名稱一個以上，不讀 stdin。
         use speclink_core::command::Command;
-        let detail_of = |argv: &[&str]| match parse(argv.iter().copied()).expect("parses").to_command(VerbInputs::default()) {
-            Ok(CommandTarget::Command(Command::List { detail, .. })) => detail,
+        let want = Command::DiscussSetCut {
+            slug: "talk-a".into(),
+            cut: "cut 3".into(),
+            changes: vec!["b".into(), "c".into(), "d".into()],
+        };
+        for argv in [
+            &["discuss", "set-cut", "talk-a", "cut 3", "b", "c", "d"][..],
+            &["discuss", "set-cut", "talk-a", "cut 3", "b", "c", "d", "--json"],
+            &["discuss", "set-cut", "--no-color", "talk-a", "cut 3", "b", "c", "d"],
+        ] {
+            let verb = parse(argv.iter().copied()).expect("parses");
+            assert_eq!(verb.name(), "discuss set-cut", "{argv:?}");
+            assert_eq!(verb.stdin_policy(), StdinPolicy::Never, "{argv:?}");
+            assert_eq!(
+                verb.to_command(VerbInputs::default()).expect("converts"),
+                CommandTarget::Command(want.clone()),
+                "{argv:?}"
+            );
+        }
+        for argv in [&["discuss", "set-cut", "talk-a", "cut 3"][..], &["discuss", "set-cut", "talk-a"], &["discuss", "set-cut"]] {
+            let err = parse(argv.iter().copied()).err().unwrap_or_else(|| panic!("{argv:?} must not parse"));
+            assert_eq!((err.kind, err.exit_code), (ParseErrorKind::Usage, 2), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn list_detail_goes_with_json_and_also_with_specs() {
+        // spec verb-contract「清單的詳細輸出」：`--detail` 要和 `--json` 一起用，與
+        // `--specs` 並用被接受（spec-list-detail-fields 的刻意變更）。檢查在這個共用的
+        // 解析裡，CLI 與宿主套件因此給出同一個結果。
+        use speclink_core::command::Command;
+        let list_of = |argv: &[&str]| match parse(argv.iter().copied()).expect("parses").to_command(VerbInputs::default()) {
+            Ok(CommandTarget::Command(Command::List { specs, changes, detail, .. })) => (specs, changes, detail),
             other => panic!("{argv:?} must convert to a list command, got {other:?}"),
         };
+        let detail_of = |argv: &[&str]| list_of(argv).2;
         assert!(detail_of(&["list", "--json", "--detail"]));
         assert!(detail_of(&["list", "--detail", "--changes", "--sort", "name", "--json"]));
         assert!(!detail_of(&["list", "--json"]));
         assert!(!detail_of(&["list"]));
+        assert_eq!(list_of(&["list", "--specs", "--json", "--detail"]), (true, false, true));
+        assert_eq!(list_of(&["list", "--detail", "--json", "--specs", "--changes"]), (true, true, true));
+        assert_eq!(list_of(&["list", "--specs", "--json"]), (true, false, false));
 
         let refused = |argv: &[&str]| {
             let err = parse(argv.iter().copied()).err().unwrap_or_else(|| panic!("{argv:?} must not parse"));
@@ -234,15 +290,13 @@ mod tests {
             without_json.contains("required arguments were not provided") && without_json.contains("--json"),
             "{without_json}"
         );
-        for argv in [&["list", "--specs", "--json", "--detail"][..], &["list", "--detail", "--json", "--specs", "--changes"]] {
-            let with_specs = refused(argv);
-            assert!(
-                with_specs.contains("cannot be used with")
-                    && with_specs.contains("--specs")
-                    && with_specs.contains("--detail"),
-                "{with_specs}"
-            );
-        }
+        let with_archived = refused(&["list", "--archived", "--json", "--detail"]);
+        assert!(
+            with_archived.contains("cannot be used with")
+                && with_archived.contains("--archived")
+                && with_archived.contains("--detail"),
+            "{with_archived}"
+        );
     }
 
     #[test]

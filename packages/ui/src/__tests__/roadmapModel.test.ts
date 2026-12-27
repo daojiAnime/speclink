@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { roadmapModel, roadmapRoute } from "../roadmapModel";
 import type { ChangeItem } from "../adapter";
 
-/** 帶排程欄位的清單項；`wave` 為 undefined 表示 plan 沒排到（壞 metadata）。 */
+/** 帶排期欄位的清單項；`wave` 為 undefined 表示 plan 沒排到（壞 metadata）。 */
 function item(
   name: string,
   wave: number | undefined,

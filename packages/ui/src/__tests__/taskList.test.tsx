@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { render as rtlRender, screen, fireEvent } from "@testing-library/react";
+import { render as rtlRender, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 
 import { I18nProvider } from "../i18n";
 
@@ -15,7 +15,7 @@ function render(ui: ReactElement) {
 
 import { TaskList } from "../components/TaskList";
 import { SECTION_HEADING_CLS } from "../components/DocParts";
-import { parseTaskDoc, parseTasks, resolveDropTarget } from "../tasks";
+import { parseTaskDoc, parseTasks, resolveDropTarget, setTaskMark } from "../tasks";
 
 const MD = "## 1. Group A\n\n- [ ] 1.1 first\n- [x] 1.2 second\n\n## 2. Group B\n\n- [ ] 2.1 third\n";
 
@@ -35,13 +35,13 @@ describe("parseTaskDoc", () => {
   // `[M]` 落 manual 旗標、歷史遺留的 `[P]` 只剝不承載。
   it("strips leading markers and flags only [M] as manual", () => {
     const items = parseTaskDoc(
-      "- [ ] [M] 手動驗證匯入結果\n- [ ] [M] 至外部服務放置金鑰\n- [x] [P] 舊任務\n- [x] [P] [M] 混用\n- [ ] 無標記\n",
+      "- [ ] [M] 手动验证匯入結果\n- [ ] [M] 至外部服務放置金鑰\n- [x] [P] 舊任务\n- [x] [P] [M] 混用\n- [ ] 無標記\n",
     );
     expect(items).toEqual([
-      { kind: "task", ordinal: 1, done: false, text: "手動驗證匯入結果", manual: true },
+      { kind: "task", ordinal: 1, done: false, text: "手动验证匯入結果", manual: true },
       // 非測試類的手動任務同樣解析——標記語意不判讀描述內容。
       { kind: "task", ordinal: 2, done: false, text: "至外部服務放置金鑰", manual: true },
-      { kind: "task", ordinal: 3, done: true, text: "舊任務" },
+      { kind: "task", ordinal: 3, done: true, text: "舊任务" },
       { kind: "task", ordinal: 4, done: true, text: "混用", manual: true },
       { kind: "task", ordinal: 5, done: false, text: "無標記" },
     ]);
@@ -60,6 +60,18 @@ describe("parseTaskDoc", () => {
       text: "[M] 手測",
     });
     expect(parseTasks("- [ ]  [M] 手測\n")[0]).toEqual({ done: false, text: "[M] 手測" });
+  });
+
+  it("認得的任務行與引擎相同：`-` 與 `*` 都算，符號與 checkbox 之間恰一個空格", () => {
+    const text = "* [ ] 1.1 程式\n- [ ] [M] 1.2 甲\n-[ ] 不算\n-  [ ] 不算\n* [x] [M] 1.3 乙\n";
+    expect(parseTaskDoc(text)).toEqual([
+      { kind: "task", ordinal: 1, done: false, text: "1.1 程式" },
+      { kind: "task", ordinal: 2, done: false, text: "1.2 甲", manual: true },
+      { kind: "task", ordinal: 3, done: true, text: "1.3 乙", manual: true },
+    ]);
+    expect(parseTasks(text).map((task) => task.text)).toEqual(["1.1 程式", "1.2 甲", "1.3 乙"]);
+    // 樂觀改寫數的是同一批行。
+    expect(setTaskMark(text, 3, false)).toBe(text.replace("* [x]", "* [ ]"));
   });
 
   it("標記剝離後修剪前後空白——與引擎 display.trim() 同構", () => {
@@ -97,8 +109,8 @@ describe("TaskList", () => {
     const onToggle = vi.fn();
     render(<TaskList markdown={MD} onToggle={onToggle} />);
     expect(screen.getByText("Group A")).toBeTruthy();
-    const first = screen.getByRole("checkbox", { name: "任務 1" });
-    const second = screen.getByRole("checkbox", { name: "任務 2" });
+    const first = screen.getByRole("checkbox", { name: "任务 1" });
+    const second = screen.getByRole("checkbox", { name: "任务 2" });
     expect(first.getAttribute("aria-checked")).toBe("false");
     expect(second.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(first);
@@ -110,11 +122,11 @@ describe("TaskList", () => {
   it("renders a drag handle per task and no step buttons", () => {
     // spec 需求「任務清單拖放排序與自動重編號」：把手取代上下箭頭。
     render(<TaskList markdown={MD} onReorder={vi.fn()} />);
-    expect(screen.getByLabelText("拖曳任務 1")).toBeTruthy();
-    expect(screen.getByLabelText("拖曳任務 2")).toBeTruthy();
-    expect(screen.getByLabelText("拖曳任務 3")).toBeTruthy();
-    expect(screen.queryByLabelText("上移任務 1")).toBeNull();
-    expect(screen.queryByLabelText("下移任務 1")).toBeNull();
+    expect(screen.getByLabelText("拖拽任务 1")).toBeTruthy();
+    expect(screen.getByLabelText("拖拽任务 2")).toBeTruthy();
+    expect(screen.getByLabelText("拖拽任务 3")).toBeTruthy();
+    expect(screen.queryByLabelText("上移任务 1")).toBeNull();
+    expect(screen.queryByLabelText("下移任务 1")).toBeNull();
   });
 
   it("uses 15px type for task text", () => {
@@ -142,17 +154,17 @@ describe("TaskList", () => {
 
   // spec desktop-app「任務列的手動任務徽章」（desktop-change-doc-views design D14：整列淡底＋列尾徽章）
   describe("手動任務徽章", () => {
-    const MARKED = "- [ ] [M] 3.2 手動驗證匯入結果\n- [x] 3.1 跑全套測試\n";
+    const MARKED = "- [ ] [M] 3.2 手动验证匯入結果\n- [x] 3.1 跑全套測試\n";
     const rowOf = (text: string) => screen.getByText(text).closest("label") as HTMLElement;
 
     it("`[M]` 列整列淡底、徽章在標題列尾；勾選框與序號起始欄與無標記列同位", () => {
       // Scenario「手動任務列的徽章呈現」。
       render(<TaskList markdown={MARKED} />);
-      const badge = screen.getByLabelText("手動");
+      const badge = screen.getByLabelText("手动");
       // 精確比對：文案退回「手動測試」等任何形變都會被抓到，不需模糊反向網。
-      expect(badge.textContent).toBe("手動");
-      expect(screen.getAllByLabelText("手動")).toHaveLength(1);
-      const marked = rowOf("手動驗證匯入結果");
+      expect(badge.textContent).toBe("手动");
+      expect(screen.getAllByLabelText("手动")).toHaveLength(1);
+      const marked = rowOf("手动验证匯入結果");
       const plain = rowOf("跑全套測試");
       expect(marked.hasAttribute("data-task-manual")).toBe(true);
       expect(marked.className).toContain("bg-status-manual/12");
@@ -162,7 +174,7 @@ describe("TaskList", () => {
       const titleRow = badge.parentElement as HTMLElement;
       expect(titleRow.hasAttribute("data-task-title-row")).toBe(true);
       expect(titleRow.firstElementChild!.textContent).toBe("3.2");
-      expect(titleRow.children[1].textContent).toBe("手動驗證匯入結果");
+      expect(titleRow.children[1].textContent).toBe("手动验证匯入結果");
       expect(Array.from(titleRow.children).indexOf(badge)).toBeGreaterThan(1);
       // 兩列結構相同：描述欄只有標題那一行（沒有徽章行），且緊接 checkbox。
       for (const row of [marked, plain]) {
@@ -174,7 +186,7 @@ describe("TaskList", () => {
 
     it("徽章配色取手動語意色（暖黃），不是 muted 灰階、也不是進行中藍", () => {
       render(<TaskList markdown={MARKED} />);
-      const badge = screen.getByLabelText("手動");
+      const badge = screen.getByLabelText("手动");
       expect(badge.className).toContain("text-status-manual");
       expect(badge.className).not.toContain("bg-muted");
       expect(badge.className).not.toContain("status-progress");
@@ -184,38 +196,38 @@ describe("TaskList", () => {
       // Scenario「長描述換行不動徽章」：jsdom 量不到實際換行，以結構為準。
       const long = `- [ ] [M] ${"很長的描述".repeat(40)}\n`;
       render(<TaskList markdown={long} />);
-      const badge = screen.getByLabelText("手動");
+      const badge = screen.getByLabelText("手动");
       expect((badge.parentElement as HTMLElement).hasAttribute("data-task-title-row")).toBe(true);
       expect(badge.className).toContain("shrink-0");
     });
 
     it("勾完文字劃線、整列淡底退掉，徽章保留且不劃線", () => {
       // Scenario「勾完徽章保留」。
-      render(<TaskList markdown={"- [x] [M] 3.2 手動驗證匯入結果\n"} />);
-      expect(screen.getByText("手動驗證匯入結果").className).toContain("line-through");
-      expect(rowOf("手動驗證匯入結果").className).not.toContain("bg-status-manual");
-      const badge = screen.getByLabelText("手動");
+      render(<TaskList markdown={"- [x] [M] 3.2 手动验证匯入結果\n"} />);
+      expect(screen.getByText("手动验证匯入結果").className).toContain("line-through");
+      expect(rowOf("手动验证匯入結果").className).not.toContain("bg-status-manual");
+      const badge = screen.getByLabelText("手动");
       expect(badge.className).not.toContain("line-through");
     });
 
     it("舊 `[P]` 行剝離後無徽章、無淡底", () => {
       // Scenario「舊 [P] 行無徽章」。
-      render(<TaskList markdown={"- [x] [P] 舊任務\n"} />);
-      expect(screen.queryByLabelText("手動")).toBeNull();
-      const row = rowOf("舊任務");
+      render(<TaskList markdown={"- [x] [P] 舊任务\n"} />);
+      expect(screen.queryByLabelText("手动")).toBeNull();
+      const row = rowOf("舊任务");
       expect(row.hasAttribute("data-task-manual")).toBe(false);
       expect(row.className).not.toContain("bg-status-manual");
     });
 
     it("無 `[M]` 任務的清單不長徽章與淡底", () => {
       const { container } = render(<TaskList markdown={MD} />);
-      expect(screen.queryByLabelText("手動")).toBeNull();
+      expect(screen.queryByLabelText("手动")).toBeNull();
       expect(container.querySelector("[data-task-manual]")).toBeNull();
     });
 
     it("可拖排時手動列同樣整列淡底", () => {
       render(<TaskList markdown={MARKED} onToggle={vi.fn()} onReorder={vi.fn()} />);
-      expect(rowOf("手動驗證匯入結果").className).toContain("bg-status-manual/12");
+      expect(rowOf("手动验证匯入結果").className).toContain("bg-status-manual/12");
     });
 
     it("en 徽章文案為 Manual（放寬後不提 test）", () => {
@@ -234,8 +246,8 @@ describe("TaskList", () => {
 
   it("readOnly renders neither handles nor interactive checkboxes", () => {
     render(<TaskList markdown={MD} readOnly />);
-    expect(screen.queryByLabelText("拖曳任務 1")).toBeNull();
-    expect((screen.getByRole("checkbox", { name: "任務 1" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByLabelText("拖拽任务 1")).toBeNull();
+    expect((screen.getByRole("checkbox", { name: "任务 1" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("無 onReorder 時不渲染把手（remote capability 停用），勾選與工具列照常", () => {
@@ -244,9 +256,9 @@ describe("TaskList", () => {
     const onToggle = vi.fn();
     const onSetAll = vi.fn();
     render(<TaskList markdown={MD} onToggle={onToggle} onSetAll={onSetAll} />);
-    expect(screen.queryByLabelText("拖曳任務 1")).toBeNull();
+    expect(screen.queryByLabelText("拖拽任务 1")).toBeNull();
     // 勾選照常互動。
-    fireEvent.click(screen.getByRole("checkbox", { name: "任務 1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "任务 1" }));
     expect(onToggle).toHaveBeenCalledWith(1, true, undefined);
     // 批次工具列照常（setAllTasks 在 remote 是組合實作、仍支援）。
     fireEvent.click(screen.getByRole("button", { name: /全部已完成/ }));
@@ -258,7 +270,7 @@ describe("TaskList", () => {
 describe("TaskList 群組卡與三層任務列", () => {
   const LAYERED =
     "## 1. 解析器\n\n" +
-    "- [ ] 1.1 新增 `a.ts`（design D3）：匯出 x；驗證：npm test\n" +
+    "- [ ] 1.1 新增 `a.ts`（design D3）：匯出 x；验证：npm test\n" +
     "- [ ] 1.2 對齊匯出\n";
 
   it("三層切分：標題層有序號、標題與 D 籤；展開時標題下方有內文與驗證，點列尾鈕收起", () => {
@@ -268,7 +280,7 @@ describe("TaskList 群組卡與三層任務列", () => {
     expect(titleRow.querySelector("[data-task-title] code")!.textContent).toBe("a.ts");
     expect(titleRow.querySelector("[data-task-decision]")!.textContent).toBe("D3");
     expect(screen.getByText("匯出 x；")).toBeTruthy();
-    expect(screen.getByText("驗證")).toBeTruthy();
+    expect(screen.getByText("验证")).toBeTruthy();
     expect(screen.getByText("npm test")).toBeTruthy();
     const btn = titleRow.querySelector("[data-task-expand]")!;
     fireEvent.click(btn);
@@ -303,7 +315,7 @@ describe("TaskList 群組卡與三層任務列", () => {
     const btn = titleRow.querySelector("[data-task-expand]")!;
     expect(btn.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("写出含表头的文件。")).toBeTruthy();
-    expect(screen.getByText("驗證")).toBeTruthy();
+    expect(screen.getByText("验证")).toBeTruthy();
     expect(screen.getByText("cargo test -p demo export_csv")).toBeTruthy();
     fireEvent.click(btn);
     expect(btn.getAttribute("aria-expanded")).toBe("false");
@@ -346,14 +358,14 @@ describe("TaskList 群組卡與三層任務列", () => {
   });
 
   it("第一個群組之前的任務以無卡頭清單呈現", () => {
-    const { container } = render(<TaskList markdown={"- [ ] 前導任務\n\n## 1. 甲\n\n- [ ] 1.1 a\n"} />);
+    const { container } = render(<TaskList markdown={"- [ ] 前導任务\n\n## 1. 甲\n\n- [ ] 1.1 a\n"} />);
     expect(container.querySelectorAll("[data-task-group]")).toHaveLength(1);
-    expect(screen.getByText("前導任務").closest("[data-task-group]")).toBeNull();
+    expect(screen.getByText("前導任务").closest("[data-task-group]")).toBeNull();
   });
 
   it("唯讀時列尾鈕可用、勾選框 disabled", () => {
     const { container } = render(<TaskList markdown={LAYERED} readOnly />);
-    expect((screen.getByRole("checkbox", { name: "任務 1" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "任务 1" }) as HTMLButtonElement).disabled).toBe(true);
     const btn = container.querySelector("[data-task-expand]") as HTMLButtonElement;
     expect(btn.disabled).toBe(false);
     const before = btn.getAttribute("aria-expanded");
@@ -363,7 +375,7 @@ describe("TaskList 群組卡與三層任務列", () => {
 
   it("拖曳時浮起的列只畫標題層：原列展開中，浮起列也不帶內文與驗證", async () => {
     render(<TaskList markdown={LAYERED} onToggle={vi.fn()} onReorder={vi.fn()} />);
-    const handle = screen.getByLabelText("拖曳任務 1");
+    const handle = screen.getByLabelText("拖拽任务 1");
     handle.focus();
     fireEvent.keyDown(handle, { code: "Space", key: " " });
     // 浮起列與原列同時在畫面上：1.1 的標題有兩份，內文與驗證仍只有原列那一份。
@@ -381,14 +393,14 @@ describe("TaskList 群組卡與三層任務列", () => {
     screen.getByText(title).closest("[data-task-title-row]")!.querySelector("[data-task-expand]");
   const expandedOf = (title: string) => expandBtn(title)?.getAttribute("aria-expanded") ?? null;
   const clickExpand = (title: string) => fireEvent.click(expandBtn(title)!);
-  /** 任務行：行文、勾選狀態與穩定 ID（行尾註解格式同本檔任務）。 */
+  /** 项任务行：行文、勾選狀態與穩定 ID（行尾註解格式同本檔任务）。 */
   type Row = { line: string; done: boolean; id?: string };
-  const t31 = (done: boolean): Row => ({ line: "3.1 甲任務：甲內文", done, id: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA1" });
-  const t32 = (done: boolean): Row => ({ line: "3.2 乙任務：乙內文", done, id: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA2" });
-  const t33 = (done: boolean): Row => ({ line: "3.3 丙任務", done, id: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA3" });
-  const t34 = (done: boolean): Row => ({ line: "3.4 丁任務：丁內文", done, id: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA4" });
+  const t31 = (done: boolean): Row => ({ line: "3.1 甲任务：甲內文", done, id: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA1" });
+  const t32 = (done: boolean): Row => ({ line: "3.2 乙任务：乙內文", done, id: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA2" });
+  const t33 = (done: boolean): Row => ({ line: "3.3 丙任务", done, id: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA3" });
+  const t34 = (done: boolean): Row => ({ line: "3.4 丁任务：丁內文", done, id: "tsk_01ARZ3NDEKTSV4RRFFQ69G5FA4" });
   const withoutId = (row: Row): Row => ({ ...row, id: undefined });
-  /** 一個群組的 markdown；跨群組的題目串接多段。 */
+  /** 一個分组的 markdown；跨分组的題目串接多段。 */
   const group = (heading: string, ...rows: Row[]) =>
     `## ${heading}\n\n` +
     rows.map((r) => `- [${r.done ? "x" : " "}] ${r.line}${r.id ? ` <!-- speclink-task:${r.id} -->` : ""}\n`).join("") +
@@ -397,73 +409,73 @@ describe("TaskList 群組卡與三層任務列", () => {
 
   it.each([
     ["可寫", false],
-    ["唯讀", true],
+    ["只读", true],
   ])("%s：依勾選狀態決定預設展開——未勾展開、已勾收合、無內文沒有列尾鈕", (_label, readOnly) => {
     render(<TaskList markdown={group("3. 丙", t31(false), t32(true), t33(false))} onToggle={vi.fn()} readOnly={readOnly} />);
-    expect(expandedOf("甲任務")).toBe("true");
+    expect(expandedOf("甲任务")).toBe("true");
     expect(screen.getByText("甲內文")).toBeTruthy();
-    expect(expandedOf("乙任務")).toBe("false");
+    expect(expandedOf("乙任务")).toBe("false");
     expect(screen.queryByText("乙內文")).toBeNull();
-    expect(expandedOf("丙任務")).toBeNull();
+    expect(expandedOf("丙任务")).toBeNull();
   });
 
   it("勾選狀態改變時展開跟著翻（列勾選、工具列批次、寫回回滾與重新載入都以新 markdown 重繪）", () => {
     const { rerender } = render(list(group("3. 丙", t31(false), t32(true), t33(false))));
-    expect(expandedOf("甲任務")).toBe("true");
+    expect(expandedOf("甲任务")).toBe("true");
     rerender(list(group("3. 丙", t31(true), t32(true), t33(false))));
-    expect(expandedOf("甲任務")).toBe("false");
+    expect(expandedOf("甲任务")).toBe("false");
     expect(screen.queryByText("甲內文")).toBeNull();
     rerender(list(group("3. 丙", t31(false), t32(true), t33(false))));
-    expect(expandedOf("甲任務")).toBe("true");
+    expect(expandedOf("甲任务")).toBe("true");
     rerender(list(group("3. 丙", t31(true), t32(true), t33(true))));
-    expect([expandedOf("甲任務"), expandedOf("乙任務"), expandedOf("丙任務")]).toEqual(["false", "false", null]);
+    expect([expandedOf("甲任务"), expandedOf("乙任务"), expandedOf("丙任务")]).toEqual(["false", "false", null]);
     rerender(list(group("3. 丙", t31(false), t32(false), t33(false))));
-    expect([expandedOf("甲任務"), expandedOf("乙任務"), expandedOf("丙任務")]).toEqual(["true", "true", null]);
+    expect([expandedOf("甲任务"), expandedOf("乙任务"), expandedOf("丙任务")]).toEqual(["true", "true", null]);
   });
 
   it("手動展開收合維持到勾選狀態改變：重新載入與組內排序不重設，跟著穩定 ID 走", () => {
     const { rerender, unmount } = render(list(group("3. 丙", t31(false), t32(true), t34(false))));
-    clickExpand("甲任務");
-    clickExpand("乙任務");
-    expect([expandedOf("甲任務"), expandedOf("乙任務")]).toEqual(["false", "true"]);
+    clickExpand("甲任务");
+    clickExpand("乙任务");
+    expect([expandedOf("甲任务"), expandedOf("乙任务")]).toEqual(["false", "true"]);
     // 別的任務勾選狀態改變而重新載入：兩列的手動選擇不變。
     rerender(list(group("3. 丙", t31(false), t32(true), t34(true))));
-    expect([expandedOf("甲任務"), expandedOf("乙任務"), expandedOf("丁任務")]).toEqual(["false", "true", "false"]);
+    expect([expandedOf("甲任务"), expandedOf("乙任务"), expandedOf("丁任务")]).toEqual(["false", "true", "false"]);
     // 組內排序後（穩定 ID 不變）手動選擇跟著各自的任務。
     rerender(list(group("3. 丙", t32(true), t31(false), t34(true))));
-    expect([expandedOf("甲任務"), expandedOf("乙任務")]).toEqual(["false", "true"]);
+    expect([expandedOf("甲任务"), expandedOf("乙任务")]).toEqual(["false", "true"]);
     // 勾選狀態一變，手動選擇就作廢。只翻一次時手動選擇剛好等於新的預設、分不出來，
     // 所以兩列都來回翻一次再斷言：手動選擇還在的話，甲會停在收合、乙會停在展開。
     rerender(list(group("3. 丙", t32(false), t31(true), t34(true))));
     rerender(list(group("3. 丙", t32(true), t31(false), t34(true))));
-    expect([expandedOf("甲任務"), expandedOf("乙任務")]).toEqual(["true", "false"]);
+    expect([expandedOf("甲任务"), expandedOf("乙任务")]).toEqual(["true", "false"]);
     // 離開再回來：依勾選狀態重新決定。
-    clickExpand("乙任務");
-    expect(expandedOf("乙任務")).toBe("true");
+    clickExpand("乙任务");
+    expect(expandedOf("乙任务")).toBe("true");
     unmount();
     render(list(group("3. 丙", t32(true), t31(false), t34(true))));
-    expect(expandedOf("乙任務")).toBe("false");
+    expect(expandedOf("乙任务")).toBe("false");
   });
 
   it("手動選擇不因群組卡重建而重設：拖到別的群組、前面的群組增減一行", () => {
     const { rerender } = render(list(group("2. 乙組", t31(false)) + group("3. 丙組", t32(true), t34(false))));
-    clickExpand("甲任務");
-    clickExpand("乙任務");
+    clickExpand("甲任务");
+    clickExpand("乙任务");
     // 甲任務拖到丙組：甲換了群組卡，丙組卡頭在清單裡的位置也跟著位移。
     rerender(list(group("2. 乙組") + group("3. 丙組", t32(true), t31(false), t34(false))));
-    expect([expandedOf("甲任務"), expandedOf("乙任務"), expandedOf("丁任務")]).toEqual(["false", "true", "true"]);
+    expect([expandedOf("甲任务"), expandedOf("乙任务"), expandedOf("丁任务")]).toEqual(["false", "true", "true"]);
     // 外部重新載入在前面的群組加一行：後面群組卡的位置位移。
     rerender(list(group("2. 乙組", t33(false)) + group("3. 丙組", t32(true), t31(false), t34(false))));
-    expect([expandedOf("甲任務"), expandedOf("乙任務")]).toEqual(["false", "true"]);
+    expect([expandedOf("甲任务"), expandedOf("乙任务")]).toEqual(["false", "true"]);
   });
 
   it("沒有穩定 ID 的任務以序數識別：排序後手動選擇留在原位置", () => {
     const { rerender } = render(list(group("3. 丙", withoutId(t31(false)), withoutId(t32(false)))));
-    clickExpand("甲任務");
-    expect([expandedOf("甲任務"), expandedOf("乙任務")]).toEqual(["false", "true"]);
+    clickExpand("甲任务");
+    expect([expandedOf("甲任务"), expandedOf("乙任务")]).toEqual(["false", "true"]);
     rerender(list(group("3. 丙", withoutId(t32(false)), withoutId(t31(false)))));
     // 第 1 個位置（現在是乙任務）留著收合，甲任務回到依勾選狀態決定。
-    expect([expandedOf("乙任務"), expandedOf("甲任務")]).toEqual(["false", "true"]);
+    expect([expandedOf("乙任务"), expandedOf("甲任务")]).toEqual(["false", "true"]);
   });
 });
 
@@ -471,7 +483,7 @@ describe("TaskList 群組卡與三層任務列", () => {
 describe("TaskList 定位（locate）", () => {
   it.each([
     ["可寫", false],
-    ["唯讀", true],
+    ["只读", true],
   ])("%s：locate 命中時捲到該列、短暫高亮並回報完成，勾選不變", (_label, readOnly) => {
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
@@ -492,8 +504,8 @@ describe("TaskList 定位（locate）", () => {
 describe("TaskList 勾選框主題化", () => {
   it("勾選框為 checkbox 角色的非 input 元素，aria-checked 反映完成態", () => {
     render(<TaskList markdown={MD} onToggle={vi.fn()} />);
-    const first = screen.getByRole("checkbox", { name: "任務 1" });
-    const second = screen.getByRole("checkbox", { name: "任務 2" });
+    const first = screen.getByRole("checkbox", { name: "任务 1" });
+    const second = screen.getByRole("checkbox", { name: "任务 2" });
     expect(first.tagName).not.toBe("INPUT");
     expect(first.getAttribute("aria-checked")).toBe("false");
     expect(second.getAttribute("aria-checked")).toBe("true");
@@ -502,7 +514,7 @@ describe("TaskList 勾選框主題化", () => {
   it("空白鍵切換觸發與點擊相同的 onToggle", async () => {
     const onToggle = vi.fn();
     render(<TaskList markdown={MD} onToggle={onToggle} />);
-    const first = screen.getByRole("checkbox", { name: "任務 1" });
+    const first = screen.getByRole("checkbox", { name: "任务 1" });
     // 主題化原語（button 元素）——原生 input 在此守衛即紅。
     expect(first.tagName).not.toBe("INPUT");
     first.focus();
@@ -516,7 +528,7 @@ describe("TaskList 勾選框主題化", () => {
   it("readOnly 時勾選框不可互動", () => {
     const onToggle = vi.fn();
     render(<TaskList markdown={MD} readOnly onToggle={onToggle} />);
-    const first = screen.getByRole("checkbox", { name: "任務 1" });
+    const first = screen.getByRole("checkbox", { name: "任务 1" });
     expect(first.tagName).not.toBe("INPUT");
     expect((first as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(first);
@@ -532,12 +544,12 @@ describe("TaskList 整列可點", () => {
   it.each([
     ["可拖排", true],
     ["無拖排", false],
-  ])("%s：點任務文字呼叫 onToggle 一次，效果與點勾選框相同", (_label, sortable) => {
+  ])("%s：點任务文字呼叫 onToggle 一次，效果與點勾選框相同", (_label, sortable) => {
     const onToggle = vi.fn();
     render(<TaskList markdown={MD} onToggle={onToggle} onReorder={sortable ? vi.fn() : undefined} />);
     const row = rowOf("first");
     expect(row).toBeTruthy();
-    const checkbox = screen.getByRole("checkbox", { name: "任務 1" });
+    const checkbox = screen.getByRole("checkbox", { name: "任务 1" });
     expect(row.htmlFor).toBe(checkbox.id);
     expect(row.className).toContain("cursor-(--cursor-interaction)");
     expect(row.className).toContain("hover:bg-foreground/5");
@@ -549,7 +561,7 @@ describe("TaskList 整列可點", () => {
   it("點拖曳把手不切換", () => {
     const onToggle = vi.fn();
     render(<TaskList markdown={MD} onToggle={onToggle} onReorder={vi.fn()} />);
-    const handle = screen.getByLabelText("拖曳任務 1");
+    const handle = screen.getByLabelText("拖拽任务 1");
     fireEvent.pointerDown(handle);
     fireEvent.click(handle);
     expect(onToggle).not.toHaveBeenCalled();
@@ -578,7 +590,7 @@ describe("TaskList 整列可點", () => {
     expect(row.htmlFor).toBe("");
     expect(row.className).toContain("cursor-default");
     fireEvent.click(screen.getByText("first"));
-    fireEvent.click(screen.getByRole("checkbox", { name: "任務 1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "任务 1" }));
     expect(onToggle).not.toHaveBeenCalled();
   });
 
@@ -586,23 +598,23 @@ describe("TaskList 整列可點", () => {
     render(<TaskList markdown={MD} onToggle={vi.fn()} onReorder={vi.fn()} />);
     const row = rowOf("first");
     expect(row.getAttribute("aria-roledescription")).toBeNull();
-    expect(screen.getByLabelText("拖曳任務 1").getAttribute("aria-roledescription")).toBe("sortable");
+    expect(screen.getByLabelText("拖拽任务 1").getAttribute("aria-roledescription")).toBe("sortable");
   });
 
   it("有寫入能力時工具列附灰字提示；沒有把手時不提把手；唯讀時沒有", () => {
     const { unmount } = render(
       <TaskList markdown={MD} onToggle={vi.fn()} onReorder={vi.fn()} onSetAll={vi.fn()} />,
     );
-    const hint = screen.getByText("點整列即可勾選；拖曳把手改順序");
+    const hint = screen.getByText("点击整行即可勾选；拖拽手柄调整顺序");
     expect(hint.className).toContain("text-muted-foreground");
     expect(hint.className).toContain("text-xs");
     unmount();
     const plain = render(<TaskList markdown={MD} onToggle={vi.fn()} onSetAll={vi.fn()} />);
-    expect(screen.getByText("點整列即可勾選")).toBeTruthy();
+    expect(screen.getByText("点击整行即可勾选")).toBeTruthy();
     expect(screen.queryByText(/拖曳把手/)).toBeNull();
     plain.unmount();
     render(<TaskList markdown={MD} readOnly />);
-    expect(screen.queryByText(/點整列即可勾選/)).toBeNull();
+    expect(screen.queryByText(/点击整行即可勾选/)).toBeNull();
   });
 
   it.each([
@@ -614,7 +626,7 @@ describe("TaskList 整列可點", () => {
     const selection = vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "first" } as Selection);
     fireEvent.click(screen.getByText("first"));
     expect(onToggle).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "任務 1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "任务 1" }));
     expect(onToggle).toHaveBeenCalledTimes(1);
     selection.mockRestore();
   });
@@ -642,7 +654,7 @@ describe("TaskList 整列可點", () => {
       <TaskList markdown={MD} onToggle={vi.fn()} onReorder={vi.fn()} onDragActiveChange={onDragActiveChange} />,
     );
     expect(fireEvent.keyDown(window, { key: "Escape" })).toBe(true);
-    const handle = screen.getByLabelText("拖曳任務 1");
+    const handle = screen.getByLabelText("拖拽任务 1");
     handle.focus();
     fireEvent.keyDown(handle, { code: "Space", key: " " });
     expect(onDragActiveChange).toHaveBeenLastCalledWith(true);
@@ -657,7 +669,7 @@ describe("TaskList 工具列", () => {
     render(<TaskList markdown={MD} onSetAll={onSetAll} />);
     fireEvent.click(screen.getByRole("button", { name: "全部已完成" }));
     expect(onSetAll).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByRole("button", { name: "重置任務" }));
+    fireEvent.click(screen.getByRole("button", { name: "重置任务" }));
     expect(onSetAll).toHaveBeenCalledWith(false);
   });
 
@@ -665,21 +677,21 @@ describe("TaskList 工具列", () => {
     const allDone = "## 1. G\n\n- [x] 1.1 a\n- [x] 1.2 b\n";
     render(<TaskList markdown={allDone} onSetAll={vi.fn()} />);
     expect((screen.getByRole("button", { name: "全部已完成" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /下一個未完成/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "重置任務" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: /下一个未完成/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "重置任务" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("readOnly hides the toolbar", () => {
     render(<TaskList markdown={MD} readOnly />);
     expect(screen.queryByRole("button", { name: "全部已完成" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "重置任務" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "重置任务" })).toBeNull();
   });
 
   it("下一個未完成 scrolls the first unchecked task into view and highlights it", () => {
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
     render(<TaskList markdown={MD} onSetAll={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: /下一個未完成/ }));
+    fireEvent.click(screen.getByRole("button", { name: /下一个未完成/ }));
     expect(scrollSpy).toHaveBeenCalled();
     // 第一個未完成＝任務 1（1.1 first），其列帶短暫高亮標記。
     const row = screen.getByText("first").closest("[data-highlight]");
@@ -787,13 +799,13 @@ describe("stable task IDs", () => {
     const stamped = render(<TaskList markdown={MD_IDS} onToggle={onToggle} />);
     expect(screen.getByText("first")).toBeTruthy();
     expect(document.body.textContent).not.toContain("speclink-task");
-    fireEvent.click(screen.getByRole("checkbox", { name: "任務 1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "任务 1" }));
     expect(onToggle).toHaveBeenCalledWith(1, true, TID_A);
     stamped.unmount();
     // 無 ID 任務：stableId 缺席 → ordinal 相容路徑。
     const bare = vi.fn();
     render(<TaskList markdown={"- [ ] 1.1 solo\n"} onToggle={bare} />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "任務 1" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "任务 1" }));
     expect(bare).toHaveBeenCalledWith(1, true, undefined);
   });
 
@@ -805,9 +817,98 @@ describe("stable task IDs", () => {
   // spec task-identity Scenario「標記前綴剝離且寫回保留」：顯示剝離只影響呈現,
   // 寫回是行級改寫——`[M] ` 前綴在檔案裡原樣留著。
   it("setTaskMark 保留行首標記前綴原文", () => {
-    expect(setTaskMark("- [ ] [M] 手動驗證匯入結果\n", 1, true)).toBe(
-      "- [x] [M] 手動驗證匯入結果\n",
+    expect(setTaskMark("- [ ] [M] 手动验证匯入結果\n", 1, true)).toBe(
+      "- [x] [M] 手动验证匯入結果\n",
     );
-    expect(setTaskMark("- [x] [P] 舊任務\n", 1, false)).toBe("- [ ] [P] 舊任務\n");
+    expect(setTaskMark("- [x] [P] 舊任务\n", 1, false)).toBe("- [ ] [P] 舊任务\n");
+  });
+});
+
+// add-herd-side-detail design D2：一欄版面的收合與標記；都沒給時和以前相同。
+describe("做完的群組收成一行", () => {
+  const DONE_FIRST =
+    "## 1. 資料\n\n- [x] 1.1 建立資料表\n- [x] 1.2 搬資料\n- [x] 1.3 補索引\n\n## 2. 匯出\n\n- [x] 2.1 分批\n- [ ] 2.2 下載\n";
+  const group = (name: string) => screen.getByText(name).closest("[data-task-group]") as HTMLElement;
+  const fold = (name: string) => within(group(name)).queryByRole("button", { name: new RegExp(name) });
+
+  it("做完的那一組是一行，寫出名稱與 3/3；沒做完的展開，也沒有收合鈕", () => {
+    render(<TaskList markdown={DONE_FIRST} collapseDone />);
+    expect(fold("資料")!.getAttribute("aria-expanded")).toBe("false");
+    expect(group("資料").textContent).toBe("1資料3/3");
+    expect(screen.queryByText("建立資料表")).toBeNull();
+    expect(fold("匯出")).toBeNull();
+    expect(screen.getByText("下載")).toBeTruthy();
+  });
+
+  it("打開後記住：內容更新後仍開著，也可以再收起來", () => {
+    const view = render(<TaskList markdown={DONE_FIRST} collapseDone />);
+    fireEvent.click(fold("資料")!);
+    expect(screen.getByText("建立資料表")).toBeTruthy();
+    view.rerender(<TaskList markdown={DONE_FIRST.replace("[ ] 2.2", "[x] 2.2")} collapseDone />);
+    expect(fold("資料")!.getAttribute("aria-expanded")).toBe("true");
+    // 剛做完的那一組收成一行。
+    expect(fold("匯出")!.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(fold("資料")!);
+    expect(screen.queryByText("建立資料表")).toBeNull();
+  });
+
+  it("可以拖排時也一樣，卡頭仍是落點", () => {
+    render(<TaskList markdown={DONE_FIRST} collapseDone onReorder={vi.fn()} />);
+    expect(fold("資料")!.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByLabelText("拖拽任务 1")).toBeNull();
+    expect(screen.getByLabelText("拖拽任务 5")).toBeTruthy();
+  });
+
+  it("用鍵盤勾掉群組的最後一項：那一組收成一行，焦點到打開它的按鈕；沒有收起來時焦點留在勾選框", () => {
+    const Page = () => {
+      const [markdown, setMarkdown] = useState(DONE_FIRST);
+      return <TaskList markdown={markdown} collapseDone onToggle={(n, done) => setMarkdown((md) => setTaskMark(md, n, done)!)} />;
+    };
+    render(<Page />);
+    const box = (n: number) => screen.getByRole("checkbox", { name: `任务 ${n}` });
+    box(4).focus();
+    fireEvent.click(box(4));
+    expect(document.activeElement).toBe(box(4));
+    fireEvent.click(box(4));
+    box(5).focus();
+    fireEvent.click(box(5));
+    expect(document.activeElement).toBe(fold("匯出"));
+    // 誤勾時按一下就打開，可以取消。
+    fireEvent.click(fold("匯出")!);
+    fireEvent.click(box(5));
+    expect(fold("匯出")).toBeNull();
+  });
+
+  it("沒有給時做完的群組照舊展開，沒有收合鈕", () => {
+    render(<TaskList markdown={DONE_FIRST} />);
+    expect(fold("資料")).toBeNull();
+    expect(screen.getByText("建立資料表")).toBeTruthy();
+  });
+});
+
+describe("藏起來的任務清單", () => {
+  it("按 n 不會跳到藏起來的那一項", () => {
+    const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+    const { rerender } = render(<div hidden><TaskList markdown={MD} /></div>);
+    fireEvent.keyDown(window, { key: "n" });
+    expect(seen).not.toHaveBeenCalled();
+    rerender(<div><TaskList markdown={MD} /></div>);
+    fireEvent.keyDown(window, { key: "n" });
+    expect(seen).toHaveBeenCalledTimes(1);
+    seen.mockRestore();
+  });
+});
+
+describe("正在做的那一列", () => {
+  it("標籤只在指定的那一列；換到下一項時跟著移動，沒給時沒有", () => {
+    const { container, rerender } = render(<TaskList markdown={MD} working={{ ordinal: 1, label: "t17p 正在做" }} />);
+    const marked = () => [...container.querySelectorAll("[data-task-working]")].map((one) => one.closest("label")!.textContent);
+    expect(marked()).toHaveLength(1);
+    expect(marked()[0]).toContain("first");
+    expect(marked()[0]).toContain("t17p 正在做");
+    rerender(<TaskList markdown={MD} working={{ ordinal: 3, label: "t17p 正在做" }} />);
+    expect(marked()[0]).toContain("third");
+    rerender(<TaskList markdown={MD} />);
+    expect(marked()).toEqual([]);
   });
 });

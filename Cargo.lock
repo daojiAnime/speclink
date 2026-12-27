@@ -4744,8 +4744,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "speclink-checkout"
+version = "0.25.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "speclink-core",
+ "speclink-fs",
+ "speclink-host",
+ "speclink-protocol",
+ "speclink-remote",
+ "speclink-verbs",
+]
+
+[[package]]
 name = "speclink-cli"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4755,6 +4769,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "speclink-checkout",
  "speclink-core",
  "speclink-fs",
  "speclink-host",
@@ -4767,7 +4782,7 @@ dependencies = [
 
 [[package]]
 name = "speclink-core"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4781,14 +4796,14 @@ dependencies = [
 
 [[package]]
 name = "speclink-desktop"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "axum",
  "block2",
  "chrono",
- "notify-debouncer-mini",
  "objc2",
  "objc2-app-kit",
+ "percent-encoding",
  "serde",
  "serde_json",
  "speclink-core",
@@ -4818,9 +4833,10 @@ dependencies = [
 
 [[package]]
 name = "speclink-desktop-core"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "chrono",
+ "notify-debouncer-mini",
  "regex",
  "rusqlite",
  "serde",
@@ -4833,15 +4849,52 @@ dependencies = [
 
 [[package]]
 name = "speclink-fs"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "speclink-core",
 ]
 
 [[package]]
+name = "speclink-herd"
+version = "0.25.0"
+dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde_json",
+ "speclink-herd-core",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-deep-link",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "speclink-herd-core"
+version = "0.25.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "semver",
+ "serde",
+ "serde_json",
+ "speclink-core",
+ "speclink-desktop-core",
+ "tempfile",
+ "ureq",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "speclink-host"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4859,25 +4912,28 @@ dependencies = [
 
 [[package]]
 name = "speclink-node"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "napi",
  "napi-build",
  "napi-derive",
+ "percent-encoding",
  "serde",
  "serde_json",
+ "speclink-checkout",
  "speclink-core",
  "speclink-fs",
  "speclink-host",
  "speclink-protocol",
+ "speclink-remote",
  "speclink-store-port",
  "speclink-verbs",
 ]
 
 [[package]]
 name = "speclink-protocol"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "schemars 1.2.1",
  "serde",
@@ -4886,7 +4942,7 @@ dependencies = [
 
 [[package]]
 name = "speclink-remote"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4916,7 +4972,7 @@ dependencies = [
 
 [[package]]
 name = "speclink-server"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4949,14 +5005,14 @@ dependencies = [
 
 [[package]]
 name = "speclink-store-port"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "speclink-store-port-fs"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "fs4",
  "serde_json",
@@ -4966,7 +5022,7 @@ dependencies = [
 
 [[package]]
 name = "speclink-store-port-postgres"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "postgres",
  "serde_json",
@@ -4975,7 +5031,7 @@ dependencies = [
 
 [[package]]
 name = "speclink-store-port-sqlite"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "rusqlite",
  "serde_json",
@@ -4985,7 +5041,7 @@ dependencies = [
 
 [[package]]
 name = "speclink-verbs"
-version = "0.20.0"
+version = "0.25.0"
 dependencies = [
  "clap",
  "serde",

@@ -43,6 +43,8 @@ impl From<&ArchiveArgs> for speclink_core::archive::ArchiveOptions {
             mark_tasks_complete: a.mark_tasks_complete,
             carry_review: a.carry_review,
             carry_verify: a.carry_verify,
+            // No argv form: only a host gives fields to merge at an archive.
+            fields: Default::default(),
         }
     }
 }
@@ -71,8 +73,13 @@ pub struct ClaimArgs {
 }
 
 impl ArchiveArgs {
+    /// Whether this archives several changes, one after the other.
+    pub fn is_bulk(&self) -> bool {
+        self.all || self.changes.len() > 1
+    }
+
     /// One change's archive under these flags — the single command, and each
-    /// step of the CLI's bulk loop.
+    /// step of the bulk loop.
     /// The flags come from the one `ArchiveOptions` mapping above.
     pub fn archive_command(&self, change: Option<String>) -> Command {
         let speclink_core::archive::ArchiveOptions {
@@ -81,6 +88,7 @@ impl ArchiveArgs {
             mark_tasks_complete,
             carry_review,
             carry_verify,
+            fields: _,
         } = self.into();
         Command::Archive { change, skip_specs, no_validate, mark_tasks_complete, carry_review, carry_verify }
     }
@@ -90,7 +98,7 @@ impl ToCommand for ArchiveArgs {
     /// One engine command archives one change: several names or `--all` run
     /// as the caller's loop of single archives.
     fn to_command(&self, _inputs: VerbInputs) -> Result<CommandTarget, CommandError> {
-        if self.all || self.changes.len() > 1 {
+        if self.is_bulk() {
             return Err(CommandError::new(
                 ErrorCode::InvalidArgv,
                 "archive converts one change to one command — several changes or --all run one archive per change",

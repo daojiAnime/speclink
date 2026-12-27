@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Archive, ChevronRight, MessageSquareText } from "lucide-react";
 
 import type { ArchivedItem, ChangeItem, DiscussionItem, SearchHit } from "../adapter";
-import { cardDndId } from "../boardDnd";
+import { cardDndId, SORTABLE_CARD } from "../boardDnd";
 import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { changeStage, DISCUSSION_TONE, STAGE_BADGE } from "../stage";
@@ -13,12 +13,14 @@ import { Button } from "./ui/button";
 import { BoardColumn, type ColumnTone } from "./BoardColumn";
 import { ColumnLoadFailed, ColumnSkeleton } from "./skeletons";
 import { Card, CardContent, CardHeader } from "./ui/card";
-import { CardNameRow } from "./CardNameRow";
+import { CardFooterSlot } from "./CardFooterSlot";
+import { CardNameRow, type CardNameOptions } from "./CardNameRow";
 import { HighlightText } from "./HighlightText";
+import { IconStamp } from "./IconStamp";
 import { LastUpdated } from "./LastUpdated";
 import { ImproveStamp } from "./ImproveStamp";
 import { isImproveKind } from "./improveStyle";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
+import { TooltipProvider } from "./ui/tooltip";
 import { CopyButton, REVEAL_ON_HOVER } from "./CopyButton";
 
 /**
@@ -61,8 +63,12 @@ interface DiscussionColumnBaseProps {
   /** 已封存 change 清單（chips 已封存態派生）。 */
   archived: ArchivedItem[];
   onOpenDiscussion?: (slug: string) => void;
-  /** concluded 卡的封存動詞（app 端接確認流程）。轉為變更（promote）已自 GUI 撤除。 */
+  /** concluded 卡的封存動詞（app 端接確認流程；未提供時不渲染封存鈕）。轉為變更（promote）已自 GUI 撤除。 */
   onArchiveDiscussion?: (slug: string) => void;
+  /** 欄標題上、計數右邊的動作。 */
+  action?: ReactNode;
+  /** 全卡最下面由宿主提供的內容；「已轉出」細列沒有。 */
+  renderDiscussionFooter?: (discussion: DiscussionItem) => ReactNode;
   /**
    * 欄內拖排（design D6）：true 時全卡（open／concluded）掛 sortable——
    * 需在宿主的 DndContext 內；promoted 收合列是衍生樹檢視，不參與拖排。
@@ -112,10 +118,12 @@ const STATUS_BADGE: Record<string, { labelKey: string; cls: string }> = {
  * 全卡的狀態標：尚無結論（concluded 為 false）的 promoted 卡標「已轉出・尚無結論」；
  * 其餘還留在上區的 promoted 卡只可能是被 hold 留下的（判準與收合列同一份），
  * 換標為「已轉出・保留中」、色系不變。非 promoted 態沿狀態表。
+ * 收合列的討論在看板上是細列，不走這裡；看板以外的清單用全卡時標「已轉出」。
  */
 function statusBadge(d: DiscussionItem): { labelKey: string; cls: string } {
   const base = STATUS_BADGE[d.status] ?? STATUS_BADGE.open;
-  if (d.status === "promoted" && d.concluded !== false && !isCollapsedPromoted(d)) {
+  if (isCollapsedPromoted(d)) return { ...STATUS_BADGE.concluded, labelKey: "ddrawer.stationPromoted" };
+  if (d.status === "promoted" && d.concluded !== false) {
     return { ...base, labelKey: "discussion.statusPromotedHeld" };
   }
   return base;
@@ -139,12 +147,17 @@ export function DiscussionCard({
   highlight,
   hit,
   floating,
+  footer,
+  nameActions,
+  opensFromName,
 }: {
   d: DiscussionItem;
   hit?: SearchHit;
+  footer?: ReactNode;
   /** 拖曳時浮起的複本：不顯示最後更新。 */
   floating?: boolean;
-} & Pick<DiscussionColumnProps, "onOpenDiscussion" | "onArchiveDiscussion" | "highlight">) {
+} & CardNameOptions &
+  Pick<DiscussionColumnProps, "onOpenDiscussion" | "onArchiveDiscussion" | "highlight">) {
   const { t, tn } = useI18n();
   const badge = statusBadge(d);
   return (
@@ -158,7 +171,13 @@ export function DiscussionCard({
       <CardHeader className="p-3 flex-row items-start gap-1.5">
         {/* slug（檔名）為標題——CLI 動詞把手，等寬強調；topic 降為卡身描述（LANGUAGE.md
             受控例外）。名稱列與變更卡共用（骨架統一）。 */}
-        <CardNameRow text={d.slug} copyLabel={t("discussion.copySlug")} highlight={highlight} />
+        <CardNameRow
+          text={d.slug}
+          copyLabel={t("discussion.copySlug")}
+          highlight={highlight}
+          nameActions={nameActions}
+          opensFromName={opensFromName}
+        />
         <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
           {t(badge.labelKey)}
         </span>
@@ -168,17 +187,12 @@ export function DiscussionCard({
         {/* 建立者圓點（anatomy 識別列右端）：全名進 tooltip、卡面不直出——與變更卡同款。 */}
         {d.createdBy && (
           <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span
-                  aria-label={d.createdBy}
-                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-bold text-muted-foreground"
-                >
-                  {d.createdBy.charAt(0).toUpperCase()}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{d.createdBy}</TooltipContent>
-            </Tooltip>
+            <IconStamp
+              label={d.createdBy}
+              className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-bold text-muted-foreground"
+            >
+              {d.createdBy.charAt(0).toUpperCase()}
+            </IconStamp>
           </TooltipProvider>
         )}
       </CardHeader>
@@ -197,7 +211,7 @@ export function DiscussionCard({
           )}
         </div>
         {/* stopPropagation 掛在按鈕自身而非整列：鈕旁空白仍冒泡開討論抽屜。 */}
-        {d.status === "concluded" && (
+        {d.status === "concluded" && onArchiveDiscussion && (
           <div className="flex gap-1.5">
             <Button
               variant="outline"
@@ -205,7 +219,7 @@ export function DiscussionCard({
               className="h-6 gap-1 px-2 text-xs"
               onClick={(e) => {
                 e.stopPropagation();
-                onArchiveDiscussion?.(d.slug);
+                onArchiveDiscussion(d.slug);
               }}
             >
               <Archive className="h-3 w-3" /> {t("common.archive")}
@@ -225,6 +239,7 @@ export function DiscussionCard({
             </span>
           </div>
         )}
+        <CardFooterSlot>{footer}</CardFooterSlot>
       </CardContent>
     </Card>
   );
@@ -234,13 +249,14 @@ export function DiscussionCard({
 function SortableDiscussionCard({
   d,
   ...rest
-}: { d: DiscussionItem; hit?: SearchHit } & Pick<
+}: { d: DiscussionItem; hit?: SearchHit; footer?: ReactNode } & Pick<
   DiscussionColumnProps,
   "onOpenDiscussion" | "onArchiveDiscussion" | "highlight"
 >) {
   const { t } = useI18n();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: cardDndId("discussion", d.slug),
+    attributes: SORTABLE_CARD,
   });
   return (
     <div
@@ -330,6 +346,8 @@ export function DiscussionColumn({
   archived,
   onOpenDiscussion,
   onArchiveDiscussion,
+  action,
+  renderDiscussionFooter,
   sortable,
   highlight,
   fulltextHits,
@@ -361,6 +379,7 @@ export function DiscussionColumn({
         hit={hitBySlug.get(d.slug)}
         onOpenDiscussion={onOpenDiscussion}
         onArchiveDiscussion={onArchiveDiscussion}
+        footer={renderDiscussionFooter?.(d)}
       />
     ) : (
       <DiscussionCard
@@ -370,6 +389,7 @@ export function DiscussionColumn({
         hit={hitBySlug.get(d.slug)}
         onOpenDiscussion={onOpenDiscussion}
         onArchiveDiscussion={onArchiveDiscussion}
+        footer={renderDiscussionFooter?.(d)}
       />
     ),
   );
@@ -380,6 +400,7 @@ export function DiscussionColumn({
       title={t("discussion.heading")}
       tone={DISCUSSION_COLUMN_TONE}
       count={loading || loadFailed ? null : full.length}
+      trailing={action}
       empty={
         !loading && !loadFailed && full.length === 0 && promoted.length === 0
           ? t("discussion.none")

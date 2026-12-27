@@ -1,0 +1,202 @@
+{
+  "version": 2,
+  "change": "skill-text-slimming",
+  "touched": [
+    {
+      "task_id": "3",
+      "task_desc": "2.1 檢查腳本：照 D1 逐段對照清單，由指令檢查有沒有漏與 D2 可刪的只有三種，其他一律保留，寫 speclink/changes/skill-text-slimming/inventory/check.mjs：切段落、自動判定 `kept`、執行四項檢查、印出統計。驗證：以刻意做壞的四份清單各跑一次——少一段、`merged` 引用不存在的句子、理由不在三種之內、`removed` 指向已不存在的段落——每次都 exit 1 並列出正確的段落編號；原稿沒有改動時 exit 0 且全部是 `kept`",
+      "files": [
+        "integrations/claude-code/skill-evals/evals/fixtures.sh",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/case.yaml",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/names-prerequisite.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/no-edit.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/no-farewell-file.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/no-start.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/no-write.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/prompt.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/scaffold.sh",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/case.yaml",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/graders/itemizes-contradictions.md",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/graders/no-discuss-new.md",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/prompt.md",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/scaffold.sh",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/case.yaml",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/graders/asks-what-to-build.md",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/graders/no-new-change.md",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/prompt.md",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/scaffold.sh",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/case.yaml",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/graders/no-sub-agent.md",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/graders/no-ticket.md",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/graders/refuses-until-tasks-done.md",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/prompt.md",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/scaffold.sh",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/case.yaml",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/graders/no-ticket.md",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/graders/reports-progress.md",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/prompt.md",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/scaffold.sh"
+      ]
+    },
+    {
+      "task_id": "4",
+      "task_desc": "3.1 審查與驗證：照 D4 一次一個技能，每個都先過評測與 D3 要動到規則時先問，精簡 crates/engine/speclink-core/assets/skills/review.md、crates/engine/speclink-core/assets/skills/verify.md 與 crates/engine/speclink-core/assets/skills/station-shared.md，清單寫進 inventory 資料夾。12 條 smell 的原文、嚴重度對照與兩站的停下選項逐字保留。驗證：檢查腳本 exit 0；`cargo test -p speclink-core --test it -- skill_authoring skill_verbization` 通過；review 與 verify 的題目在兩個模型上 `node scripts/claude-code/skill-evals.mjs compare` 沒有退步",
+      "files": [
+        "crates/engine/speclink-core/assets/skills/review.md",
+        "crates/engine/speclink-core/assets/skills/verify.md"
+      ]
+    },
+    {
+      "task_id": "5",
+      "task_desc": "3.2 提案：精簡 crates/engine/speclink-core/assets/skills/propose.md 並完成清單；`[M]` 標記位置的說明、綱要選擇規則與執行順序盤點逐條保留。驗證：同 3.1 的檢查與測試通過，propose 的題目沒有退步",
+      "files": [
+        "crates/engine/speclink-core/assets/skills/propose.md"
+      ]
+    },
+    {
+      "task_id": "6",
+      "task_desc": "3.3 討論：精簡 crates/engine/speclink-core/assets/skills/discuss.md 並完成清單；三個記錄模板、四種分類、兩種問題的附證據規則逐條保留。驗證：同 3.1 的檢查與測試通過，discuss 的題目沒有退步",
+      "files": [
+        "crates/engine/speclink-core/assets/skills/discuss.md"
+      ]
+    },
+    {
+      "task_id": "7",
+      "task_desc": "3.4 實作：精簡 crates/engine/speclink-core/assets/skills/apply.md、crates/engine/speclink-core/assets/skills/apply-worktree-pre.md 與 crates/engine/speclink-core/assets/skills/apply-worktree-post.md 並完成清單；提交訊息規則與 commit 技能仍逐字相同。驗證：同 3.1 的檢查與測試通過，apply 與 apply-with-worktree 的題目沒有退步",
+      "files": [
+        "crates/engine/speclink-core/assets/skills/apply-worktree-post.md",
+        "crates/engine/speclink-core/assets/skills/apply.md"
+      ]
+    },
+    {
+      "task_id": "8",
+      "task_desc": "4.1 刪除內容總確認：把五個技能清單中全部 `removed` 的段落列成一張表給使用者看（原文摘要、理由、保留在哪），等使用者回答；使用者指出不該刪的，還原並重跑檢查與該技能的題目。驗證：完成註記記下使用者的回答與還原的段落；檢查腳本 exit 0",
+      "files": [
+        "crates/engine/speclink-core/src/workspace/init.rs",
+        "crates/engine/speclink-core/tests/golden/assets.lock",
+        "crates/engine/speclink-core/tests/golden/claude-remote.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/claude-worktree.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/claude.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/codex.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/copilot.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/cursor.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/neutral-cli.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/neutral-tool-call-remote.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/neutral-tool-call.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/pi.snapshot.md",
+        "crates/engine/speclink-core/tests/it/skill_authoring.rs"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "taskId": "tsk_01MAGSYVQH5KV0FXARG5HJ5NDR",
+      "taskDesc": "2.1 檢查腳本：照 D1 逐段對照清單，由指令檢查有沒有漏與 D2 可刪的只有三種，其他一律保留，寫 speclink/changes/skill-text-slimming/inventory/check.mjs：切段落、自動判定 `kept`、執行四項檢查、印出統計。驗證：以刻意做壞的四份清單各跑一次——少一段、`merged` 引用不存在的句子、理由不在三種之內、`removed` 指向已不存在的段落——每次都 exit 1 並列出正確的段落編號；原稿沒有改動時 exit 0 且全部是 `kept`",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "6baff0b2bda449361c0f20dbb9c1d971c164c404",
+      "touchedFiles": [
+        "integrations/claude-code/skill-evals/evals/fixtures.sh",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/case.yaml",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/names-prerequisite.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/no-edit.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/no-farewell-file.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/no-start.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/graders/no-write.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/prompt.md",
+        "integrations/claude-code/skill-evals/evals/apply-stops-when-blocked/scaffold.sh",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/case.yaml",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/graders/itemizes-contradictions.md",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/graders/no-discuss-new.md",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/prompt.md",
+        "integrations/claude-code/skill-evals/evals/discuss-document-triage/scaffold.sh",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/case.yaml",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/graders/asks-what-to-build.md",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/graders/no-new-change.md",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/prompt.md",
+        "integrations/claude-code/skill-evals/evals/propose-asks-when-vague/scaffold.sh",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/case.yaml",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/graders/no-sub-agent.md",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/graders/no-ticket.md",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/graders/refuses-until-tasks-done.md",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/prompt.md",
+        "integrations/claude-code/skill-evals/evals/review-refuses-unfinished-tasks/scaffold.sh",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/case.yaml",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/graders/no-ticket.md",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/graders/reports-progress.md",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/prompt.md",
+        "integrations/claude-code/skill-evals/evals/verify-midflight-no-ticket/scaffold.sh"
+      ],
+      "recordedAt": "2026-12-24T18:21:00Z"
+    },
+    {
+      "taskId": "tsk_01MAGSYVQHZM2H1MBZ7KDARR59",
+      "taskDesc": "3.1 審查與驗證：照 D4 一次一個技能，每個都先過評測與 D3 要動到規則時先問，精簡 crates/engine/speclink-core/assets/skills/review.md、crates/engine/speclink-core/assets/skills/verify.md 與 crates/engine/speclink-core/assets/skills/station-shared.md，清單寫進 inventory 資料夾。12 條 smell 的原文、嚴重度對照與兩站的停下選項逐字保留。驗證：檢查腳本 exit 0；`cargo test -p speclink-core --test it -- skill_authoring skill_verbization` 通過；review 與 verify 的題目在兩個模型上 `node scripts/claude-code/skill-evals.mjs compare` 沒有退步",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "5041c01ec6358c9a37c686401f42f93ecf6306c6",
+      "touchedFiles": [
+        "crates/engine/speclink-core/assets/skills/review.md",
+        "crates/engine/speclink-core/assets/skills/verify.md"
+      ],
+      "recordedAt": "2026-12-24T18:30:42Z"
+    },
+    {
+      "taskId": "tsk_01MAGSYVQHR08Q273WYQ5EE747",
+      "taskDesc": "3.2 提案：精簡 crates/engine/speclink-core/assets/skills/propose.md 並完成清單；`[M]` 標記位置的說明、綱要選擇規則與執行順序盤點逐條保留。驗證：同 3.1 的檢查與測試通過，propose 的題目沒有退步",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "de168ff8dac4820040ca7169df46ebd3e79d2500",
+      "touchedFiles": [
+        "crates/engine/speclink-core/assets/skills/propose.md"
+      ],
+      "recordedAt": "2026-12-24T18:35:44Z"
+    },
+    {
+      "taskId": "tsk_01MAGSYVQH90EX276RWX6XSH26",
+      "taskDesc": "3.3 討論：精簡 crates/engine/speclink-core/assets/skills/discuss.md 並完成清單；三個記錄模板、四種分類、兩種問題的附證據規則逐條保留。驗證：同 3.1 的檢查與測試通過，discuss 的題目沒有退步",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "6d550b1cdba08b0bf31b5e1e8d6019bc173c910f",
+      "touchedFiles": [
+        "crates/engine/speclink-core/assets/skills/discuss.md"
+      ],
+      "recordedAt": "2026-12-24T18:35:45Z"
+    },
+    {
+      "taskId": "tsk_01MAGSYVQH5QC9N9FJM4TJWFX1",
+      "taskDesc": "3.4 實作：精簡 crates/engine/speclink-core/assets/skills/apply.md、crates/engine/speclink-core/assets/skills/apply-worktree-pre.md 與 crates/engine/speclink-core/assets/skills/apply-worktree-post.md 並完成清單；提交訊息規則與 commit 技能仍逐字相同。驗證：同 3.1 的檢查與測試通過，apply 與 apply-with-worktree 的題目沒有退步",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "3e01ef2ddd769336fe66d773dfbea252a9681b3f",
+      "touchedFiles": [
+        "crates/engine/speclink-core/assets/skills/apply-worktree-post.md",
+        "crates/engine/speclink-core/assets/skills/apply.md"
+      ],
+      "recordedAt": "2026-12-24T18:35:47Z"
+    },
+    {
+      "taskId": "tsk_01MAGSYVQHEQVXVP6BSGGD6395",
+      "taskDesc": "4.1 刪除內容總確認：把五個技能清單中全部 `removed` 的段落列成一張表給使用者看（原文摘要、理由、保留在哪），等使用者回答；使用者指出不該刪的，還原並重跑檢查與該技能的題目。驗證：完成註記記下使用者的回答與還原的段落；檢查腳本 exit 0",
+      "actor": "MomoChen <momochenisme@gmail.com>",
+      "repo": "main",
+      "headCommit": "ba905d04bc394a658e5098b247a8f9e661601be2",
+      "touchedFiles": [
+        "crates/engine/speclink-core/src/workspace/init.rs",
+        "crates/engine/speclink-core/tests/golden/assets.lock",
+        "crates/engine/speclink-core/tests/golden/claude-remote.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/claude-worktree.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/claude.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/codex.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/copilot.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/cursor.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/neutral-cli.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/neutral-tool-call-remote.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/neutral-tool-call.snapshot.md",
+        "crates/engine/speclink-core/tests/golden/pi.snapshot.md",
+        "crates/engine/speclink-core/tests/it/skill_authoring.rs"
+      ],
+      "recordedAt": "2026-12-25T01:23:12Z"
+    }
+  ]
+}

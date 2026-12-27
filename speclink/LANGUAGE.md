@@ -238,7 +238,7 @@
 
 ### 專案（開啟的工作目錄）
 
-- **definition**: 桌面 app 開著的一個工作目錄——本機資料夾或 server 上的 Project／Repo；圖示列一個方塊＝一個專案，專案欄的四頁與專案設定都屬於它。
+- **definition**: 桌面 app 開著的一個工作目錄——本機資料夾或 server 上的 Project／Repo；圖示列一個方塊＝一個專案，專案欄的四頁與專案設定都屬於它。Speclink Herd 左欄的一組也是一個專案：使用者加入的一個本機資料夾，底下列出在裡面工作的 agent 與終端機。
 - **avoid**: Workspace、workspace、工作區、專案分頁（使用者可見文案中）
 - **why**: 「新增 Workspace」「加入專案」「專案分頁」三處指同一件事，依「一個概念一個詞」收斂為「專案」；與 server 端的 Project 詞義分層——server 的 Project 是 scope 的上層分組，中文一律寫「Project／Repo」。Workspace 與 workspace 為純 ASCII，依 `ui-copy-vocabulary` 的既有設計不入機械守門集，由撰稿時人工判斷。討論「desktop-ui-redesign」第 5 回合提出詞彙漂移、結論定案，2026-10-08 變更「desktop-shell-redesign」落地。
 
@@ -343,3 +343,39 @@
 - **definition**: 檢查一個儲存接口的實作是否符合契約的那一組檢查；Rust 的實作與 JavaScript 的實作跑同一份。英文是 conformance tests。
 - **avoid**: （無）
 - **why**: 宿主寫完三個函式之後要有一個明確的「過了沒」。2026-11-10 討論「embedded-host-needs」定案，2026-11-18 變更「docs-embedded-host」落地。
+
+### 對話用語
+
+- **definition**: 技能跟使用者說話的方式，是工作流程設定的一個政策欄位（`conversation`），有「白話」與「技術」兩個值，沒設定時是白話。只管技能對使用者說的話；討論記錄、提案、工單等寫下來的文件照各步驟的規定寫，不跟著切換。個人可用環境變數 `SPECLINK_CONVERSATION` 覆寫，也可以在對話裡直接要求換個說法（只管那一次對話）。英文是 conversation wording。
+- **avoid**: 對話風格、說話風格、口吻
+- **why**: 這個設定改的是用詞，不是語氣或風格；「用語」直接說出它改的是哪些字。2026-12-03 討論「non-engineer-stages」定案，2026-12-03 變更「conversation-wording-setting」落地。
+
+### 白話
+
+- **definition**: 對話用語的預設值（`plain`）。技能講一件事做什麼、對使用者有什麼不同，不講程式內部的名稱（函式、型別、hook、callback 的名稱、檔案路徑、標記的寫法）；使用者要親手輸入的指令、畫面上看得到的名稱、使用者自己先講的詞，以及要使用者親手打開的檔案照樣講名稱。白話不減少技能要問的事與要回報的事。
+- **avoid**: 非工程模式、口語模式、新手模式
+- **why**: 選項名稱標示的是說法，不是人：寫程式的人也會選白話，所以不用「工程／非工程」或「新手」這類標示人的詞。2026-12-03 討論「non-engineer-stages」定案，2026-12-03 變更「conversation-wording-setting」落地。
+
+### 技術
+
+- **definition**: 對話用語的另一個值（`technical`）。技能照程式的名稱講，也就是加入白話之前的講法。
+- **avoid**: 工程模式、專業模式、進階模式
+- **why**: 同「白話」：標示說法，不標示人，也不暗示比白話高一級。2026-12-03 討論「non-engineer-stages」定案，2026-12-03 變更「conversation-wording-setting」落地。
+
+### 開工
+
+- **definition**: 在 Speclink Herd 裡開一個新的 agent，並立刻交給它一件事。看板卡片上的「開工」是替一個還沒做完、前面沒有變更要等的變更實作；「全部開工」是把現在能一起做的各開一個；技能跳窗的「開新的 agent 並開工」是執行選好的那個技能。開工一律開新的 agent，交給已經開著的 agent 是「下一步」。例外是終端機右邊的看板清單與從那裡打開的詳情：沒有人在做、左邊的 agent 閒著時，開工交給它。
+- **avoid**: 動工、啟動實作
+- **why**: 使用者看到的是「有人開始做這件事」，不是某個技能的名稱；做法（worktree 或主資料夾）在按下之後才選，所以不寫在按鈕上。2026-12-25 討論「speclink-herd-steps-2-to-4」定案，變更「add-herd-start-work」落地。定義自「只有實作」放寬到技能跳窗的每一個技能：按下去一樣是有人開始做（restyle-herd-skill-picker，2026-12-26）。看板清單的例外：使用者自己開的 agent 就在旁邊，再開一個會讓它空著（add-herd-side-board，2026-12-26）。
+
+### 下一步
+
+- **definition**: 卡片依變更或討論的狀態建議的那一個動作，例如合併、品質關卡、封存並提交。送給正在做它的 agent，沒有時開一個新的；規則和 Herdr 面板相同。終端機右邊的看板清單與從那裡打開的詳情例外：沒有人在做、左邊的 agent 閒著時，交給它。
+- **avoid**: 下個步驟
+- **why**: 一張卡片同一時間只建議一個，使用者照著按就能從實作做到封存；其他能用的技能放在卡片的選單，不叫下一步。2026-12-25 討論「speclink-herd-steps-2-to-4」定案，變更「add-herd-start-work」落地。看板清單的例外同「開工」（add-herd-side-board，2026-12-26）。
+
+### 手動驗收
+
+- **definition**: 在 Speclink Herd「變更」頁裡，把各個變更要使用者自己試的手動任務集中成一份清單；試過沒問題按「通過」才打勾，有問題就交給 agent 處理，也可以先請 agent 代測。
+- **avoid**: 人工驗收、手動測試頁
+- **why**: 手動任務不只有測試，也有看結果決定收不收的，所以叫驗收；「手動」和任務清單上的「手動任務」同一個詞，看得出是同一件事。2026-12-25 討論「speclink-herd-steps-2-to-4」定案，變更「add-herd-manual-checks」落地。

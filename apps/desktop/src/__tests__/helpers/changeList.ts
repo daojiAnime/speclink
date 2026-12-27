@@ -5,12 +5,12 @@ export function changeList(changes: ChangeItem[], planError: string | null = nul
   return { changes, planError, next: null, unpromotedCuts: [] };
 }
 
-/** 清單項 requirementOverlap 的一列：與 `change` 同動 desktop-app 的「看板與任務」（雙方 MODIFIED、不衝突）。 */
+/** 清單項 requirementOverlap 的一列：與 `change` 同動 desktop-app 的「看板與任务」（雙方 MODIFIED、不衝突）。 */
 export function sharedBoardRequirement(change: string): ChangeRequirementOverlap {
   return {
     change,
     capability: "desktop-app",
-    requirement: "看板與任務",
+    requirement: "看板與任务",
     ownOperation: "MODIFIED",
     otherOperation: "MODIFIED",
     conflict: false,

@@ -1,5 +1,6 @@
 //! Configuration: `.speclink.yaml` (app) and `<spec dir>/config.yaml` (workflow).
 
+use crate::util::{yaml_quoted, yaml_roundtrip_scalar};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -317,20 +318,67 @@ pub const LOCALE_CODES: [&str; 4] = ["cn", "tw", "ja", "en"];
 /// Codes accepted for `spec_locale`: the `locale` set plus `auto` (follow `locale`).
 pub const SPEC_LOCALE_CODES: [&str; 5] = ["cn", "tw", "ja", "en", "auto"];
 
-/// Validate the locale fields of a policy write. Write-side only: read paths stay
-/// lenient (`locale_display` echoes unknown codes verbatim), so pre-existing
-/// out-of-set values remain readable — they just can no longer be (re)written
-/// through official verbs. `None` (unset) is always valid.
-pub fn validate_policy_locales(fields: &WorkflowPolicyFields) -> anyhow::Result<()> {
-    check_locale_code("locale", fields.locale.as_deref(), &LOCALE_CODES)?;
-    check_locale_code("spec_locale", fields.spec_locale.as_deref(), &SPEC_LOCALE_CODES)
+/// Write-side validation of the string policy values (`locale`, `spec_locale`,
+/// `conversation`), for the values a write CHANGES: a value equal to `current`'s
+/// is not checked, so a pre-existing out-of-set value (a hand edit, a value a
+/// newer version added) neither blocks a write of other keys nor is touched by
+/// it. Read paths stay lenient (`locale_display` echoes unknown codes verbatim,
+/// an unknown `conversation` resolves as unset). An out-of-set value still
+/// cannot come in: every change is checked, and `set` checks the typed value
+/// whatever the document holds. With nothing to compare against, pass the
+/// default `current` — every value is then checked. `None` (unset) is always
+/// valid.
+pub fn validate_policy_values(current: &WorkflowPolicyFields, target: &WorkflowPolicyFields) -> anyhow::Result<()> {
+    let values: [(&str, &Option<String>, &Option<String>, &[&str]); 3] = [
+        ("locale", &current.locale, &target.locale, &LOCALE_CODES),
+        ("spec_locale", &current.spec_locale, &target.spec_locale, &SPEC_LOCALE_CODES),
+        ("conversation", &current.conversation, &target.conversation, &Conversation::VALUES),
+    ];
+    for (key, was, now, codes) in values {
+        if now != was {
+            check_value(key, now.as_deref(), codes)?;
+        }
+    }
+    Ok(())
 }
 
-fn check_locale_code(key: &str, value: Option<&str>, codes: &[&str]) -> anyhow::Result<()> {
+fn check_value(key: &str, value: Option<&str>, codes: &[&str]) -> anyhow::Result<()> {
     match value {
         None => Ok(()),
         Some(v) if codes.contains(&v) => Ok(()),
         Some(v) => anyhow::bail!("Value for '{key}' must be one of {} (got '{v}')", codes.join(", ")),
+    }
+}
+
+/// How the skills talk to the user — the `conversation` policy field. `Plain`
+/// (the default) leaves the program's inner names out of the conversation,
+/// `Technical` uses them. It governs what is said to the user only, never how
+/// a document is written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Conversation {
+    #[default]
+    Plain,
+    Technical,
+}
+
+impl Conversation {
+    const ALL: [Conversation; 2] = [Conversation::Plain, Conversation::Technical];
+
+    /// The two values, as the config file and the env var spell them.
+    pub const VALUES: [&'static str; 2] = [Self::ALL[0].as_str(), Self::ALL[1].as_str()];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Conversation::Plain => "plain",
+            Conversation::Technical => "technical",
+        }
+    }
+
+    /// The inverse of [`as_str`](Self::as_str), case-sensitive — the config
+    /// file's reading. The env var folds case first (see [`EnvOverrides`]).
+    pub fn parse(s: &str) -> Option<Conversation> {
+        Self::ALL.into_iter().find(|c| c.as_str() == s)
     }
 }
 
@@ -350,6 +398,11 @@ pub struct WorkflowConfig {
     /// Parallel-apply worktree flow (nullable: absent falls to defaults).
     #[serde(default)]
     pub worktree: Option<bool>,
+    /// The conversation wording, verbatim. Read leniently: a string outside
+    /// [`Conversation::VALUES`] resolves as unset, and `show` echoes it. A value
+    /// that is not a string fails the document (no coercion of `true` or `1`).
+    #[serde(default, deserialize_with = "de_opt_strict_string")]
+    pub conversation: Option<String>,
     #[serde(default)]
     pub rules: BTreeMap<String, Vec<String>>,
     /// Project review rules for the review station's Standards axis. Not a policy
@@ -543,6 +596,15 @@ where
     Ok(cleaned(entries.iter().map(|e| e.0.as_str())))
 }
 
+/// An optional top-level string that must be a YAML string when present; null
+/// reads as absent.
+fn de_opt_strict_string<'de, D>(d: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<StrictString>::deserialize(d)?.map(|s| s.0))
+}
+
 /// A YAML string only — a review rule, a model name or a list entry. `String` would
 /// let serde_yaml coerce `1`, `true` or an empty item (null) into the text
 /// "1"/"true"/"null" and hand it on as a rule or a model; `deserialize_any` sees the
@@ -607,6 +669,7 @@ pub struct EnvOverrides {
     pub tdd: Option<bool>,
     pub audit: Option<bool>,
     pub worktree: Option<bool>,
+    pub conversation: Option<Conversation>,
 }
 
 impl EnvOverrides {
@@ -620,6 +683,9 @@ impl EnvOverrides {
             tdd: get("SPECLINK_TDD").as_deref().and_then(parse_env_bool),
             audit: get("SPECLINK_AUDIT").as_deref().and_then(parse_env_bool),
             worktree: get("SPECLINK_WORKTREE").as_deref().and_then(parse_env_bool),
+            // Like the boolean vars: trimmed, case folded, anything else is unset.
+            conversation: get("SPECLINK_CONVERSATION")
+                .and_then(|v| Conversation::parse(&v.trim().to_ascii_lowercase())),
         }
     }
 }
@@ -658,6 +724,7 @@ pub struct ResolvedPolicy {
     pub tdd: bool,
     pub audit: bool,
     pub worktree: bool,
+    pub conversation: Conversation,
 }
 
 /// Three-layer policy resolution — the single entry point for effective policy values.
@@ -670,6 +737,10 @@ pub fn resolve_policy(env: &EnvOverrides, wf: &WorkflowConfig) -> ResolvedPolicy
         tdd: env.tdd.or(wf.tdd).unwrap_or(false),
         audit: env.audit.or(wf.audit).unwrap_or(false),
         worktree: env.worktree.or(wf.worktree).unwrap_or(false),
+        conversation: env
+            .conversation
+            .or_else(|| wf.conversation.as_deref().and_then(Conversation::parse))
+            .unwrap_or_default(),
     }
 }
 
@@ -725,6 +796,20 @@ fn default_config_label() -> String {
 }
 
 impl WorkflowConfig {
+    /// The policy keys as a complete target state for a rewrite — a caller that
+    /// writes moves only the keys it edits. Dropping one here would make every
+    /// save silently remove that key from the file.
+    pub fn policy_fields(&self) -> WorkflowPolicyFields {
+        WorkflowPolicyFields {
+            locale: self.locale.clone(),
+            spec_locale: self.spec_locale.clone(),
+            tdd: self.tdd.unwrap_or(false),
+            audit: self.audit.unwrap_or(false),
+            worktree: self.worktree.unwrap_or(false),
+            conversation: self.conversation.clone(),
+        }
+    }
+
     /// Parse the raw workflow-config document (as handed over by the Store).
     /// A missing (or empty/null) document yields the defaults; a document that
     /// exists but cannot parse → `ConfigError` (fail-closed, never defaults).
@@ -781,7 +866,7 @@ impl WorkflowConfig {
     }
 }
 
-/// A policy key: one of the five fields `workflow-config set` accepts.
+/// A policy key: one of the six fields `workflow-config set` accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyKey {
     Locale,
@@ -789,16 +874,18 @@ pub enum PolicyKey {
     Tdd,
     Audit,
     Worktree,
+    Conversation,
 }
 
 impl PolicyKey {
     /// Every policy key, in canonical order.
-    pub const ALL: [PolicyKey; 5] = [
+    pub const ALL: [PolicyKey; 6] = [
         PolicyKey::Locale,
         PolicyKey::SpecLocale,
         PolicyKey::Tdd,
         PolicyKey::Audit,
         PolicyKey::Worktree,
+        PolicyKey::Conversation,
     ];
 
     /// The config-file key.
@@ -809,6 +896,7 @@ impl PolicyKey {
             PolicyKey::Tdd => "tdd",
             PolicyKey::Audit => "audit",
             PolicyKey::Worktree => "worktree",
+            PolicyKey::Conversation => "conversation",
         }
     }
 
@@ -935,7 +1023,7 @@ pub enum WorkflowConfigEdit {
 
 /// The keys whose parsed value differs between two workflow configs, in a
 /// fixed order: `schema`, `locale`, `spec_locale`, `tdd`, `audit`, `worktree`,
-/// `context`, `rules.<artifact>` (by artifact name), `review.baseline`,
+/// `conversation`, `context`, `rules.<artifact>` (by artifact name), `review.baseline`,
 /// `review.critical`, `review.warning`, `review.suggestion`,
 /// `subagent_model.review`, `subagent_model.verify`, `subagent_model.choices`.
 ///
@@ -959,6 +1047,7 @@ pub fn changed_keys(before: &WorkflowConfig, after: &WorkflowConfig) -> Vec<Chan
         tdd: _,
         audit: _,
         worktree: _,
+        conversation: _,
         rules: _,
         review: _,
         subagent_model: _,
@@ -981,6 +1070,7 @@ pub fn changed_keys(before: &WorkflowConfig, after: &WorkflowConfig) -> Vec<Chan
         (ChangedKey::Policy(PolicyKey::Tdd), on(before.tdd) != on(after.tdd)),
         (ChangedKey::Policy(PolicyKey::Audit), on(before.audit) != on(after.audit)),
         (ChangedKey::Policy(PolicyKey::Worktree), on(before.worktree) != on(after.worktree)),
+        (ChangedKey::Policy(PolicyKey::Conversation), before.conversation != after.conversation),
         (ChangedKey::Context, before.context_text() != after.context_text()),
     ];
     let tail = [
@@ -1002,13 +1092,19 @@ pub fn changed_keys(before: &WorkflowConfig, after: &WorkflowConfig) -> Vec<Chan
 ///
 /// This is the COMPLETE target state, not a patch — a caller that writes without
 /// first loading the current values wipes the fields it left at `Default`.
-#[derive(Debug, Clone, Default, PartialEq)]
+///
+/// Reads from the camelCase object a settings page sends (`specLocale`). The
+/// booleans are required there: a caller that leaves one out gets an error
+/// instead of a silent `false`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkflowPolicyFields {
     pub locale: Option<String>,
     pub spec_locale: Option<String>,
     pub tdd: bool,
     pub audit: bool,
     pub worktree: bool,
+    pub conversation: Option<String>,
 }
 
 /// Context edit for a settings-page write: leave the key untouched, set it to a
@@ -1057,14 +1153,15 @@ pub struct ContentEdit<'a> {
 /// Rewrite the workflow-config document (`openspec/config.yaml`) with the given
 /// change set — a text→text pure function; the caller owns file reads and writes.
 ///
-/// - `fields` is the COMPLETE target state of the four policy keys (see
+/// - `fields` is the COMPLETE target state of the policy keys (see
 ///   [`WorkflowPolicyFields`]).
 /// - `edit` names the content blocks to change; see [`ContentEdit`]. Every
 ///   rewritten block follows the document's line endings.
 ///
 /// The rewrite is line-level text surgery, not re-serialization: only the target
 /// key's line or block changes; every other line — comments, blank lines, unknown
-/// top-level keys, user content below `schema` — is preserved byte for byte.
+/// top-level keys, user content below `schema` — is preserved byte for byte, except
+/// the one blank line a removal leaves redundant (see `drop_redundant_blanks`).
 /// Policy keys update in place (never move); missing policy keys insert as one
 /// canonical-order block right below the `schema` key line (top of file when
 /// `schema` is absent), separated by exactly one blank line on each side.
@@ -1079,7 +1176,6 @@ pub fn update_workflow_config_text(
     edit: &ContentEdit,
 ) -> anyhow::Result<String> {
     let ContentEdit { context, rules, review, subagent_model } = edit;
-    validate_policy_locales(fields)?;
     // Pure-syntax empty documents carry no user content to preserve; normalize so
     // surgery starts from a blank page instead of appending after a `{}` line.
     let base = match original.trim() {
@@ -1087,6 +1183,16 @@ pub fn update_workflow_config_text(
         _ => original,
     };
     let parsed = parse_yaml_mapping(base, &default_config_label())?;
+    // The values `original` holds, read from the mapping: a document whose other
+    // keys have the wrong type still names its strings.
+    let held = |key: &str| parsed.get(key).and_then(serde_yaml::Value::as_str).map(str::to_string);
+    let current = WorkflowPolicyFields {
+        locale: held("locale"),
+        spec_locale: held("spec_locale"),
+        conversation: held("conversation"),
+        ..Default::default()
+    };
+    validate_policy_values(&current, fields)?;
 
     // rules 與 review 的滌洗結果由手術（序列化區塊）與目標狀態（驗證基準）共用。
     let rules_value = rules.map(|sections| {
@@ -1116,6 +1222,7 @@ pub fn update_workflow_config_text(
     set_or_remove(&mut target, "tdd", fields.tdd.then(|| true.into()));
     set_or_remove(&mut target, "audit", fields.audit.then(|| true.into()));
     set_or_remove(&mut target, "worktree", fields.worktree.then(|| true.into()));
+    set_or_remove(&mut target, "conversation", fields.conversation.as_deref().map(Into::into));
     match context {
         ContextEdit::Keep => {}
         ContextEdit::Set(text) if !text.trim().is_empty() => {
@@ -1132,7 +1239,13 @@ pub fn update_workflow_config_text(
         }
     }
 
-    let output = surgical_rewrite(base, fields, context, &blocks)?;
+    let output = surgical_rewrite(base, fields, context, &blocks, true)?;
+    if verify_rewritten_config(&output, &target).is_ok() {
+        return Ok(output);
+    }
+    // A blank line the removal took along was part of a value (a `|+` block scalar
+    // ends in its own blank lines): write again without taking any blank line.
+    let output = surgical_rewrite(base, fields, context, &blocks, false)?;
     verify_rewritten_config(&output, &target)?;
     Ok(output)
 }
@@ -1236,7 +1349,8 @@ fn verify_rewritten_config(output: &str, target: &serde_yaml::Mapping) -> anyhow
 /// its indented continuation lines. A blank line belongs to the block only when
 /// further indented content follows (a blank inside a block scalar); trailing
 /// blanks and column-zero comments between blocks stay outside every block, so
-/// surgery never deletes them alongside a key.
+/// surgery never deletes them alongside a key (`drop_redundant_blanks` alone may
+/// drop one blank a removal left redundant).
 struct KeyBlock {
     key: String,
     start: usize,
@@ -1291,12 +1405,15 @@ fn swap_block(
 
 /// The line-level surgery itself (see `update_workflow_config_text` for the
 /// semantics). Pure text transform; correctness is enforced by the caller's
-/// re-parse verification, never assumed here.
+/// re-parse verification, never assumed here. `drop_blanks` turns
+/// `drop_redundant_blanks` on; the caller turns it off when a dropped blank line
+/// changed a value.
 fn surgical_rewrite(
     original: &str,
     fields: &WorkflowPolicyFields,
     context: &ContextEdit,
     content_blocks: &[(&str, Option<serde_yaml::Mapping>)],
+    drop_blanks: bool,
 ) -> anyhow::Result<String> {
     let eol = if original.contains("\r\n") { "\r\n" } else { "\n" };
     let lines: Vec<&str> = original.split_inclusive('\n').collect();
@@ -1304,13 +1421,26 @@ fn surgical_rewrite(
     let block_of = |key: &str| blocks.iter().find(|b| b.key == key);
 
     let mut ops: Vec<LineOp> = vec![LineOp::Keep; lines.len()];
-    // 缺鍵按此陣列順序收集＝範本正典序（locale、spec_locale、tdd、audit、worktree）。
+    // 缺鍵按此陣列順序收集＝範本正典序（locale、spec_locale、tdd、audit、worktree、
+    // conversation）。未變動的值域外字串原樣帶回，所以值可以是任何字串：帶冒號的、讀回來
+    // 會變成別種型別的經 yaml_roundtrip_scalar 補引號；這樣寫出後讀不回原值的（控制字元
+    // 被 yaml_scalar 壓成空白，U+2028、U+2029 這類字元 YAML 當成換行或帶不了）改用
+    // yaml_quoted。判準是「放在頂層鍵後面讀回來是不是原值」，不另列一份字元清單——
+    // 單獨讀純量不夠：U+2028 單獨讀得回來，放在鍵後面卻會被當成換行，下一段落在第 0 欄。
+    let scalar = |s: &str| {
+        let plain = yaml_roundtrip_scalar(s);
+        match serde_yaml::from_str::<serde_yaml::Mapping>(&format!("k: {plain}\n")) {
+            Ok(read) if read.get("k").and_then(serde_yaml::Value::as_str) == Some(s) => plain,
+            _ => yaml_quoted(s),
+        }
+    };
     let desired = [
-        ("locale", fields.locale.clone()),
-        ("spec_locale", fields.spec_locale.clone()),
+        ("locale", fields.locale.as_deref().map(scalar)),
+        ("spec_locale", fields.spec_locale.as_deref().map(scalar)),
         ("tdd", fields.tdd.then(|| "true".to_string())),
         ("audit", fields.audit.then(|| "true".to_string())),
         ("worktree", fields.worktree.then(|| "true".to_string())),
+        ("conversation", fields.conversation.as_deref().map(scalar)),
     ];
     let mut missing: Vec<(&str, String)> = Vec::new();
     for (key, value) in desired {
@@ -1348,6 +1478,9 @@ fn surgical_rewrite(
             let block = mapping_block(key, map)?.map(follow_eol);
             swap_block(&mut ops, &mut appends, block_of(key), block);
         }
+    }
+    if drop_blanks {
+        drop_redundant_blanks(&mut ops, &lines);
     }
 
     let insert_at = block_of("schema").map(|b| b.end).unwrap_or(0);
@@ -1393,6 +1526,49 @@ fn surgical_rewrite(
         out.push_str(&block);
     }
     Ok(out)
+}
+
+/// Take back the blank line an insertion added once its key or block is removed
+/// again. When the insertion added exactly one blank line (the `speclink init`
+/// template), add-then-remove returns the original text; when it added two (content
+/// on both sides) or none (appended after a file's own trailing blank), the round
+/// trip ends one blank line off and stays there. Looks at each run of deleted lines
+/// and the nearest surviving line on either side:
+///
+/// - blank on both sides → drop the one after;
+/// - start of file before, blank after → drop the one after;
+/// - blank before, end of file after → drop the one before;
+/// - anything else → keep every line.
+///
+/// Each run drops at most one blank, and the scan resumes after a dropped one: a
+/// user's own second blank line stays. The "before" side looks past earlier
+/// deletions, so adjacent removed keys still leave exactly one blank between the
+/// surviving lines. Only a kept blank line is ever dropped; comments and content stay.
+fn drop_redundant_blanks(ops: &mut [LineOp], lines: &[&str]) {
+    let gone = |op: &LineOp| matches!(op, LineOp::Delete);
+    let mut i = 0;
+    while i < ops.len() {
+        if !gone(&ops[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < ops.len() && gone(&ops[i]) {
+            i += 1;
+        }
+        let kept_blank = |j: usize| matches!(ops[j], LineOp::Keep) && is_blank_line(lines[j]);
+        let before = (0..start).rev().find(|&j| !gone(&ops[j]));
+        let after = (i < ops.len()).then_some(i);
+        match (before, after) {
+            // 後一行是空行，前面是空行或檔案開頭：收後一行。
+            (before, Some(a)) if kept_blank(a) && before.is_none_or(kept_blank) => {
+                ops[a] = LineOp::Delete;
+                i += 1;
+            }
+            (Some(b), None) if kept_blank(b) => ops[b] = LineOp::Delete,
+            _ => {}
+        }
+    }
 }
 
 /// Serialize `key: value` as a standalone top-level block via serde_yaml — the

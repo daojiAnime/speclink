@@ -3,6 +3,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { act, render as rtlRender, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Hand } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { I18nProvider } from "../i18n";
@@ -78,6 +79,11 @@ interface ViewProps {
   loadFailed?: boolean;
 }
 
+/** 變淡的站：路線外的。 */
+function dimmedStations(): string[] {
+  return [...document.querySelectorAll("[data-station][data-dimmed]")].map((s) => s.getAttribute("data-station")!);
+}
+
 function view({
   changes = TWO_WAVES,
   next = "add-a",
@@ -91,8 +97,8 @@ function view({
 }: ViewProps = {}) {
   return render(
     <RoadmapView
-      title="變更"
-      description="說明"
+      title="变更"
+      description="说明"
       changes={changes}
       next={next}
       unpromotedCuts={unpromotedCuts}
@@ -113,9 +119,9 @@ describe("RoadmapView 波次欄與站（需求「路線圖依波次排列變更�
     const heads = [...document.querySelectorAll("[data-roadmap-wave]")];
     expect(heads.map((w) => w.getAttribute("data-roadmap-wave"))).toEqual(["1", "2"]);
     expect(text(heads[0].querySelector("[data-wave-title]"))).toBe("第 1 波");
-    expect(text(heads[0].querySelector("[data-wave-note]"))).toBe("2 · 可以並行");
+    expect(text(heads[0].querySelector("[data-wave-note]"))).toBe("2 · 可并行");
     expect(text(heads[1].querySelector("[data-wave-title]"))).toBe("第 2 波");
-    expect(text(heads[1].querySelector("[data-wave-note]"))).toBe("1 · 等第 1 波");
+    expect(text(heads[1].querySelector("[data-wave-note]"))).toBe("1 · 等待第 1 波");
     const rows = [...document.querySelectorAll("[data-station]")].map((s) => s.getAttribute("data-station"));
     expect(rows).toEqual(["add-a", "add-c", "add-b"]);
     const nodeWave = (name: string) =>
@@ -130,7 +136,7 @@ describe("RoadmapView 波次欄與站（需求「路線圖依波次排列變更�
 
   it("頁首帶頁標題與宿主給的檢視切換", () => {
     view();
-    expect(screen.getByRole("heading", { name: "變更" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "变更" })).toBeTruthy();
     expect(screen.getByTestId("view-switch")).toBeTruthy();
   });
 
@@ -153,10 +159,10 @@ describe("RoadmapView 波次欄與站（需求「路線圖依波次排列變更�
     expect(station("add-c").getAttribute("data-stage")).toBe("in-progress");
     expect(node("add-c")).toBe("in-progress");
     expect(station("add-c").querySelector("[data-progress-ring]")).not.toBeNull();
-    expect(status("add-c")).toBe("2/5 · 進行中");
+    expect(status("add-c")).toBe("2/5 · 进行中");
     expect(station("add-d").getAttribute("data-stage")).toBe("ready");
     expect(node("add-d")).toBe("ready");
-    expect(status("add-d")).toBe("6/6 · 已就緒");
+    expect(status("add-d")).toBe("6/6 · 已就绪");
     expect(node("add-b")).toBe("waiting");
     expect(status("add-b")).toBe("0/3 · 等待：add-a");
     expect(station("add-b").hasAttribute("data-blocked")).toBe(true);
@@ -176,8 +182,8 @@ describe("RoadmapView 波次欄與站（需求「路線圖依波次排列變更�
 
   it("名稱等於 next 的站帶「下一個」籤與光暈；next 為 null 時沒有站帶籤", () => {
     const { unmount } = view();
-    expect(text(station("add-a").querySelector("[data-station-status]"))).toBe("0/4 · 下一個");
-    expect(text(station("add-a").querySelector("[data-next-badge]"))).toBe("下一個");
+    expect(text(station("add-a").querySelector("[data-station-status]"))).toBe("0/4 · 下一个");
+    expect(text(station("add-a").querySelector("[data-next-badge]"))).toBe("下一个");
     expect(document.querySelectorAll("[data-next-badge]")).toHaveLength(1);
     expect(station("add-a").querySelector("[data-node-halo]")).not.toBeNull();
     expect(document.querySelectorAll("[data-node-halo]")).toHaveLength(1);
@@ -190,15 +196,15 @@ describe("RoadmapView 波次欄與站（需求「路線圖依波次排列變更�
   it("路線圖下方有圖例，說明每種圓點、尚未轉出的方塊與線", () => {
     view();
     const legend = document.querySelector("[data-roadmap-legend]")!;
-    expect(legend.getAttribute("aria-label")).toBe("圖例");
+    expect(legend.getAttribute("aria-label")).toBe("图例");
     expect([...legend.querySelectorAll("[data-legend-item]")].map(text)).toEqual([
-      "已就緒",
-      "進行中（圈＝任務進度）",
+      "已就绪",
+      "进行中（圆环＝任务进度）",
       "提案中",
-      "下一個",
-      "等待前置變更",
-      "尚未轉出",
-      "線：前置 → 依賴者",
+      "下一个",
+      "等待前置变更",
+      "尚未转出",
+      "连线：前置 → 依赖方",
     ]);
   });
 
@@ -242,7 +248,7 @@ describe("RoadmapView 波次欄與站（需求「路線圖依波次排列變更�
     });
     expect(document.querySelectorAll("[data-station]")).toHaveLength(2);
     expect(station("broken-meta")).toBeNull();
-    expect(text(document.querySelector("[data-roadmap-unplaced]"))).toBe("1 個變更無法排程，只在看板顯示");
+    expect(text(document.querySelector("[data-roadmap-unplaced]"))).toBe("1 个变更无法排期，仅在看板显示");
   });
 
   it("每個變更都排得到時沒有無法排程的說明", () => {
@@ -264,7 +270,7 @@ describe("RoadmapView 尚未轉出欄（需求「路線圖列出尚未轉出的�
     view({ unpromotedCuts: [PANEL_CUT], discussions: PANEL_DISCUSSIONS });
     const head = document.querySelector("[data-roadmap-cuts]")!;
     expect(head.parentElement!.lastElementChild).toBe(head);
-    expect(text(head.querySelector("[data-cuts-title]"))).toBe("尚未轉出");
+    expect(text(head.querySelector("[data-cuts-title]"))).toBe("尚未转出");
     expect(text(head.querySelector("[data-cuts-count]"))).toBe("1 刀");
     const rows = [...document.querySelectorAll("[data-station], [data-roadmap-cut]")];
     const cut = rows[rows.length - 1] as HTMLElement;
@@ -281,7 +287,7 @@ describe("RoadmapView 尚未轉出欄（需求「路線圖列出尚未轉出的�
     // 轉出指令以討論詳情頁同款的指令籤寫出，籤上的鈕複製它。
     const chip = cut.querySelector("[data-command-chip]")!;
     expect(text(chip)).toBe("/speclink-propose --from-discussion herdr-speclink-panel");
-    fireEvent.click(within(chip as HTMLElement).getByRole("button", { name: "複製指令" }));
+    fireEvent.click(within(chip as HTMLElement).getByRole("button", { name: "复制命令" }));
     await Promise.resolve();
     expect(writeText).toHaveBeenCalledWith("/speclink-propose --from-discussion herdr-speclink-panel");
   });
@@ -328,27 +334,27 @@ describe("RoadmapView 成環、空狀態與載入中（需求「路線圖的成�
     });
     expect(document.querySelector("[data-roadmap-table]")).toBeNull();
     expect(document.querySelector("[data-roadmap-edge]")).toBeNull();
-    expect(text(screen.getByRole("note"))).toBe("依賴成環：dependency cycle: add-a -> add-b -> add-a");
+    expect(text(screen.getByRole("note"))).toBe("依赖成环：dependency cycle: add-a -> add-b -> add-a");
     expect(document.querySelector("[data-roadmap-unplaced]")).toBeNull();
-    expect(screen.queryByText("沒有進行中的變更")).toBeNull();
+    expect(screen.queryByText("没有进行中的变更")).toBeNull();
   });
 
   it("沒有站也沒有刀時顯示「沒有進行中的變更」（Scenario「沒有進行中的變更」）", () => {
     view({ changes: [], next: null });
-    expect(screen.getByText("沒有進行中的變更")).toBeTruthy();
+    expect(screen.getByText("没有进行中的变更")).toBeTruthy();
     expect(document.querySelector("[data-roadmap-wave]")).toBeNull();
   });
 
   it("只有尚未轉出的刀時不顯示空狀態", () => {
     view({ changes: [], next: null, unpromotedCuts: [PANEL_CUT] });
-    expect(screen.queryByText("沒有進行中的變更")).toBeNull();
+    expect(screen.queryByText("没有进行中的变更")).toBeNull();
     expect(document.querySelector("[data-roadmap-cuts]")).not.toBeNull();
   });
 
   it("全部變更都無法排程時只留頁首下方的說明，不畫表、不顯示空狀態（Scenario「全部變更都無法排程」）", () => {
     view({ changes: [item("add-a", undefined, [0, 1]), item("add-b", undefined, [0, 2])], next: null });
-    expect(text(document.querySelector("[data-roadmap-unplaced]"))).toBe("2 個變更無法排程，只在看板顯示");
-    expect(screen.queryByText("沒有進行中的變更")).toBeNull();
+    expect(text(document.querySelector("[data-roadmap-unplaced]"))).toBe("2 个变更无法排期，仅在看板显示");
+    expect(screen.queryByText("没有进行中的变更")).toBeNull();
     expect(document.querySelector("[data-roadmap-table]")).toBeNull();
     expect(document.querySelector("[data-roadmap-legend]")).toBeNull();
   });
@@ -356,14 +362,14 @@ describe("RoadmapView 成環、空狀態與載入中（需求「路線圖的成�
   it("首訪載入失敗時顯示失敗提示，不落回空狀態", () => {
     view({ changes: [], next: null, loadFailed: true });
     expect(screen.getByTestId("column-load-failed")).toBeTruthy();
-    expect(screen.queryByText("沒有進行中的變更")).toBeNull();
+    expect(screen.queryByText("没有进行中的变更")).toBeNull();
     expect(document.querySelector("[data-roadmap-legend]")).toBeNull();
   });
 
   it("載入中呈現佔位卡、不顯示空狀態", () => {
     view({ changes: [], next: null, loading: true });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(screen.queryByText("沒有進行中的變更")).toBeNull();
+    expect(screen.queryByText("没有进行中的变更")).toBeNull();
   });
 });
 
@@ -381,10 +387,6 @@ describe("RoadmapView 依賴線與路線高亮（需求「路線圖畫出依賴�
 
   function edge(key: string): Element | null {
     return document.querySelector(`[data-roadmap-edge="${key}"]`);
-  }
-
-  function dimmedStations(): string[] {
-    return [...document.querySelectorAll("[data-station][data-dimmed]")].map((s) => s.getAttribute("data-station")!);
   }
 
   function expectRouteOfAddB() {
@@ -514,14 +516,335 @@ describe("RoadmapView 依賴線與路線高亮（需求「路線圖畫出依賴�
   });
 });
 
+// spec herd-roadmap（restyle-herd-project-view design D5）：宿主可以在每一列放動作，畫在變更那一欄的右邊。
+// 都省略時，路線圖和加上這些位置之前相同，由上面每一條測試守住。
+describe("RoadmapView 列上的動作（renderStationAction、renderCutAction、headerAction）", () => {
+  const actionCells = () => [...document.querySelectorAll<HTMLElement>("[data-roadmap-action]")];
+  const rowOf = (name: string) => station(name).closest<HTMLElement>("[data-roadmap-row]")!;
+
+  function withActions({
+    onOpenChange = vi.fn(),
+    onAct = vi.fn(),
+    changes = TWO_WAVES,
+    cuts = [PANEL_CUT],
+  }: { onOpenChange?: (name: string) => void; onAct?: (name: string) => void; changes?: ChangeItem[]; cuts?: UnpromotedCutItem[] } = {}) {
+    return render(
+      <RoadmapView
+        title="变更"
+        description="说明"
+        changes={changes}
+        next={null}
+        unpromotedCuts={cuts}
+        planError={null}
+        discussions={PANEL_DISCUSSIONS}
+        onOpenChange={onOpenChange}
+        onOpenDiscussion={vi.fn()}
+        viewSwitch={<span data-testid="view-switch" />}
+        headerAction={<button type="button">全部開工</button>}
+        renderStationAction={(name) => <button onClick={() => onAct(name)}>{`开工 ${name}`}</button>}
+        renderCutAction={(cut) => <button onClick={() => onAct(cut.cut)}>{`寫 ${cut.cut}`}</button>}
+      />,
+    );
+  }
+
+  it("都沒有給：沒有動作與外框，一列就是一整顆按鈕", () => {
+    view({ unpromotedCuts: [PANEL_CUT] });
+    expect(document.querySelector("[data-roadmap-action], [data-roadmap-row]")).toBeNull();
+    const table = document.querySelector<HTMLElement>("[data-roadmap-table]")!;
+    expect(station("add-a").parentElement).toBe(table);
+    expect(table.className).toContain("overflow-hidden");
+    // 尚未轉出的刀：變更那一欄只有一層。
+    const cut = document.querySelector("[data-roadmap-cut]")!;
+    expect(cut.firstElementChild!.className).toBe("flex min-w-0 flex-col gap-0.5 px-3 py-2");
+    expect(cut.querySelector("[data-cut-unpromoted]")!.parentElement).toBe(cut.firstElementChild);
+    // 200（變更）＋ 2 × 88（波次）＋ 80（尚未轉出）＋ 2（外框）。
+    expect(table.parentElement!.style.minWidth).toBe("458px");
+  });
+
+  it("有給：動作在變更那一欄的右邊、列的按鈕外面；欄頭沒有多一欄，變更欄最窄 420", () => {
+    withActions();
+    expect(actionCells().map(text)).toEqual(["开工 add-a", "开工 add-c", "开工 add-b", "寫 cut 4"]);
+    for (const name of ["add-a", "add-c", "add-b"]) {
+      expect(station(name).querySelector("button"), name).toBeNull();
+      const action = within(rowOf(name)).getByRole("button", { name: `开工 ${name}` }).closest("[data-roadmap-action]")!;
+      expect(station(name).nextElementSibling, name).toBe(action);
+      // 變更那一欄是列的第一格，後面接波次欄。
+      expect(station(name).parentElement, name).toBe(rowOf(name).firstElementChild);
+      expect(rowOf(name).children[1].getAttribute("data-wave-cell"), name).toBe("1");
+      expect(rowOf(name).querySelector("[data-station-node]"), name).not.toBeNull();
+    }
+    const head = document.querySelector<HTMLElement>("[data-roadmap-head]")!;
+    expect(head.lastElementChild!.hasAttribute("data-roadmap-cuts")).toBe(true);
+    expect(head.style.gridTemplateColumns).toContain("minmax(420px, 1fr)");
+    // 420（變更）＋ 2 × 88（波次）＋ 80（尚未轉出）＋ 2（外框）。
+    expect(document.querySelector<HTMLElement>("[data-roadmap-table]")!.parentElement!.style.minWidth).toBe("678px");
+  });
+
+  it("沒有動作可以做的列不留空位", () => {
+    render(
+      <RoadmapView
+        title="变更"
+        changes={TWO_WAVES}
+        next={null}
+        unpromotedCuts={[]}
+        planError={null}
+        discussions={PANEL_DISCUSSIONS}
+        onOpenChange={vi.fn()}
+        onOpenDiscussion={vi.fn()}
+        renderStationAction={(name) => (name === "add-a" ? <button>開工</button> : null)}
+      />,
+    );
+    expect(rowOf("add-a").querySelector("[data-roadmap-action]")).not.toBeNull();
+    expect(rowOf("add-b").querySelector("[data-roadmap-action]")).toBeNull();
+  });
+
+  it("整列都打開那一列：名稱的按鈕撐滿整列，動作疊在它上面", () => {
+    withActions();
+    expect(rowOf("add-b").className.split(" ")).toContain("relative");
+    expect(station("add-b").className.split(" ")).toEqual(expect.arrayContaining(["after:absolute", "after:inset-0"]));
+    const [overlay, above] = [/after:z-\[(\d+)\]/.exec(station("add-b").className)!, /(?:^| )z-\[(\d+)\]/.exec(actionCells()[2].className)!];
+    expect(Number(above[1])).toBeGreaterThan(Number(overlay[1]));
+  });
+
+  it("點動作、在動作上按鍵：只做那個動作，不開啟那一列", async () => {
+    const [onOpenChange, onAct] = [vi.fn(), vi.fn()];
+    withActions({ onOpenChange, onAct });
+    await userEvent.click(screen.getByRole("button", { name: "开工 add-b" }));
+    await userEvent.keyboard("{Enter}");
+    expect(onAct.mock.calls).toEqual([["add-b"], ["add-b"]]);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await userEvent.click(station("add-b"));
+    expect(onOpenChange.mock.calls).toEqual([["add-b"]]);
+  });
+
+  it("停在動作上、焦點在動作上：亮起那一列的路線；按下之後仍然亮著", async () => {
+    withActions();
+    const start = screen.getByRole("button", { name: "开工 add-b" });
+    await userEvent.hover(start);
+    expect(dimmedStations()).toEqual(["add-c"]);
+    await userEvent.click(start);
+    await userEvent.unhover(start);
+    expect(dimmedStations()).toEqual(["add-c"]);
+    act(() => start.blur());
+    expect(dimmedStations()).toEqual([]);
+  });
+
+  it("有焦點的動作被換掉（按了開工，按鈕變成一行字）：瀏覽器不發 blur，路線也恢復", async () => {
+    const rowsWhen = (started: boolean) => (
+      <RoadmapView
+        title="变更"
+        description="说明"
+        changes={TWO_WAVES}
+        next={null}
+        unpromotedCuts={[]}
+        planError={null}
+        discussions={PANEL_DISCUSSIONS}
+        onOpenChange={vi.fn()}
+        onOpenDiscussion={vi.fn()}
+        viewSwitch={null}
+        renderStationAction={(name) => (started && name === "add-b" ? <span>t1</span> : <button>{`开工 ${name}`}</button>)}
+      />
+    );
+    const { rerender } = render(rowsWhen(false));
+    act(() => screen.getByRole("button", { name: "开工 add-b" }).focus());
+    expect(dimmedStations()).toEqual(["add-c"]);
+    rerender(rowsWhen(false));
+    expect(dimmedStations()).toEqual(["add-c"]);
+    rerender(rowsWhen(true));
+    expect(dimmedStations()).toEqual([]);
+  });
+
+  it("給了刀的動作時，那一列不再顯示要複製的指令；其他內容不變", () => {
+    withActions();
+    const cut = document.querySelector<HTMLElement>("[data-roadmap-cut]")!;
+    expect(cut.querySelector("[data-command-chip]")).toBeNull();
+    expect(text(cut.querySelector("[data-cut-unpromoted]"))).toBe("discussion-cuts-from-engine");
+    expect(text(cut.querySelector("[data-cut-head]"))).toBe("herdr-speclink-panel · cut 4");
+    expect(cut.querySelector("[data-cut-cell] [data-cut-marker]")).not.toBeNull();
+  });
+
+  it("renderStationNote 接在狀態後面，沒有說明的列不多一個分隔點", () => {
+    render(
+      <RoadmapView
+        title="变更"
+        changes={TWO_WAVES}
+        next="add-a"
+        unpromotedCuts={[]}
+        planError={null}
+        discussions={PANEL_DISCUSSIONS}
+        onOpenChange={vi.fn()}
+        onOpenDiscussion={vi.fn()}
+        renderStationNote={(name) => (name === "add-c" ? <b>2.3 依更新時間加權</b> : null)}
+      />,
+    );
+    const status = (name: string) => text(station(name).querySelector("[data-station-status]"));
+    expect([status("add-c"), status("add-a")]).toEqual(["2/5 · 进行中 · 2.3 依更新時間加權", "0/4 · 下一个"]);
+    // 只給說明時沒有動作的外框。
+    expect(document.querySelector("[data-roadmap-row]")).toBeNull();
+  });
+
+  it("titleExtra 緊接在標題後面；沒有說明時標題下面沒有一行空的", () => {
+    render(
+      <RoadmapView
+        title="变更"
+        titleExtra={<span data-testid="extra" />}
+        changes={TWO_WAVES}
+        next={null}
+        unpromotedCuts={[]}
+        planError={null}
+        discussions={PANEL_DISCUSSIONS}
+        onOpenChange={vi.fn()}
+        onOpenDiscussion={vi.fn()}
+      />,
+    );
+    const heading = screen.getByRole("heading", { name: "变更" });
+    expect(heading.nextElementSibling).toBe(screen.getByTestId("extra"));
+    expect(document.querySelector("[data-page-header] p")).toBeNull();
+    expect(document.querySelector("[data-page-header]")!.firstElementChild!.className).toContain("basis-auto");
+  });
+
+  it("有 titleExtra 時，成環的說明在標題列下面，標題不會移動；沒有時照舊在上面", () => {
+    const roadmap = (titleExtra?: ReactNode) => (
+      <RoadmapView
+        title="变更"
+        titleExtra={titleExtra}
+        changes={[]}
+        next={null}
+        unpromotedCuts={[]}
+        planError="a -> a"
+        discussions={PANEL_DISCUSSIONS}
+        onOpenChange={vi.fn()}
+        onOpenDiscussion={vi.fn()}
+      />
+    );
+    const isAbove = () =>
+      Boolean(screen.getByRole("note").compareDocumentPosition(document.querySelector("[data-page-header]")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const { rerender } = render(roadmap());
+    expect(isAbove()).toBe(true);
+    rerender(roadmap(<span />));
+    expect(isAbove()).toBe(false);
+  });
+
+  it("headerAction 在切換鈕的左邊", () => {
+    withActions();
+    const all = screen.getByRole("button", { name: "全部開工" });
+    expect(all.compareDocumentPosition(screen.getByTestId("view-switch")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(all.closest("[data-page-header]")).not.toBeNull();
+  });
+
+  it("headerAction 出現或消失：切換鈕是同一個，鍵盤焦點不會掉", () => {
+    const withHeader = (headerAction: ReactNode) => (
+      <RoadmapView
+        title="变更"
+        description="说明"
+        changes={TWO_WAVES}
+        next={null}
+        unpromotedCuts={[]}
+        planError={null}
+        discussions={PANEL_DISCUSSIONS}
+        onOpenChange={vi.fn()}
+        onOpenDiscussion={vi.fn()}
+        viewSwitch={<button>路线图</button>}
+        headerAction={headerAction}
+      />
+    );
+    const { rerender } = render(withHeader(false));
+    const focused = () => document.activeElement!.textContent;
+    act(() => screen.getByRole("button", { name: "路线图" }).focus());
+    rerender(withHeader(<button>全部開工</button>));
+    expect(focused()).toBe("路线图");
+    rerender(withHeader(false));
+    expect(focused()).toBe("路线图");
+  });
+
+  it("一列變高、另一列變矮，整張表一樣高時，線也重新量測", () => {
+    // 動作在兩列之間換位置時，表的大小不變；只看表的大小會畫在舊的位置。
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private callback: () => void) {}
+        observe(el: Element) {
+          watched.set(el, this.callback);
+        }
+        disconnect() {}
+      },
+    );
+    let tall = 0;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const row = this.matches("[data-station-node]")
+        ? [...document.querySelectorAll("[data-roadmap-row]")].indexOf(this.closest("[data-roadmap-row]")!)
+        : 0;
+      const top = this.matches("[data-station-node]") ? 40 + row * 48 + (row > 0 ? tall : 0) : 0;
+      return { left: 0, top, right: 32, bottom: top + 32, width: 32, height: 32, x: 0, y: top } as DOMRect;
+    });
+    withActions({ cuts: [] });
+    const endY = () => / V (\S+) /.exec(document.querySelector('[data-roadmap-edge="add-a→add-b"]')!.getAttribute("d")!)![1];
+    const before = Number(endY());
+    tall = 30;
+    const cell = rowOf("add-a").querySelector("[data-station-node]")!.closest("[data-wave-cell]")!;
+    act(() => watched.get(cell)!());
+    expect(Number(endY()) - before).toBe(30);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("BoardViewSwitch（看板頁頁首的「看板｜路線圖」切換）", () => {
   it("兩個分頁標出目前的檢視，點另一個以其值呼叫 onChange", async () => {
     const onChange = vi.fn();
     render(<BoardViewSwitch value="cards" onChange={onChange} />);
-    expect(screen.getByRole("tablist", { name: "看板檢視" })).toBeTruthy();
+    expect(screen.getByRole("tablist", { name: "看板视图" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "看板" }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("tab", { name: "路線圖" }).getAttribute("aria-selected")).toBe("false");
-    await userEvent.click(screen.getByRole("tab", { name: "路線圖" }));
+    expect(screen.getByRole("tab", { name: "路线图" }).getAttribute("aria-selected")).toBe("false");
+    await userEvent.click(screen.getByRole("tab", { name: "路线图" }));
     expect(onChange).toHaveBeenCalledWith("roadmap");
+  });
+
+  it("兩種檢視由宿主自己畫：分頁不指向不存在的內容", () => {
+    render(<BoardViewSwitch value="cards" onChange={vi.fn()} />);
+    for (const tab of screen.getAllByRole("tab")) expect(tab.hasAttribute("aria-controls")).toBe(false);
+  });
+
+  it("沒有給 extra 時只有兩個分頁", () => {
+    render(<BoardViewSwitch value="roadmap" onChange={vi.fn()} />);
+    expect(screen.getAllByRole("tab").map(text)).toEqual(["看板", "路线图"]);
+  });
+
+  it("extra 畫在最右邊，帶數字；點它以它的值呼叫 onChange", async () => {
+    const onChange = vi.fn();
+    const extra = { value: "checks", label: "手动驗收", count: 2 } as const;
+    const { rerender } = render(<BoardViewSwitch value="cards" onChange={onChange} extra={extra} />);
+    expect(screen.getAllByRole("tab").map(text)).toEqual(["看板", "路线图", "手动驗收2"]);
+    const tab = screen.getByRole("tab", { name: "手动驗收 2" });
+    expect([tab.getAttribute("aria-selected"), tab.hasAttribute("aria-controls")]).toEqual(["false", false]);
+    await userEvent.click(tab);
+    expect(onChange).toHaveBeenCalledWith("checks");
+
+    rerender(<BoardViewSwitch value="checks" onChange={onChange} extra={{ ...extra, count: undefined }} />);
+    expect(screen.getByRole("tab", { name: "手动驗收" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  // restyle-herd-project-view design D2：接在標題後面的那一組，Speclink Herd 用。
+  it("variant=views：高 34、每一種都有圖示，多加的那一種的數字是待手動的顏色", () => {
+    const extra = { value: "checks", label: "手动驗收", count: 2, icon: Hand } as const;
+    render(<BoardViewSwitch variant="views" value="cards" onChange={vi.fn()} extra={extra} />);
+    const list = screen.getByRole("tablist", { name: "看板视图" });
+    expect(list.parentElement!.className.split(/\s+/)).toContain("h-[34px]");
+    expect(screen.getAllByRole("tab").map((tab) => tab.querySelector("svg")?.getAttribute("class"))).toEqual([
+      expect.stringContaining("lucide-columns-3"),
+      expect.stringContaining("lucide-route"),
+      expect.stringContaining("lucide-hand"),
+    ]);
+    expect(screen.getByRole("tab", { name: "手动驗收 2" }).querySelector("[data-tab-count]")!.className).toContain("bg-status-manual/10");
+  });
+
+  it("沒有給 variant 時沒有圖示，外框和計數籤和以前相同", () => {
+    render(<BoardViewSwitch value="cards" onChange={vi.fn()} extra={{ value: "checks", label: "手动驗收", count: 2 }} />);
+    const list = screen.getByRole("tablist", { name: "看板视图" });
+    expect(list.querySelector("svg")).toBeNull();
+    expect(list.parentElement!.className).toBe("flex items-center w-auto h-7 rounded-lg bg-muted p-0.5");
+    expect(list.parentElement!.parentElement!.className).toBe("flex h-8 items-center");
+    expect(screen.getByRole("tab", { name: "手动驗收 2" }).querySelector("[data-tab-count]")!.className).toContain("bg-muted");
   });
 });

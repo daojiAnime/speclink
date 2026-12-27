@@ -69,6 +69,7 @@ pub fn event_payload(event: &DomainEvent) -> serde_json::Value {
         DomainEvent::ChangeProvenanceChanged { change, .. } => json!({ "change": change }),
         DomainEvent::DiscussionArchived { slug, .. } => json!({ "slug": slug }),
         DomainEvent::DiscussionRestored { slug, .. } => json!({ "slug": slug }),
+        DomainEvent::DiscussionCutSet { slug, cut, .. } => json!({ "slug": slug, "cut": cut }),
         // No subject and no content: the project has one LANGUAGE document.
         DomainEvent::LanguageReplaced { .. } => json!({}),
         // The keys only, as the fields events: a value is the host's own data.
@@ -87,6 +88,9 @@ pub fn event_payload(event: &DomainEvent) -> serde_json::Value {
         DomainEvent::ReviewDiscarded { change, .. } => json!({ "change": change }),
         DomainEvent::VerifyRoundAdded { change, round, .. } => json!({ "change": change, "round": round }),
         DomainEvent::VerifyDiscarded { change, .. } => json!({ "change": change }),
+        DomainEvent::StampsCarried { change, commit, stations, .. } => {
+            json!({ "change": change, "commit": commit, "stations": stations })
+        }
     }
 }
 
@@ -125,7 +129,8 @@ pub fn event_resource(kind: &str, payload: &serde_json::Value) -> (InvalidationS
         | "review-discarded"
         | "verify-round-added"
         | "verify-stamped"
-        | "verify-discarded" => (InvalidationScope::Change, field("change")),
+        | "verify-discarded"
+        | "stamps-carried" => (InvalidationScope::Change, field("change")),
         "change-archived" => (InvalidationScope::Spec, field("change")),
         "discussion-created"
         | "discussion-context-set"
@@ -137,6 +142,7 @@ pub fn event_resource(kind: &str, payload: &serde_json::Value) -> (InvalidationS
         | "discussion-unlinked"
         | "discussion-archived"
         | "discussion-restored"
+        | "discussion-cut-set"
         | "discussion-fields-changed"
         | "discussion-discarded" => (InvalidationScope::Discussion, field("slug")),
         _ => (InvalidationScope::Unknown("unknown".to_string()), String::new()),

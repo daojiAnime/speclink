@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use speclink_core::config::{AppConfig, ToolEntry, WorkflowConfig};
+use speclink_core::config::{
+    AppConfig, Conversation, ToolEntry, WorkflowConfig, LOCALE_CODES, SPEC_LOCALE_CODES,
+};
 use speclink_core::skills::Tool;
 use speclink_core::workspace::Workspace;
 
@@ -49,6 +51,9 @@ pub struct WorkflowSettings {
     pub tdd: bool,
     pub audit: bool,
     pub worktree: bool,
+    /// 對話用語：設定檔的原始字串（值域外的也照原樣帶出，由前端標無效）；未寫為 None。
+    /// 不套用 SPECLINK_CONVERSATION——設定頁編輯的是檔案。
+    pub conversation: Option<String>,
     pub context: Option<String>,
     pub rules: BTreeMap<String, Vec<String>>,
     /// 「審查規則」頁的現值；未寫 review 時為預設（extend 與三個空清單）。
@@ -146,6 +151,7 @@ fn workflow_settings_from_text(
                 tdd: cfg.tdd.unwrap_or(false),
                 audit: cfg.audit.unwrap_or(false),
                 worktree: cfg.worktree.unwrap_or(false),
+                conversation: cfg.conversation.clone(),
                 context: cfg.context.clone(),
                 rules: cfg.rules.clone(),
                 review: cfg.review(),
@@ -164,6 +170,7 @@ fn workflow_settings_from_text(
             tdd: false,
             audit: false,
             worktree: false,
+            conversation: None,
             context: None,
             rules: Default::default(),
             review: ReviewConfig::default(),
@@ -386,13 +393,47 @@ fn schema_entry(schema: &speclink_core::schema::Schema) -> SchemaEntry {
     }
 }
 
-/// 純文字政策欄位改寫 seam。代換 locale/spec_locale/tdd/audit/worktree，其他鍵的
-/// parsed value 保持不變；設回預設值時移除鍵。輸出在回傳前再經 typed 驗證。
-pub fn rewrite_workflow_fields_text(
+/// 純文字政策欄位改寫。代換 locale/spec_locale/tdd/audit/worktree/conversation，
+/// 其他鍵的 parsed value 保持不變；設回預設值時移除鍵。使用者沒改的列沿用原文的值
+/// （`keep_unchanged_rows`）。輸出在回傳前再經 typed 驗證。
+fn rewrite_workflow_fields_text(
     original: &str,
     fields: &WorkflowPolicyFields,
 ) -> Result<String, String> {
-    rewrite_workflow_fields_text_for(original, fields, "config.yaml")
+    rewrite_workflow_fields_text_for(original, &keep_unchanged_rows(original, fields), "config.yaml")
+}
+
+/// 遠端專案的政策欄位改寫（server `/config` 原文 → 新文字）。遠端的設定頁沒有 worktree
+/// 開關，所以 worktree 沿用原文的值、不看 `fields.worktree`（design D7）；其餘同本機。
+pub fn rewrite_remote_workflow_fields_text(
+    original: &str,
+    fields: &WorkflowPolicyFields,
+) -> Result<String, String> {
+    let worktree = WorkflowConfig::from_text(Some(original))
+        .ok()
+        .and_then(|c| c.worktree)
+        .unwrap_or(false);
+    rewrite_workflow_fields_text(original, &WorkflowPolicyFields { worktree, ..fields.clone() })
+}
+
+/// 設定頁選不到值域外的值（下拉只以停用項顯示它），所以送來的 locale、spec_locale 或
+/// conversation 在值域外，就表示「這一列沒有改」：換成設定檔當下的值（design D7）。別人在
+/// 頁面載入後改掉的值因此留著，也不會被當成這次的改動而被引擎的值域檢查拒絕。原文解析
+/// 不了時原樣回傳——改寫本身會在下一步 loud 中止。
+fn keep_unchanged_rows(original: &str, fields: &WorkflowPolicyFields) -> WorkflowPolicyFields {
+    let Ok(current) = WorkflowConfig::from_text(Some(original)) else {
+        return fields.clone();
+    };
+    let settle = |sent: &Option<String>, held: &Option<String>, codes: &[&str]| match sent {
+        Some(value) if !codes.contains(&value.as_str()) => held.clone(),
+        _ => sent.clone(),
+    };
+    WorkflowPolicyFields {
+        locale: settle(&fields.locale, &current.locale, &LOCALE_CODES),
+        spec_locale: settle(&fields.spec_locale, &current.spec_locale, &SPEC_LOCALE_CODES),
+        conversation: settle(&fields.conversation, &current.conversation, &Conversation::VALUES),
+        ..fields.clone()
+    }
 }
 
 fn rewrite_workflow_fields_text_for(
@@ -428,6 +469,7 @@ pub fn write_workflow_fields_at(
     let file = format!("{}/config.yaml", ws.spec_dir_name);
     let path = workflow_config_path(&ws);
     let original = read_opt(&path).unwrap_or_default();
+    let fields = &keep_unchanged_rows(&original, fields);
     let new_text = rewrite_workflow_fields_text_for(&original, fields, &file)?;
     let worktree_was_on = WorkflowConfig::from_text(Some(&original))
         .ok()
@@ -490,7 +532,7 @@ pub fn write_workflow_content_at(root: &Path, edit: &ContentEdit) -> Result<(), 
     let expected = WorkflowConfig::from_text(Some(&new_text)).map_err(|e| {
         format!("{file}: pre-write verification failed: {}", single_line(&e.reason))
     })?;
-    let fields = workflow_policy_fields(&expected);
+    let fields = expected.policy_fields();
     speclink_core::util::write_file(&path, &new_text)
         .map_err(|e| format!("{file}: write failed: {e}"))?;
     let reread = read_opt(&path)
@@ -513,7 +555,7 @@ fn rewrite_workflow_content_text_for(
     let current = WorkflowConfig::from_text(Some(original)).map_err(|e| {
         format!("{file}: rewrite verification failed: {}", single_line(&e.reason))
     })?;
-    let fields = workflow_policy_fields(&current);
+    let fields = current.policy_fields();
     let want = ContentExpectation {
         context: match context {
             ContextEdit::Keep => current.context.clone(),
@@ -588,18 +630,6 @@ fn cleaned_subagent_model(s: &SubagentModelConfig) -> SubagentModelConfig {
         .expect("a SubagentModelConfig round-trips through its own parse")
 }
 
-fn workflow_policy_fields(config: &WorkflowConfig) -> WorkflowPolicyFields {
-    WorkflowPolicyFields {
-        locale: config.locale.clone(),
-        spec_locale: config.spec_locale.clone(),
-        tdd: config.tdd.unwrap_or(false),
-        audit: config.audit.unwrap_or(false),
-        // 讀回現值而非留 default：目標狀態是「完整」的，漏帶會讓設定頁的任一次存檔
-        // 靜默刪掉使用者的 worktree 鍵。桌面尚無此欄位的 UI（屬第二刀），這裡只保值。
-        worktree: config.worktree.unwrap_or(false),
-    }
-}
-
 /// 驗證一份 config.yaml 文字可解析，且四塊內容與政策欄位皆為期望值。
 fn verify_workflow_content_text(
     text: &str,
@@ -614,11 +644,7 @@ fn verify_workflow_content_text(
         && cfg.rules == want.rules
         && cfg.review() == want.review
         && cfg.subagent_model() == want.subagent_model
-        && cfg.locale == fields.locale
-        && cfg.spec_locale == fields.spec_locale
-        && cfg.tdd.unwrap_or(false) == fields.tdd
-        && cfg.audit.unwrap_or(false) == fields.audit
-        && cfg.worktree.unwrap_or(false) == fields.worktree
+        && cfg.policy_fields() == *fields
     {
         Ok(())
     } else {
@@ -635,12 +661,7 @@ fn verify_workflow_text(
 ) -> Result<(), String> {
     let cfg: WorkflowConfig = serde_yaml::from_str(text)
         .map_err(|e| format!("{file}: {stage} failed: {}", single_line(&e.to_string())))?;
-    if cfg.locale == fields.locale
-        && cfg.spec_locale == fields.spec_locale
-        && cfg.tdd.unwrap_or(false) == fields.tdd
-        && cfg.audit.unwrap_or(false) == fields.audit
-        && cfg.worktree.unwrap_or(false) == fields.worktree
-    {
+    if cfg.policy_fields() == *fields {
         Ok(())
     } else {
         Err(format!("{file}: {stage} failed: rewritten values do not match the request"))
@@ -783,6 +804,30 @@ mod tests {
         assert_eq!(settings.parse_error, None);
     }
 
+    // spec「產出政策的對話用語選項」Example「載入的對照」與無效值：本機與遠端的快照都照設定檔
+    // 原樣帶出 conversation（未寫為 null、值域外的字串不改寫），鍵名是 conversation。
+    // spec Scenario「環境變數不影響下拉」靠這條路保證：快照直接取 WorkflowConfig::from_text 的
+    // 檔案值，不經引擎的 resolve_policy，而 SPECLINK_CONVERSATION 只在 resolve_policy 套用。
+    // 這裡不另外設環境變數來測：測試平行跑，改行程的環境變數會干擾別的測試。
+    #[test]
+    fn settings_snapshots_carry_the_conversation_value_as_written() {
+        use serde_json::json;
+        for (tag, line, want) in [
+            ("unset", "", json!(null)),
+            ("plain", "conversation: plain\n", json!("plain")),
+            ("technical", "conversation: technical\n", json!("technical")),
+            ("casual", "conversation: casual\n", json!("casual")),
+        ] {
+            let text = format!("schema: spec-driven\n{line}");
+            let fx = FixtureRoot::new(&format!("settings-conversation-{tag}"));
+            fx.write("speclink/config.yaml", &text);
+            let local = serde_json::to_value(read_settings_at(fx.root()).expect("read ok")).unwrap();
+            assert_eq!(local["workflow"]["conversation"], want, "local {tag}");
+            let remote = serde_json::to_value(read_workflow_settings_from_text(Some(&text))).unwrap();
+            assert_eq!(remote["conversation"], want, "remote {tag}");
+        }
+    }
+
     // spec Example「政策欄位寫入效果」row 1。
     #[test]
     fn text_rewrite_adds_tdd_true_when_the_key_is_absent() {
@@ -824,7 +869,8 @@ mod tests {
 
     #[test]
     fn text_rewrite_writes_the_worktree_value_the_page_sent() {
-        // 設定頁有了 worktree 開關，送來的值就是目標狀態（不再從原檔回填）：
+        // 本機的設定頁有 worktree 開關，送來的值就是目標狀態（不再從原檔回填；遠端沒有開關，
+        // 見 remote_text_rewrite_keeps_the_worktree_key_of_the_document）：
         // 開→關要真的把鍵拿掉，否則畫面上關了、檔案裡還開著。
         let off = rewrite_workflow_fields_text(
             "schema: spec-driven\nworktree: true\n",
@@ -842,6 +888,119 @@ mod tests {
         .expect("rewrite");
         let parsed = WorkflowConfig::from_text(Some(&on)).expect("parse output");
         assert_eq!(parsed.worktree, Some(true), "開啟時鍵應寫入：{on}");
+    }
+
+    // spec「產出政策的對話用語選項」Example「存檔的對照」：畫面送來的 conversation 就是目標狀態，
+    // 選「白話」送空值＝移除鍵（檔案原本明寫 plain 也移除）。遠端存檔走這個文字改寫，本機存檔走
+    // write_workflow_fields_at，兩條路各跑一次同一組對照。
+    const CONTENT_LINES: &str = "context: |\n  keep me\nrules:\n  proposal:\n    - keep rule\n";
+
+    /// (tag, 操作前的 conversation 行, 畫面送出的 conversation, tdd)
+    const CONVERSATION_SAVE_ROWS: [(&str, &str, Option<&str>, bool); 4] = [
+        ("add-technical", "", Some("technical"), false),
+        ("plain-removes", "conversation: technical\n", None, false),
+        ("explicit-plain-removed", "conversation: plain\n", None, true),
+        ("technical-kept", "conversation: technical\n", Some("technical"), true),
+    ];
+
+    fn assert_conversation_saved(tag: &str, before: &str, sent: Option<&str>, tdd: bool, output: &str) {
+        let mapping: serde_yaml::Mapping = serde_yaml::from_str(output).expect("mapping");
+        let held = |key: &str| mapping.get(key).cloned();
+        assert_eq!(held("conversation").as_ref().and_then(serde_yaml::Value::as_str), sent, "{tag}: {output}");
+        assert_eq!(held("tdd").as_ref().and_then(serde_yaml::Value::as_bool), tdd.then_some(true), "{tag}: {output}");
+        assert!(output.contains(CONTENT_LINES), "{tag}: rules 與 context 應逐字元不變：{output}");
+        if sent.is_some() && !before.is_empty() {
+            assert!(output.contains(before), "{tag}: 沒改的 conversation 行應逐字元不變：{output}");
+        }
+    }
+
+    #[test]
+    fn text_rewrite_writes_the_conversation_the_page_sent() {
+        for (tag, before, sent, tdd) in CONVERSATION_SAVE_ROWS {
+            let original = format!("schema: spec-driven\n{before}{CONTENT_LINES}");
+            let fields = WorkflowPolicyFields { tdd, conversation: sent.map(Into::into), ..Default::default() };
+            let output = rewrite_workflow_fields_text(&original, &fields).unwrap_or_else(|e| panic!("{tag}: {e}"));
+            assert_conversation_saved(tag, before, sent, tdd, &output);
+        }
+    }
+
+    #[test]
+    fn content_text_rewrite_keeps_the_conversation_value() {
+        let output = rewrite_workflow_content_text(
+            "schema: spec-driven\nconversation: technical\n",
+            &ContentEdit { context: ContextEdit::Set("new context".into()), ..Default::default() },
+        )
+        .expect("rewrite");
+        let parsed = WorkflowConfig::from_text(Some(&output)).expect("parse output");
+        assert_eq!(parsed.conversation.as_deref(), Some("technical"), "{output}");
+    }
+
+    // spec「無效的儲存值顯性呈現且不被改寫」：沒改選這一列就存檔時，畫面送回它持有的原值；
+    // keep_unchanged_rows 把值域外的值換成設定檔當下的值，存檔照常成功、那一行不動。內容存檔
+    // 本來就回填政策欄位的現值，結果一樣。
+    #[test]
+    fn text_rewrite_keeps_an_out_of_set_conversation_the_page_sends_back() {
+        for (line, value) in [("conversation: casual", "casual"), ("conversation: \"a: b\"", "a: b")] {
+            let original = format!("schema: spec-driven\n{line}\nlocale: tw\n");
+            let output = rewrite_workflow_fields_text(
+                &original,
+                &WorkflowPolicyFields {
+                    locale: Some("tw".into()),
+                    tdd: true,
+                    conversation: Some(value.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap_or_else(|e| panic!("{line}: {e}"));
+            assert_eq!(output, format!("schema: spec-driven\n\ntdd: true\n\n{line}\nlocale: tw\n"));
+            let parsed = WorkflowConfig::from_text(Some(&output)).expect("parse output");
+            assert_eq!(parsed.conversation.as_deref(), Some(value));
+        }
+    }
+
+    // spec「改選合法值即修復」：無效值改選「技術」存檔，以所選的值覆蓋。
+    #[test]
+    fn text_rewrite_replaces_an_out_of_set_conversation_with_the_chosen_value() {
+        let output = rewrite_workflow_fields_text(
+            "schema: spec-driven\nconversation: casual\n",
+            &WorkflowPolicyFields { conversation: Some("technical".into()), ..Default::default() },
+        )
+        .expect("rewrite");
+        let parsed = WorkflowConfig::from_text(Some(&output)).expect("parse output");
+        assert_eq!(parsed.conversation.as_deref(), Some("technical"), "{output}");
+    }
+
+    // 值帶控制字元（`|` 區塊帶的換行、tab）時，畫面送回原值，存檔也成功，值讀回來不變。
+    #[test]
+    fn text_rewrite_keeps_a_conversation_with_control_characters() {
+        for (line, value) in [("conversation: |\n  casual", "casual\n"), ("conversation: \"a\\tb\"", "a\tb")] {
+            let original = format!("schema: spec-driven\n{line}\nlocale: tw\n");
+            let output = rewrite_workflow_fields_text(
+                &original,
+                &WorkflowPolicyFields {
+                    locale: Some("tw".into()),
+                    tdd: true,
+                    conversation: Some(value.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap_or_else(|e| panic!("{line}: {e}"));
+            let parsed = WorkflowConfig::from_text(Some(&output)).expect("parse output");
+            assert_eq!(parsed.conversation.as_deref(), Some(value), "{output}");
+            assert_eq!(parsed.tdd, Some(true), "{output}");
+        }
+    }
+
+    #[test]
+    fn content_text_rewrite_keeps_an_out_of_set_conversation() {
+        let output = rewrite_workflow_content_text(
+            "schema: spec-driven\nconversation: casual\n",
+            &ContentEdit { context: ContextEdit::Set("new context".into()), ..Default::default() },
+        )
+        .expect("rewrite");
+        let parsed = WorkflowConfig::from_text(Some(&output)).expect("parse output");
+        assert_eq!(parsed.conversation.as_deref(), Some("casual"), "{output}");
+        assert_eq!(parsed.context.as_deref(), Some("new context"));
     }
 
     #[test]
@@ -897,6 +1056,109 @@ mod tests {
             read(&fx.root().join("speclink/config.yaml")),
             "schema: spec-driven\n\ntdd: true\n\ncontext: |\n  keep me\nrules:\n  proposal:\n    - keep rule\n"
         );
+    }
+
+    #[test]
+    fn write_workflow_fields_writes_the_conversation_the_page_sent() {
+        for (tag, before, sent, tdd) in CONVERSATION_SAVE_ROWS {
+            let fx = FixtureRoot::new(&format!("wf-conversation-{tag}"));
+            fx.write("speclink/config.yaml", &format!("schema: spec-driven\n{before}{CONTENT_LINES}"));
+            let fields = WorkflowPolicyFields { tdd, conversation: sent.map(Into::into), ..Default::default() };
+            write_workflow_fields_at(fx.root(), &fields).unwrap_or_else(|e| panic!("{tag}: {e}"));
+            assert_conversation_saved(tag, before, sent, tdd, &read(&fx.root().join("speclink/config.yaml")));
+            assert!(!fx.root().join(".claude").exists(), "{tag}: 存檔不應同步技能檔");
+        }
+    }
+
+    #[test]
+    fn switching_to_technical_and_back_to_plain_restores_the_file() {
+        // spec「切到技術再切回白話後設定檔回到原狀」：經整組政策寫入，先寫 technical 再寫空值，
+        // 檔案逐位元回到原文——新增時補的空行，移除時收回來。
+        let original = "schema: spec-driven\n\n# Workflow policy (optional)\n# conversation: technical\n\n# Project context (optional)\n";
+        let fx = FixtureRoot::new("wf-conversation-round-trip");
+        fx.write("speclink/config.yaml", original);
+        let path = fx.root().join("speclink/config.yaml");
+        let technical = WorkflowPolicyFields { conversation: Some("technical".into()), ..Default::default() };
+        write_workflow_fields_at(fx.root(), &technical).expect("technical saves");
+        assert!(read(&path).contains("\nconversation: technical\n"), "got: {}", read(&path));
+        write_workflow_fields_at(fx.root(), &WorkflowPolicyFields::default()).expect("plain saves");
+        assert_eq!(read(&path), original);
+    }
+
+    #[test]
+    fn write_workflow_fields_keeps_an_out_of_set_conversation_the_page_sends_back() {
+        // spec「無效的儲存值顯性呈現且不被改寫」：本機存檔遇到畫面送回的值域外字串也成功，那一行不動。
+        let fx = FixtureRoot::new("wf-conversation-out-of-set");
+        fx.write("speclink/config.yaml", "schema: spec-driven\nlocale: tw\nconversation: casual\n");
+        let fields = WorkflowPolicyFields {
+            locale: Some("tw".into()),
+            audit: true,
+            conversation: Some("casual".into()),
+            ..Default::default()
+        };
+        write_workflow_fields_at(fx.root(), &fields).expect("write ok");
+        assert_eq!(
+            read(&fx.root().join("speclink/config.yaml")),
+            "schema: spec-driven\n\naudit: true\n\nlocale: tw\nconversation: casual\n"
+        );
+    }
+
+    // spec「沒改選無效值時存檔不動這一列」「沒改選未知值時存檔不動該鍵」的 Example「沒改選時沿用
+    // 寫入當下的值」：畫面選不到值域外的值，送來的值域外字串就是「這一列沒有改」，寫入沿用設定檔
+    // 當下的值——別人改過的值留著、被移除的鍵不會回來，也不因這一列被拒。
+    #[test]
+    fn write_workflow_fields_keeps_the_file_value_of_a_row_the_page_did_not_change() {
+        let sent = |set: fn(&mut WorkflowPolicyFields)| {
+            let mut fields = WorkflowPolicyFields { tdd: true, ..Default::default() };
+            set(&mut fields);
+            fields
+        };
+        // (tag, 設定檔在寫入當下的那一行；空字串＝沒有這個鍵, 畫面送來的整組欄位)
+        let rows = [
+            ("conversation-same", "conversation: casual\n", sent(|f| f.conversation = Some("casual".into()))),
+            ("conversation-changed", "conversation: technical\n", sent(|f| f.conversation = Some("casual".into()))),
+            ("conversation-removed", "", sent(|f| f.conversation = Some("casual".into()))),
+            ("locale-same", "locale: 繁體中文\n", sent(|f| f.locale = Some("繁體中文".into()))),
+            ("locale-changed", "locale: ja\n", sent(|f| f.locale = Some("繁體中文".into()))),
+            ("spec-locale-removed", "", sent(|f| f.spec_locale = Some("zh".into()))),
+        ];
+        for (tag, line, fields) in rows {
+            let fx = FixtureRoot::new(&format!("wf-unchanged-row-{tag}"));
+            fx.write("speclink/config.yaml", &format!("schema: spec-driven\n{line}"));
+            write_workflow_fields_at(fx.root(), &fields).unwrap_or_else(|e| panic!("{tag}: {e}"));
+            let gap = if line.is_empty() { "" } else { "\n" };
+            assert_eq!(
+                read(&fx.root().join("speclink/config.yaml")),
+                format!("schema: spec-driven\n\ntdd: true\n{gap}{line}"),
+                "{tag}"
+            );
+        }
+    }
+
+    // spec「產出政策的 worktree 開關」Scenario「remote 工作區存檔不動 worktree 鍵」：遠端的設定頁
+    // 沒有這個開關，寫入沿用文件當下的值，不看送來的值。沒改選的無效值在遠端入口同樣沿用當下的值。
+    #[test]
+    fn remote_text_rewrite_keeps_the_worktree_key_of_the_document() {
+        let tdd_on = WorkflowPolicyFields { tdd: true, ..Default::default() };
+        let kept = rewrite_remote_workflow_fields_text("schema: spec-driven\nworktree: true\n", &tdd_on)
+            .expect("rewrite");
+        assert_eq!(kept, "schema: spec-driven\n\ntdd: true\n\nworktree: true\n");
+
+        let sent_on = WorkflowPolicyFields { tdd: true, worktree: true, ..Default::default() };
+        let absent = rewrite_remote_workflow_fields_text("schema: spec-driven\n", &sent_on).expect("rewrite");
+        assert_eq!(absent, "schema: spec-driven\n\ntdd: true\n");
+
+        // Scenario「remote 工作區存檔收掉明寫的 worktree: false」：沿用的是值。明寫的 false 照
+        // 「設回預設值即移除鍵」收掉，和 tdd、audit 一樣；生效的值仍是關閉。
+        let explicit_off =
+            rewrite_remote_workflow_fields_text("schema: spec-driven\nworktree: false\n", &sent_on)
+                .expect("rewrite");
+        assert_eq!(explicit_off, "schema: spec-driven\n\ntdd: true\n");
+
+        let casual = WorkflowPolicyFields { tdd: true, conversation: Some("casual".into()), ..Default::default() };
+        let other = rewrite_remote_workflow_fields_text("schema: spec-driven\nconversation: technical\n", &casual)
+            .expect("rewrite");
+        assert_eq!(other, "schema: spec-driven\n\ntdd: true\n\nconversation: technical\n");
     }
 
     #[test]

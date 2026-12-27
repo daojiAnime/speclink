@@ -7,6 +7,7 @@
 //! speclink-protocol DTOs end to end — no verb assembles or picks apart raw JSON,
 //! and no verb re-implements transport or error handling.
 
+use crate::transport::{Http, HttpPool, Request, Response, Transport};
 use crate::{translate_protocol_error, RemoteError};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -14,10 +15,11 @@ use speclink_protocol::binding::BindingResponse;
 use speclink_protocol::command::{
     AddDiscussionRoundRequest, AddDiscussionRoundResponse, AddReviewRoundRequest,
     AddReviewRoundResponse, ArchiveDiscussionResponse, ArchiveResponse, BindDiscussionRequest,
-    BindDiscussionResponse, ClaimReleaseResponse, ClaimResponse, ConcludeDiscussionRequest, ConcludeDiscussionResponse,
+    BindDiscussionResponse, CarryStampsRequest, CarryStampsResponse, ClaimReleaseResponse, ClaimResponse, ConcludeDiscussionRequest, ConcludeDiscussionResponse,
     CreateChangeRequest, CreateChangeResponse, CreateDiscussionRequest, CreateDiscussionResponse,
     FreeFields, SetFieldsRequest, SetFieldsResponse,
-    DiscardDiscussionResponse, DiscardResponse, DiscardReviewResponse, DiscussRestoreResponse, InProgressRemoveResponse,
+    DiscardDiscussionResponse, DiscardResponse, DiscardReviewResponse, DiscussRestoreResponse, DiscussSetCutRequest,
+    DiscussSetCutResponse, InProgressRemoveResponse,
     LanguageReplaceRequest, LanguageReplaceResponse,
     MarkInProgressRequest, MoveTaskRequest, MoveTaskResponse, PromoteDiscussionRequest, PromoteDiscussionResponse,
     PutArtifactRequest, PutArtifactResponse, RankChangeRequest, RankChangeResponse,
@@ -30,13 +32,13 @@ use speclink_protocol::skills::{SkillsRequest, SkillsResponse};
 use speclink_protocol::context::{ContextSnapshot, ContextSnapshotRequest};
 use speclink_protocol::drift::SpecDriftResponse;
 use speclink_protocol::query::{
-    AnalyzeReportResponse, ApplyInstructions, ArchivedListResponse, ArtifactContent,
+    AnalyzeReportResponse, ApplyInstructions, ArchivedChangeResponse, ArchivedListResponse, ArtifactContent,
     ArtifactInstructions, BoardOrderResponse, ChangeEvidenceResponse, ChangeStatus,
     ConfigResponse, ImportBundle,
     ImportReportResponse, ScopeBundle, ScopeImportResponse, LanguageResponse, ListChangesResponse, ListDiscussionsResponse,
     ListSpecsResponse, PlanResponse, PutBoardOrderRequest, PutBoardOrderResponse, PutConfigRequest,
     PutConfigResponse, ScopesResponse, SearchDiscussionsResponse, SearchResponse,
-    ShowDiscussionResponse,
+    ShowDiscussionResponse, StampsResponse,
     SpecDocumentResponse, TraceResponse, ValidateChangeResponse, WhoamiResponse,
 };
 
@@ -53,6 +55,33 @@ const LANGUAGE_REPLACE_UNSUPPORTED: &str = "this server does not support languag
 
 /// What `discuss restore` says to a server that has no restore endpoint.
 const DISCUSS_RESTORE_UNSUPPORTED: &str = "this server does not support discuss restore — update the server";
+const DISCUSS_SET_CUT_UNSUPPORTED: &str = "this server does not support discuss set-cut — update the server";
+
+/// The three slugs that cannot travel as a path segment ([`encode_segment`]),
+/// refused before any request with the engine's own line: the server's answer
+/// for the path they make is a 404 with no engine reason, which would read as
+/// a server without the endpoint.
+fn check_slug_segment(slug: &str) -> Result<(), RemoteError> {
+    if !matches!(slug, "" | "." | "..") {
+        return Ok(());
+    }
+    Err(RemoteError {
+        message: format!("invalid slug '{slug}' — a discussion slug is one name, not a path"),
+        reason: None,
+        status: None,
+        evidence: None,
+    })
+}
+
+/// A read whose `not_found` answer is a normal one: there is none. Every other
+/// error stays an error.
+fn if_any<T>(read: Result<T, RemoteError>) -> Result<Option<T>, RemoteError> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if e.reason.as_deref() == Some("not_found") => Ok(None),
+        Err(e) => Err(e),
+    }
+}
 
 /// A 404 with no engine reason is a server's answer for a path it does not
 /// have — a server from before the endpoint — so it becomes `unsupported`.
@@ -82,9 +111,28 @@ fn encode_segment(text: &str) -> String {
     out
 }
 
+/// A document's path inside its change (`specs/<capability>`): each step is a
+/// segment, and the `/` between them belongs to the route.
+fn encode_path(path: &str) -> String {
+    path.split('/').map(encode_segment).collect::<Vec<_>>().join("/")
+}
+
 /// The contract major version this client speaks (`X-Speclink-Api-Version`)
 /// — the protocol crate's constant is the single source.
 pub const API_VERSION: &str = speclink_protocol::API_VERSION;
+
+fn not_valid_json() -> RemoteError {
+    RemoteError {
+        message: "unexpected server response — the server did not return valid JSON".into(),
+        reason: None,
+        status: None,
+        evidence: None,
+    }
+}
+
+fn parse<T: DeserializeOwned>(response: &Response) -> Result<T, RemoteError> {
+    serde_json::from_slice(&response.body).map_err(|_| not_valid_json())
+}
 
 /// The bare-object body for verbs whose request carries no fields.
 #[derive(Serialize)]
@@ -101,14 +149,43 @@ pub enum ContextSnapshotOutcome {
     Fresh(ContextSnapshot),
 }
 
-/// A client bound to one project-scoped base URL, one token, and (optionally)
-/// one repo identity.
+/// The flags of one archive, by name: five booleans side by side could be
+/// swapped without an error. The default is an archive with no flag.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ArchiveFlags {
+    pub carry_review: bool,
+    pub carry_verify: bool,
+    /// These three need a server whose handshake declares `archiveFlags`, see
+    /// [`ArchiveFlags::need_the_declaration`].
+    pub skip_specs: bool,
+    pub no_validate: bool,
+    pub mark_tasks_complete: bool,
+}
+
+impl ArchiveFlags {
+    /// The flags that need the declaration, each with its query parameter.
+    fn declared(&self) -> [(bool, &'static str); 3] {
+        // Every field by name: a new flag does not compile until this list has
+        // it, or says that it needs no declaration.
+        let Self { carry_review: _, carry_verify: _, skip_specs, no_validate, mark_tasks_complete } = *self;
+        [(skip_specs, "skipSpecs"), (no_validate, "noValidate"), (mark_tasks_complete, "markTasksComplete")]
+    }
+
+    /// Whether a flag is set that an older server drops without a word: it
+    /// archives as if the flag were not there. The caller checks this against
+    /// the handshake's `archiveFlags` before it calls [`Client::archive`].
+    pub fn need_the_declaration(&self) -> bool {
+        self.declared().iter().any(|(set, _)| *set)
+    }
+}
+
+/// A client bound to one project-scoped base URL, one way to reach the Server
+/// (with its login), and (optionally) one repo identity.
 pub struct Client {
     base: String,
     api_root: String,
-    token: String,
     repo: Option<String>,
-    agent: ureq::Agent,
+    transport: Box<dyn Transport>,
 }
 
 impl Client {
@@ -116,6 +193,13 @@ impl Client {
     /// tolerated); `repo` is the registered repo name from the connection
     /// file, when declared.
     pub fn new(base_url: &str, token: &str, repo: Option<&str>) -> Client {
+        Client::with_transport(base_url, repo, Box::new(Http::new(HttpPool::new(), token.to_string())))
+    }
+
+    /// [`Client::new`] over the caller's own way to send a request, which has
+    /// the login too. The requests, the handshake and the error translation
+    /// are the same ones.
+    pub fn with_transport(base_url: &str, repo: Option<&str>, transport: Box<dyn Transport>) -> Client {
         let base = base_url.trim_end_matches('/').to_string();
         let api_root = base
             .rsplit_once("/projects/")
@@ -124,35 +208,52 @@ impl Client {
         Client {
             base,
             api_root,
-            token: token.to_string(),
             repo: repo.map(str::to_string),
-            agent: crate::http::agent_builder()
-                .timeout(std::time::Duration::from_secs(30))
-                .build(),
+            transport,
         }
+    }
+
+    /// This client for the requests after the handshake that gave `binding`: a
+    /// client with no repo of its own names the one that was confirmed. A key
+    /// that cannot stand in a header is left out, and the Server takes the
+    /// project's only repo, as it did for the handshake.
+    pub fn with_confirmed_repo(mut self, binding: &BindingResponse) -> Client {
+        let key = &binding.repo.key;
+        if self.repo.is_none() && !key.is_empty() && key.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+            self.repo = Some(key.clone());
+        }
+        self
+    }
+
+    /// The project-scoped connection URL, without a trailing slash.
+    pub fn base_url(&self) -> &str {
+        &self.base
     }
 
     /// One project-bound request skeleton with the contract headers — every
     /// bound call, handshake included, goes through here exactly once.
-    fn request(&self, method: &str, path: &str) -> ureq::Request {
-        let mut req = self
-            .agent
-            .request(method, &format!("{}{}", self.base, path))
-            .set("Authorization", &format!("Bearer {}", self.token))
-            .set("X-Speclink-Api-Version", API_VERSION);
+    fn request(&self, method: &'static str, path: &str) -> Request {
+        let mut headers = vec![("X-Speclink-Api-Version", API_VERSION.to_string())];
         if let Some(repo) = &self.repo {
-            req = req.set("X-Speclink-Repo", repo);
+            headers.push(("X-Speclink-Repo", repo.clone()));
         }
-        req
+        Request { method, url: format!("{}{}", self.base, path), headers, body: None }
+    }
+
+    /// A bound `GET` of `path` with one query parameter, form-encoded:
+    /// whitespace and non-ASCII text travel without raw URL assembly.
+    fn get_with_query<T: DeserializeOwned>(&self, path: &str, name: &str, value: &str) -> Result<T, RemoteError> {
+        let mut request = self.request("GET", path);
+        let query = url::form_urlencoded::Serializer::new(String::new()).append_pair(name, value).finish();
+        request.url = format!("{}?{query}", request.url);
+        self.send_request::<T, Empty>(request, None)
     }
 
     /// Identity-scoped request before a project/repo is chosen. `/scopes`
     /// deliberately carries only its bearer: sending a fabricated repo header
     /// would make the chooser prerequisite depend on the choice it must return.
-    fn identity_request(&self, method: &str, path: &str) -> ureq::Request {
-        self.agent
-            .request(method, &format!("{}{}", self.api_root, path))
-            .set("Authorization", &format!("Bearer {}", self.token))
+    fn identity_request(&self, method: &'static str, path: &str) -> Request {
+        Request { method, url: format!("{}{}", self.api_root, path), headers: Vec::new(), body: None }
     }
 
     /// One request through the contract's header and error rules. Every verb
@@ -161,16 +262,14 @@ impl Client {
     /// exactly once.
     fn send<T: DeserializeOwned, B: Serialize>(
         &self,
-        method: &str,
+        method: &'static str,
         path: &str,
         body: Option<&B>,
-        extra_headers: &[(&str, &str)],
+        extra_headers: &[(&'static str, &str)],
     ) -> Result<T, RemoteError> {
-        let mut req = self.request(method, path);
-        for (k, v) in extra_headers {
-            req = req.set(k, v);
-        }
-        self.send_request(req, body)
+        let mut request = self.request(method, path);
+        request.headers.extend(extra_headers.iter().map(|(name, value)| (*name, value.to_string())));
+        self.send_request(request, body)
     }
 
     /// Execute an already-built request through the one response/error
@@ -178,26 +277,28 @@ impl Client {
     /// variants without duplicating protocol handling.
     fn send_request<T: DeserializeOwned, B: Serialize>(
         &self,
-        req: ureq::Request,
+        request: Request,
         body: Option<&B>,
     ) -> Result<T, RemoteError> {
-        let result = match body {
-            Some(payload) => req.send_json(payload),
-            None => req.call(),
-        };
-        match result {
-            Ok(resp) => resp.into_json().map_err(|_| RemoteError {
-                message: "unexpected server response — the server did not return valid JSON".into(),
-                reason: None,
-                status: None,
-                evidence: None,
-            }),
-            Err(ureq::Error::Status(status, resp)) => {
-                let body = resp.into_string().unwrap_or_default();
-                Err(translate_protocol_error(status, &body))
-            }
-            Err(ureq::Error::Transport(error)) => Err(crate::http::translate_transport_error(&error)),
+        parse(&self.exchange(request, body)?)
+    }
+
+    /// Send one request and wait for its answer: one of the 2xx, or a 304. The
+    /// others are errors here, for every transport alike.
+    fn exchange<B: Serialize>(&self, mut request: Request, body: Option<&B>) -> Result<Response, RemoteError> {
+        if let Some(payload) = body {
+            request.headers.push(("Content-Type", "application/json".to_string()));
+            request.body = Some(serde_json::to_vec(payload).expect("a request DTO serializes"));
         }
+        let response = self.transport.send(&request)?;
+        if response.status >= 400 {
+            return Err(translate_protocol_error(response.status, &String::from_utf8_lossy(&response.body)));
+        }
+        // A redirect that the transport did not follow has no content of ours.
+        if !matches!(response.status, 200..=299 | 304) {
+            return Err(not_valid_json());
+        }
+        Ok(response)
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, RemoteError> {
@@ -224,10 +325,8 @@ impl Client {
         let binding: BindingResponse = self.get("/binding")?;
         if binding.api_version != API_VERSION {
             return Err(RemoteError {
-                message:
-                    "server does not support this CLI's API version — upgrade the CLI or the server"
-                        .into(),
-                reason: Some("api_version_unsupported".into()),
+                message: crate::UPGRADE.into(),
+                reason: Some(crate::API_VERSION_UNSUPPORTED.into()),
                 status: None,
                 evidence: None,
             });
@@ -251,12 +350,12 @@ impl Client {
 
     /// `GET /changes/{name}`
     pub fn get_change(&self, name: &str) -> Result<ChangeStatus, RemoteError> {
-        self.get(&format!("/changes/{name}"))
+        self.get(&format!("/changes/{}", encode_segment(name)))
     }
 
     /// `GET /changes/{name}/instructions/apply`
     pub fn apply_instructions(&self, name: &str) -> Result<ApplyInstructions, RemoteError> {
-        self.get(&format!("/changes/{name}/instructions/apply"))
+        self.get(&format!("/changes/{}/instructions/apply", encode_segment(name)))
     }
 
     /// `GET /changes/{name}/instructions/{artifact}`
@@ -265,19 +364,25 @@ impl Client {
         name: &str,
         artifact: &str,
     ) -> Result<ArtifactInstructions, RemoteError> {
-        self.get(&format!("/changes/{name}/instructions/{artifact}"))
+        self.get(&format!("/changes/{}/instructions/{}", encode_segment(name), encode_path(artifact)))
     }
 
     /// `GET /changes/{name}/artifacts/{artifact}`
     pub fn get_artifact(&self, name: &str, artifact: &str) -> Result<ArtifactContent, RemoteError> {
-        self.get(&format!("/changes/{name}/artifacts/{artifact}"))
+        self.get(&format!("/changes/{}/artifacts/{}", encode_segment(name), encode_path(artifact)))
+    }
+
+    /// [`get_artifact`](Self::get_artifact) for a document that a change need
+    /// not have.
+    pub fn artifact_if_any(&self, name: &str, artifact: &str) -> Result<Option<ArtifactContent>, RemoteError> {
+        if_any(self.get_artifact(name, artifact))
     }
 
     /// `GET /changes/{name}/drift` — the change's spec-side drift and the basis
     /// digests of the snapshot it was computed at. The workspace side is the
     /// caller's own to collect: it is not on the wire and never was.
     pub fn spec_drift(&self, name: &str) -> Result<SpecDriftResponse, RemoteError> {
-        self.get(&format!("/changes/{name}/drift"))
+        self.get(&format!("/changes/{}/drift", encode_segment(name)))
     }
 
     /// `GET /specs`
@@ -287,12 +392,18 @@ impl Client {
 
     /// `GET /specs/{capability}/document`
     pub fn spec_document(&self, capability: &str) -> Result<SpecDocumentResponse, RemoteError> {
-        self.get(&format!("/specs/{capability}/document"))
+        self.get(&format!("/specs/{}/document", encode_segment(capability)))
     }
 
     /// `GET /archived`
     pub fn archived_list(&self) -> Result<ArchivedListResponse, RemoteError> {
         self.get("/archived")
+    }
+
+    /// `GET /archived/{name}` — one archived change's metadata, by its
+    /// archived name or its own name (its newest archive).
+    pub fn archived_change(&self, name: &str) -> Result<ArchivedChangeResponse, RemoteError> {
+        self.get(&format!("/archived/{}", encode_segment(name)))
     }
 
     /// `GET /archived/{datedName}/artifacts/{artifact}`
@@ -301,19 +412,17 @@ impl Client {
         dated_name: &str,
         artifact: &str,
     ) -> Result<SpecDocumentResponse, RemoteError> {
-        self.get(&format!("/archived/{dated_name}/artifacts/{artifact}"))
+        self.get(&format!("/archived/{}/artifacts/{}", encode_segment(dated_name), encode_path(artifact)))
     }
 
     /// `GET /archived/{datedName}/capabilities`
     pub fn archived_capabilities(&self, dated_name: &str) -> Result<Vec<String>, RemoteError> {
-        self.get(&format!("/archived/{dated_name}/capabilities"))
+        self.get(&format!("/archived/{}/capabilities", encode_segment(dated_name)))
     }
 
-    /// `GET /search?q=...`; ureq owns query encoding so whitespace and
-    /// non-ASCII search text are transmitted without raw URL assembly.
+    /// `GET /search?q=...`
     pub fn search(&self, query: &str) -> Result<SearchResponse, RemoteError> {
-        let request = self.request("GET", "/search").query("q", query);
-        self.send_request::<SearchResponse, Empty>(request, None)
+        self.get_with_query("/search", "q", query)
     }
 
     /// `GET /language`
@@ -352,8 +461,7 @@ impl Client {
     /// answers the plain plan without the mark: that is an error here, never
     /// a plan handed back as the strict one.
     pub fn plan_strict(&self) -> Result<PlanResponse, RemoteError> {
-        let request = self.request("GET", "/plan").query("strictOverlap", "true");
-        let plan = self.send_request::<PlanResponse, Empty>(request, None)?;
+        let plan: PlanResponse = self.get_with_query("/plan", "strictOverlap", "true")?;
         if !plan.strict_overlap {
             return Err(RemoteError {
                 message: STRICT_PLAN_UNSUPPORTED.to_string(),
@@ -392,35 +500,21 @@ impl Client {
     /// matches) is [`ContextSnapshotOutcome::Unchanged`]; a 200 is a fresh
     /// snapshot. Every other status goes through the registry translation like
     /// any verb — this is the only conditional path that reads a 304, so it does
-    /// not funnel through `send` (which has no not-modified outcome). A 304 is a
-    /// non-redirect 3xx: ureq surfaces it as `Ok` with status 304, not an error.
+    /// not funnel through `send` (which has no not-modified outcome).
     pub fn context_snapshot(
         &self,
         request: &ContextSnapshotRequest,
         known_snapshot_id: Option<&str>,
     ) -> Result<ContextSnapshotOutcome, RemoteError> {
-        let mut req = self.request("POST", "/context");
+        let mut conditional = self.request("POST", "/context");
         if let Some(id) = known_snapshot_id {
-            req = req.set("If-None-Match", id);
+            conditional.headers.push(("If-None-Match", id.to_string()));
         }
-        match req.send_json(request) {
-            Ok(resp) if resp.status() == 304 => Ok(ContextSnapshotOutcome::Unchanged),
-            Ok(resp) => {
-                let snapshot: ContextSnapshot = resp.into_json().map_err(|_| RemoteError {
-                    message: "unexpected server response — the server did not return valid JSON"
-                        .into(),
-                    reason: None,
-                    status: None,
-                    evidence: None,
-                })?;
-                Ok(ContextSnapshotOutcome::Fresh(snapshot))
-            }
-            Err(ureq::Error::Status(status, resp)) => {
-                let body = resp.into_string().unwrap_or_default();
-                Err(translate_protocol_error(status, &body))
-            }
-            Err(ureq::Error::Transport(error)) => Err(crate::http::translate_transport_error(&error)),
+        let response = self.exchange(conditional, Some(request))?;
+        if response.status == 304 {
+            return Ok(ContextSnapshotOutcome::Unchanged);
         }
+        parse(&response).map(ContextSnapshotOutcome::Fresh)
     }
 
     /// `POST /skills` — the skills this scope's checkouts install for the
@@ -501,6 +595,9 @@ impl Client {
     /// `PUT /changes/{name}/artifacts/{artifact}` with `If-Match: <version>`
     /// (`0` = create-only). The version must always be the one obtained when
     /// the content was read — there is no force-write.
+    ///
+    /// It declares nothing about the capability name: a direct write, which
+    /// the server's naming gate lets through.
     pub fn put_artifact(
         &self,
         name: &str,
@@ -508,12 +605,25 @@ impl Client {
         content: &str,
         if_match: u64,
     ) -> Result<PutArtifactResponse, RemoteError> {
+        self.put_artifact_with_new_capability(name, artifact, content, if_match, None)
+    }
+
+    /// [`Client::put_artifact`] with the writer's answer to "is this a new
+    /// capability", for a delta spec: on `Some(false)` the server refuses a
+    /// name that is not in the canonical specs. `None` declares nothing. A
+    /// server from before the declaration ignores it.
+    pub fn put_artifact_with_new_capability(
+        &self,
+        name: &str,
+        artifact: &str,
+        content: &str,
+        if_match: u64,
+        new_capability: Option<bool>,
+    ) -> Result<PutArtifactResponse, RemoteError> {
         self.send(
             "PUT",
-            &format!("/changes/{name}/artifacts/{artifact}"),
-            Some(&PutArtifactRequest {
-                content: content.to_string(),
-            }),
+            &format!("/changes/{}/artifacts/{}", encode_segment(name), encode_path(artifact)),
+            Some(&PutArtifactRequest { content: content.to_string(), new_capability }),
             &[("If-Match", &if_match.to_string())],
         )
     }
@@ -527,7 +637,7 @@ impl Client {
         head_commit: Option<&str>,
     ) -> Result<TaskDoneResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/tasks/{task_id}/done"),
+            &format!("/changes/{}/tasks/{}/done", encode_segment(name), encode_segment(task_id)),
             &TaskDoneRequest {
                 touched_files: touched_files.to_vec(),
                 head_commit: head_commit.map(str::to_string),
@@ -543,14 +653,14 @@ impl Client {
         task_id: &str,
     ) -> Result<TaskUndoneResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/tasks/{task_id}/undone"),
+            &format!("/changes/{}/tasks/{}/undone", encode_segment(name), encode_segment(task_id)),
             &Empty {},
         )
     }
 
     /// `POST /changes/{name}/claim`
     pub fn claim(&self, name: &str) -> Result<ClaimResponse, RemoteError> {
-        self.post(&format!("/changes/{name}/claim"), &Empty {})
+        self.post(&format!("/changes/{}/claim", encode_segment(name)), &Empty {})
     }
 
     /// `DELETE /changes/{name}/claim` — remove the change's claim, whoever
@@ -560,7 +670,7 @@ impl Client {
     /// have — a server from before this endpoint. An unknown change is the
     /// engine's own `not_found`, and keeps its message.
     pub fn release_claim(&self, name: &str) -> Result<ClaimReleaseResponse, RemoteError> {
-        self.send::<ClaimReleaseResponse, Empty>("DELETE", &format!("/changes/{name}/claim"), None, &[])
+        self.send::<ClaimReleaseResponse, Empty>("DELETE", &format!("/changes/{}/claim", encode_segment(name)), None, &[])
             .map_err(|e| or_unsupported(e, CLAIM_RELEASE_UNSUPPORTED))
     }
 
@@ -574,7 +684,7 @@ impl Client {
         remove: bool,
     ) -> Result<SetDependsResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/depends"),
+            &format!("/changes/{}/depends", encode_segment(name)),
             &SetDependsRequest { on: on.to_vec(), remove },
         )
     }
@@ -591,7 +701,7 @@ impl Client {
         force: bool,
     ) -> Result<RankChangeResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/rank"),
+            &format!("/changes/{}/rank", encode_segment(name)),
             &RankChangeRequest { anchor: anchor.to_string(), position: position.to_string(), force },
         )
     }
@@ -600,37 +710,35 @@ impl Client {
     /// refusals come back as `refused` 409s carrying the engine's line verbatim.
     pub fn set_schema(&self, name: &str, schema: &str) -> Result<SetSchemaResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/schema"),
+            &format!("/changes/{}/schema", encode_segment(name)),
             &SetSchemaRequest { schema: schema.to_string() },
         )
     }
 
-    /// `POST /changes/{name}/archive?carryReview=<bool>&carryVerify=<bool>` —
-    /// 兩個旗標各自帶著該站的未結工單一起封存（design D4／D5 的第三處置）。
-    /// 帶走哪種工單是兩個獨立決定，故兩個參數恆上 wire。
-    pub fn archive(
-        &self,
-        name: &str,
-        carry_review: bool,
-        carry_verify: bool,
-    ) -> Result<ArchiveResponse, RemoteError> {
-        self.post(
-            &format!(
-                "/changes/{name}/archive?carryReview={carry_review}&carryVerify={carry_verify}"
-            ),
-            &Empty {},
-        )
+    /// `POST /changes/{name}/archive`, with the flags in the query. The two
+    /// `carry*` flags always travel, as they did before the other three; those
+    /// travel only when set, so an archive without them is the same request on
+    /// every server.
+    pub fn archive(&self, name: &str, flags: ArchiveFlags) -> Result<ArchiveResponse, RemoteError> {
+        let ArchiveFlags { carry_review, carry_verify, .. } = flags;
+        let mut path = format!("/changes/{}/archive?carryReview={carry_review}&carryVerify={carry_verify}", encode_segment(name));
+        for (set, param) in flags.declared() {
+            if set {
+                path.push_str(&format!("&{param}=true"));
+            }
+        }
+        self.post(&path, &Empty {})
     }
 
     /// `GET /changes/{name}/validate` — 唯讀衍生查詢；端點固定單 change，
     /// CLI 的聚合語意由呼叫端逐 change 組合（server-verb-api 決策 2）。
     pub fn validate_change(&self, name: &str) -> Result<ValidateChangeResponse, RemoteError> {
-        self.get(&format!("/changes/{name}/validate"))
+        self.get(&format!("/changes/{}/validate", encode_segment(name)))
     }
 
     /// `GET /changes/{name}/analyze` — 唯讀衍生查詢，完整 AnalyzeReport。
     pub fn analyze_change(&self, name: &str) -> Result<AnalyzeReportResponse, RemoteError> {
-        self.get(&format!("/changes/{name}/analyze"))
+        self.get(&format!("/changes/{}/analyze", encode_segment(name)))
     }
 
     /// `DELETE /changes/{name}?force=` — Command::Discard 全語意；force=false
@@ -638,7 +746,7 @@ impl Client {
     pub fn discard(&self, name: &str, force: bool) -> Result<DiscardResponse, RemoteError> {
         self.send::<DiscardResponse, Empty>(
             "DELETE",
-            &format!("/changes/{name}?force={force}"),
+            &format!("/changes/{}?force={force}", encode_segment(name)),
             None,
             &[],
         )
@@ -654,7 +762,7 @@ impl Client {
         before: Option<bool>,
     ) -> Result<MoveTaskResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/tasks/move"),
+            &format!("/changes/{}/tasks/move", encode_segment(name)),
             &MoveTaskRequest { from, to, before },
         )
     }
@@ -714,7 +822,7 @@ impl Client {
         set: &FreeFields,
         unset: &[String],
     ) -> Result<SetFieldsResponse, RemoteError> {
-        self.put_fields(&format!("/changes/{name}/fields"), set, unset)
+        self.put_fields(&format!("/changes/{}/fields", encode_segment(name)), set, unset)
     }
 
     /// `PUT /discussions/{slug}/fields` — the same write for a live discussion.
@@ -724,7 +832,7 @@ impl Client {
         set: &FreeFields,
         unset: &[String],
     ) -> Result<SetFieldsResponse, RemoteError> {
-        self.put_fields(&format!("/discussions/{slug}/fields"), set, unset)
+        self.put_fields(&format!("/discussions/{}/fields", encode_segment(slug)), set, unset)
     }
 
     fn put_fields(&self, path: &str, set: &FreeFields, unset: &[String]) -> Result<SetFieldsResponse, RemoteError> {
@@ -741,7 +849,7 @@ impl Client {
     ) -> Result<DiscardDiscussionResponse, RemoteError> {
         self.send::<DiscardDiscussionResponse, Empty>(
             "DELETE",
-            &format!("/discussions/{slug}?force={force}"),
+            &format!("/discussions/{}?force={force}", encode_segment(slug)),
             None,
             &[],
         )
@@ -754,7 +862,7 @@ impl Client {
         change: &str,
     ) -> Result<BindDiscussionResponse, RemoteError> {
         self.post(
-            &format!("/discussions/{slug}/link"),
+            &format!("/discussions/{}/link", encode_segment(slug)),
             &BindDiscussionRequest { change: change.to_string(), last: false },
         )
     }
@@ -767,7 +875,7 @@ impl Client {
         last: bool,
     ) -> Result<BindDiscussionResponse, RemoteError> {
         self.post(
-            &format!("/discussions/{slug}/seal"),
+            &format!("/discussions/{}/seal", encode_segment(slug)),
             &BindDiscussionRequest { change: change.to_string(), last },
         )
     }
@@ -781,7 +889,7 @@ impl Client {
         station: &str,
         name: &str,
     ) -> Result<ReviewTicketResponse, RemoteError> {
-        self.get(&format!("/changes/{name}/{station}"))
+        self.get(&format!("/changes/{}/{station}", encode_segment(name)))
     }
 
     /// [`station_ticket`](Self::station_ticket) for scope assembly: a 404 is
@@ -792,11 +900,7 @@ impl Client {
         station: &str,
         name: &str,
     ) -> Result<Option<ReviewTicketResponse>, RemoteError> {
-        match self.station_ticket(station, name) {
-            Ok(ticket) => Ok(Some(ticket)),
-            Err(e) if e.reason.as_deref() == Some("not_found") => Ok(None),
-            Err(e) => Err(e),
-        }
+        if_any(self.station_ticket(station, name))
     }
 
     /// `POST /changes/{name}/{station}/rounds`
@@ -807,7 +911,7 @@ impl Client {
         content: &str,
     ) -> Result<AddReviewRoundResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/{station}/rounds"),
+            &format!("/changes/{}/{station}/rounds", encode_segment(name)),
             &AddReviewRoundRequest { content: content.to_string() },
         )
     }
@@ -828,7 +932,7 @@ impl Client {
         missing: &[String],
     ) -> Result<StampReviewResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/{station}/stamp"),
+            &format!("/changes/{}/{station}/stamp", encode_segment(name)),
             &StampReviewRequest {
                 accept,
                 agent: agent.map(str::to_string),
@@ -839,6 +943,19 @@ impl Client {
         )
     }
 
+    /// `GET /changes/{name}/stamps` — what the stamped stations cover, once
+    /// the engine's own checks pass; [`crate::convert::carry_stations`] makes
+    /// it the engine's. A refusal carries the engine's line verbatim.
+    pub fn stamps(&self, name: &str) -> Result<StampsResponse, RemoteError> {
+        self.get(&format!("/changes/{}/stamps", encode_segment(name)))
+    }
+
+    /// `POST /changes/{name}/stamps/carry` — carry the stamps by the verdicts
+    /// of this checkout ([`crate::convert::carry_request`]).
+    pub fn carry_stamps(&self, name: &str, request: &CarryStampsRequest) -> Result<CarryStampsResponse, RemoteError> {
+        self.post(&format!("/changes/{}/stamps/carry", encode_segment(name)), request)
+    }
+
     /// `DELETE /changes/{name}/{station}`
     pub fn station_discard(
         &self,
@@ -847,7 +964,7 @@ impl Client {
     ) -> Result<DiscardReviewResponse, RemoteError> {
         self.send::<DiscardReviewResponse, Empty>(
             "DELETE",
-            &format!("/changes/{name}/{station}"),
+            &format!("/changes/{}/{station}", encode_segment(name)),
             None,
             &[],
         )
@@ -858,7 +975,7 @@ impl Client {
     /// caller's checkout is on; without one the body is the bare `{}`.
     pub fn in_progress_add(&self, name: &str, branch: Option<&str>) -> Result<(), RemoteError> {
         self.post::<serde::de::IgnoredAny, _>(
-            &format!("/changes/{name}/in-progress"),
+            &format!("/changes/{}/in-progress", encode_segment(name)),
             &MarkInProgressRequest { branch: branch.map(str::to_string) },
         )
         .map(|_| ())
@@ -873,7 +990,7 @@ impl Client {
         branch: Option<&str>,
     ) -> Result<ReportLandedResponse, RemoteError> {
         self.post(
-            &format!("/changes/{name}/landed"),
+            &format!("/changes/{}/landed", encode_segment(name)),
             &ReportLandedRequest { commit: commit.to_string(), branch: branch.map(str::to_string) },
         )
     }
@@ -888,7 +1005,7 @@ impl Client {
     ) -> Result<InProgressRemoveResponse, RemoteError> {
         self.send::<InProgressRemoveResponse, Empty>(
             "DELETE",
-            &format!("/changes/{name}/in-progress"),
+            &format!("/changes/{}/in-progress", encode_segment(name)),
             None,
             &[],
         )
@@ -896,7 +1013,7 @@ impl Client {
 
     /// `GET /discussions/{slug}`
     pub fn show_discussion(&self, slug: &str) -> Result<ShowDiscussionResponse, RemoteError> {
-        self.get(&format!("/discussions/{slug}"))
+        self.get(&format!("/discussions/{}", encode_segment(slug)))
     }
 
     /// `GET /discussions/search?q=<keywords>` — the keywords travel
@@ -905,8 +1022,7 @@ impl Client {
         &self,
         terms: &[String],
     ) -> Result<SearchDiscussionsResponse, RemoteError> {
-        let request = self.request("GET", "/discussions/search").query("q", &terms.join(" "));
-        self.send_request::<SearchDiscussionsResponse, Empty>(request, None)
+        self.get_with_query("/discussions/search", "q", &terms.join(" "))
     }
 
     /// `PUT /discussions/{slug}/context` — the response body carries nothing
@@ -914,7 +1030,7 @@ impl Client {
     pub fn discussion_context(&self, slug: &str, content: &str) -> Result<(), RemoteError> {
         self.send::<serde::de::IgnoredAny, _>(
             "PUT",
-            &format!("/discussions/{slug}/context"),
+            &format!("/discussions/{}/context", encode_segment(slug)),
             Some(&SetDiscussionContextRequest {
                 content: content.to_string(),
             }),
@@ -931,7 +1047,7 @@ impl Client {
         content: &str,
     ) -> Result<AddDiscussionRoundResponse, RemoteError> {
         self.post(
-            &format!("/discussions/{slug}/rounds"),
+            &format!("/discussions/{}/rounds", encode_segment(slug)),
             &AddDiscussionRoundRequest {
                 mode: mode.to_string(),
                 content: content.to_string(),
@@ -949,7 +1065,7 @@ impl Client {
         hold: bool,
     ) -> Result<ConcludeDiscussionResponse, RemoteError> {
         self.post(
-            &format!("/discussions/{slug}/conclude"),
+            &format!("/discussions/{}/conclude", encode_segment(slug)),
             &ConcludeDiscussionRequest {
                 content: content.to_string(),
                 hold,
@@ -959,27 +1075,32 @@ impl Client {
 
     /// `POST /discussions/{slug}/archive`
     pub fn discussion_archive(&self, slug: &str) -> Result<ArchiveDiscussionResponse, RemoteError> {
-        self.post(&format!("/discussions/{slug}/archive"), &Empty {})
+        self.post(&format!("/discussions/{}/archive", encode_segment(slug)), &Empty {})
     }
 
     /// `POST /discussions/{slug}/restore` — the newest archived record of the
-    /// slug becomes the live one again.
-    ///
-    /// The three names that cannot travel as a path segment ([`encode_segment`])
-    /// are refused here: the server's answer for the path they make is a 404
-    /// with no engine reason, which would read as a server without the
-    /// endpoint.
+    /// slug becomes the live one again. The dot names are refused here
+    /// ([`check_slug_segment`]).
     pub fn restore_discussion(&self, slug: &str) -> Result<DiscussRestoreResponse, RemoteError> {
-        if matches!(slug, "" | "." | "..") {
-            return Err(RemoteError {
-                message: format!("invalid slug '{slug}' — a discussion slug is one name, not a path"),
-                reason: None,
-                status: None,
-                evidence: None,
-            });
-        }
+        check_slug_segment(slug)?;
         self.post(&format!("/discussions/{}/restore", encode_segment(slug)), &Empty {})
             .map_err(|e| or_unsupported(e, DISCUSS_RESTORE_UNSUPPORTED))
+    }
+
+    /// `POST /discussions/{slug}/set-cut` — the change names of one cut of the
+    /// conclusion. The dot names are refused here ([`check_slug_segment`]).
+    pub fn set_discussion_cut(
+        &self,
+        slug: &str,
+        cut: &str,
+        changes: &[String],
+    ) -> Result<DiscussSetCutResponse, RemoteError> {
+        check_slug_segment(slug)?;
+        self.post(
+            &format!("/discussions/{}/set-cut", encode_segment(slug)),
+            &DiscussSetCutRequest { cut: cut.to_string(), changes: changes.to_vec() },
+        )
+        .map_err(|e| or_unsupported(e, DISCUSS_SET_CUT_UNSUPPORTED))
     }
 
     /// `POST /discussions/{slug}/promote` — `last` marks the spun-out change as
@@ -992,7 +1113,7 @@ impl Client {
         last: bool,
     ) -> Result<PromoteDiscussionResponse, RemoteError> {
         self.post(
-            &format!("/discussions/{slug}/promote"),
+            &format!("/discussions/{}/promote", encode_segment(slug)),
             &PromoteDiscussionRequest {
                 name: name.map(str::to_string),
                 last,

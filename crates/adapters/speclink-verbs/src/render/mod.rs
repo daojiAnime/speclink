@@ -100,7 +100,7 @@ pub struct Rendered {
 impl Rendered {
     /// Put a verb's two forms together: the JSON text when the caller asked
     /// for it and the verb has one, else the human text.
-    pub(crate) fn of(
+    pub fn of(
         options: RenderOptions,
         json: Option<JsonForm>,
         human: impl FnOnce(&Paint) -> Text,
@@ -120,7 +120,7 @@ impl Rendered {
 /// A verb's JSON form: the value, and the exact text the CLI prints for it.
 /// The text is serialized from the source itself, not from the value — a
 /// struct keeps its field order in the text, while a `Value` sorts its keys.
-pub(crate) struct JsonForm {
+pub struct JsonForm {
     value: Value,
     text: String,
 }
@@ -131,7 +131,7 @@ const SERIALIZES: &str = "a result type serializes to JSON";
 
 impl JsonForm {
     /// Indented JSON and a newline — what most verbs print.
-    pub(crate) fn pretty<T: Serialize + ?Sized>(source: &T) -> JsonForm {
+    pub fn pretty<T: Serialize + ?Sized>(source: &T) -> JsonForm {
         let mut text = serde_json::to_string_pretty(source).expect(SERIALIZES);
         text.push('\n');
         JsonForm { value: value_of(source), text }
@@ -160,24 +160,35 @@ pub fn no_active_changes() -> Rendered {
     Rendered { stdout: t.stdout, stderr: t.stderr, json: None }
 }
 
-/// The single exit: one verb's result as its whole output.
+/// The output of `verb` for a caller whose documents are in a store and not in
+/// a local folder: a host that embeds the engine. `verb` gives the facts only
+/// argv holds (the `--on` names of `change depends`, `--archived` of `discuss
+/// list`, …).
 ///
-/// `verb` gives the facts only argv holds (the `--on` names of
-/// `change depends`, `--archived` of `discuss list`, …).
+/// The human output of `new change`, `discuss new` and `discuss promote`
+/// leaves out the `Path:` line (and, for `discuss promote`, the propose hint
+/// that goes with it), because the path names no file the reader can open.
+/// Every other verb, and the JSON form of every verb (its `path` key
+/// included), is what a caller with a checkout gets: speclink-checkout calls
+/// the same family functions.
 ///
-/// The error case is a result that both entry points report as a failure
+/// The error case is a result that every entry point reports as a failure
 /// with no output: a task already in the asked state.
 ///
-/// This entry is for a caller with a local folder (the CLI, an engine on a
-/// project folder): a `Path:` line names a real location. A host that embeds
-/// the engine calls [`render_embedded`]. The two have the same signature, and
-/// a caller that takes the wrong one gets or loses three path lines and
-/// nothing else: no JSON form changes, and nothing the caller is allowed to
-/// read changes.
+/// Sharp-edges notes:
+/// - The difference is those three human outputs only. The tests compare the
+///   two answers over every result type, in the human form, the colored form
+///   and the JSON form.
+/// - The JSON `path` stays, so a caller that reads it keeps working; it is the
+///   document's key in the store. The Agent tool's description tells the model
+///   that it is not a file, and names the verbs that read a document.
+/// - The choice is not a field of [`RenderOptions`]: a field would default to
+///   "print the path" in every literal that omits thinking about it, and only
+///   one kind of caller needs the other answer.
 ///
-/// Sharp-edges notes on `list --json --detail`, whose items this entry
-/// serializes as the engine filled them:
-/// - The flag's two checks (it needs `--json`; it does not go with `--specs`)
+/// On `list --json --detail`, whose items are serialized as the engine filled
+/// them:
+/// - The flag's two checks (it needs `--json`; it does not go with `--archived`)
 ///   are in the verb definition every entry point parses with, so the CLI and
 ///   a host refuse the same argv with the same text, before any store call.
 /// - Without the flag no detail field is set, and none is serialized: the
@@ -189,31 +200,6 @@ pub fn no_active_changes() -> Rendered {
 /// - `claimed.byId` is the identifier the host gave for the holder. Whoever
 ///   can list the scope sees it, as with `show --json`; the user documents say
 ///   so. The list adds no read the caller could not already make.
-pub fn render(
-    verb: &ParsedVerb,
-    outcome: &CommandOutcome,
-    options: RenderOptions,
-) -> Result<Rendered, CommandError> {
-    render_with(verb, outcome, options, PathLines::Printed)
-}
-
-/// [`render`] for a caller whose documents are in a store and not in a local
-/// folder: a host that embeds the engine. The human output of `new change`,
-/// `discuss new` and `discuss promote` leaves out the `Path:` line (and, for
-/// `discuss promote`, the propose hint that goes with it), because the path
-/// names no file the reader can open. Every other verb, and the JSON form of
-/// every verb (its `path` key included), is the one of [`render`].
-///
-/// Sharp-edges notes:
-/// - The difference from [`render`] is those three human outputs only. The
-///   tests compare the two entries over every result type, in the human form,
-///   the colored form and the JSON form.
-/// - The JSON `path` stays, so a caller that reads it keeps working; it is the
-///   document's key in the store. The Agent tool's description tells the model
-///   that it is not a file, and names the verbs that read a document.
-/// - The choice is a separate entry and not a field of [`RenderOptions`]: a
-///   field would default to "print the path" in every literal that omits
-///   thinking about it, and only one kind of caller needs the other answer.
 pub fn render_embedded(
     verb: &ParsedVerb,
     outcome: &CommandOutcome,
@@ -234,9 +220,9 @@ pub enum PathLines {
     Omitted,
 }
 
-/// The one definition behind the two entries. The match on the result has no
-/// wildcard arm: a new result type does not compile until it has an output
-/// here.
+/// Every result type's output, with the path lines or without. The match on the
+/// result has no wildcard arm: a new result type does not compile until it has
+/// an output here.
 fn render_with(
     verb: &ParsedVerb,
     outcome: &CommandOutcome,
@@ -329,6 +315,7 @@ fn render_with(
         O::DiscussSeal(o) => discuss::bind(discuss::DiscussBind::Seal, &o.slug, &o.change, options),
         O::DiscussArchive(o) => discuss::archived(o, options),
         O::DiscussRestore(o) => discuss::restored(o, options),
+        O::DiscussSetCut(o) => discuss::cut_set(o, options),
         O::DiscussDiscard(o) => discuss::discard(&o.slug, options),
         O::DiscussFieldsEdit(o) => fields::edited(fields::FieldKind::Discussion, o, options),
         O::ReviewAddRound(o) => {
@@ -343,14 +330,17 @@ fn render_with(
         O::VerifyShow(o) => station::show(&VERIFY, &o.change, &o.ticket, o.content.as_deref(), station_detail(verb), options),
         O::VerifyStamp(o) => station::action(&VERIFY, StationAction::Stamp, &o.change, options),
         O::VerifyDiscard(o) => station::action(&VERIFY, StationAction::Discard, &o.change, options),
-        O::WorkflowConfigShow(o) => workflow_config::show(o, options),
+        O::WorkflowConfigShow(o) => match verb.spec() {
+            SpecVerb::WorkflowConfig(a) => workflow_config::show_or_conversation(&a.command, o, options),
+            _ => workflow_config::show(o, options),
+        },
         O::WorkflowConfigEdit(o) => match verb.spec() {
             SpecVerb::WorkflowConfig(a) => workflow_config::written(&a.command, o, options),
             // Only a workflow-config verb converts to this command.
             _ => Rendered::default(),
         },
-        // No verb text reaches a whole-document replace, and it has no output.
-        O::WorkflowConfigReplace(_) => Rendered::default(),
+        // No verb text reaches these two, and they have no output.
+        O::WorkflowConfigReplace(_) | O::StampCarry(_) => Rendered::default(),
     })
 }
 
@@ -397,6 +387,15 @@ mod tests {
 
     const HUMAN: RenderOptions = RenderOptions { json: false, color: false };
     const JSON: RenderOptions = RenderOptions { json: true, color: false };
+
+    /// The output with the path lines, for a caller with a local folder.
+    fn render(
+        verb: &ParsedVerb,
+        outcome: &CommandOutcome,
+        options: RenderOptions,
+    ) -> Result<Rendered, CommandError> {
+        render_with(verb, outcome, options, PathLines::Printed)
+    }
 
     /// Each result type's place in the table below. The match has no wildcard
     /// arm, so a new result type must get a place — and then a row.
@@ -455,9 +454,11 @@ mod tests {
             CommandOutcome::ClaimRelease(_) => 50,
             CommandOutcome::LanguageReplace(_) => 51,
             CommandOutcome::DiscussRestore(_) => 52,
+            CommandOutcome::DiscussSetCut(_) => 53,
+            CommandOutcome::StampCarry(_) => 54,
         }
     }
-    const RESULT_TYPES: usize = 53;
+    const RESULT_TYPES: usize = 55;
 
     fn s(text: &str) -> String {
         text.to_string()
@@ -814,9 +815,10 @@ mod tests {
                     file: s("speclink/config.yaml"),
                     config: Default::default(),
                     exists: false,
+                    conversation: Default::default(),
                 }),
                 true,
-                "Workflow config: speclink/config.yaml\n\n  schema       unset (spec-driven)\n  locale       unset (Simplified Chinese)\n  spec_locale  unset (specs in Simplified Chinese)\n  tdd          unset (off)\n  audit        unset (off)\n  worktree     unset (off)\n  context      none\n  rules        none\n  review       none\n",
+                "Workflow config: speclink/config.yaml\n\n  schema       unset (spec-driven)\n  locale       unset (Simplified Chinese)\n  spec_locale  unset (specs in Simplified Chinese)\n  tdd          unset (off)\n  audit        unset (off)\n  worktree     unset (off)\n  conversation unset (plain)\n  context      none\n  rules        none\n  review       none\n",
             ),
             (
                 &["workflow-config", "set", "tdd", "true"],
@@ -824,8 +826,19 @@ mod tests {
                 false,
                 "✓ tdd = true\n",
             ),
-            // No verb text reaches a whole-document replace.
+            // No verb text reaches these two.
             (&["list"], O::WorkflowConfigReplace(config_written()), false, ""),
+            (
+                &["list"],
+                O::StampCarry(cmd::StampCarryOutcome {
+                    change: s("c"),
+                    state: speclink_core::station::CarryState::Carried,
+                    commit: s("0123456"),
+                    stations: vec![speclink_core::station::StationId::Review],
+                }),
+                false,
+                "",
+            ),
             (
                 &["change", "rank", "c", "--before", "a"],
                 O::ChangeRank(cmd::ChangeRankOutcome {
@@ -874,11 +887,40 @@ mod tests {
                 true,
                 "✓ Restored discussion: t\n  From: 2026-01-01-t.md\n",
             ),
+            (
+                &["discuss", "set-cut", "t", "cut 1", "c"],
+                O::DiscussSetCut(cmd::DiscussSetCutOutcome {
+                    slug: s("t"),
+                    cut: s("cut 1"),
+                    changes: vec![s("c")],
+                    previous_changes: vec![],
+                    unpromoted: vec![s("c")],
+                    changed: true,
+                }),
+                true,
+                "✓ Set cut 1 of discussion t: c\n  Was: (none)\n",
+            ),
         ]
     }
 
     fn parsed(argv: &[&str]) -> ParsedVerb {
         crate::parse(argv.iter().copied()).unwrap_or_else(|e| panic!("{argv:?}: {}", e.message))
+    }
+
+    // Both workflow-config reads run the one command (design D3): the verb
+    // picks the output.
+    #[test]
+    fn the_conversation_verb_prints_the_effective_value_of_the_show_result() {
+        let outcome = CommandOutcome::WorkflowConfigShow(cmd::WorkflowConfigShowOutcome {
+            file: s("speclink/config.yaml"),
+            config: Default::default(),
+            exists: false,
+            conversation: speclink_core::config::Conversation::Technical,
+        });
+        let verb = parsed(&["workflow-config", "conversation"]);
+        assert_eq!(render(&verb, &outcome, HUMAN).unwrap().stdout, "technical\n");
+        assert_eq!(render(&verb, &outcome, JSON).unwrap().stdout, "{\n  \"conversation\": \"technical\"\n}\n");
+        assert_eq!(render_embedded(&verb, &outcome, JSON).unwrap(), render(&verb, &outcome, JSON).unwrap());
     }
 
     #[test]

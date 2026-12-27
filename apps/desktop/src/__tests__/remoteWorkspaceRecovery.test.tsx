@@ -67,14 +67,14 @@ describe("RemoteWorkspaceRecovery", () => {
       />,
     );
 
-    expect(screen.getByRole("alert").textContent).toContain("無法連線到伺服器");
+    expect(screen.getByRole("alert").textContent).toContain("无法连接到服务器");
     expect(screen.getByText("Demo/backend")).toBeTruthy();
     expect(screen.getByText(/Team Server/).textContent).toContain("spec.example.test");
-    expect(screen.getByRole("button", { name: "重新連線" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "伺服器設定" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "自專案列移除" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重新连接" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "服务器设置" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "从项目栏移除" })).toBeTruthy();
 
-    const disclosure = screen.getByRole("button", { name: "技術細節" });
+    const disclosure = screen.getByRole("button", { name: "技术细节" });
     expect(disclosure.getAttribute("aria-expanded")).toBe("false");
     // 無外框的可點元素：滑過有前景色 5% 淡底（spec desktop-app「可點元素的游標與 hover 回饋」）。
     expect(disclosure.className).toContain("hover:bg-foreground/5");
@@ -83,9 +83,9 @@ describe("RemoteWorkspaceRecovery", () => {
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText(/internal transport diagnostics/)).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "重新連線" }));
-    fireEvent.click(screen.getByRole("button", { name: "伺服器設定" }));
-    fireEvent.click(screen.getByRole("button", { name: "自專案列移除" }));
+    fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
+    fireEvent.click(screen.getByRole("button", { name: "服务器设置" }));
+    fireEvent.click(screen.getByRole("button", { name: "从项目栏移除" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
     expect(onRemove).toHaveBeenCalledTimes(1);
@@ -104,8 +104,8 @@ describe("RemoteWorkspaceRecovery", () => {
         onRemove={vi.fn()}
       />,
     );
-    expect(screen.getByRole("alert").textContent).toContain("需要重新登入");
-    fireEvent.click(screen.getByRole("button", { name: "重新登入" }));
+    expect(screen.getByRole("alert").textContent).toContain("需要重新登录");
+    fireEvent.click(screen.getByRole("button", { name: "重新登录" }));
     expect(onReauthenticate).toHaveBeenCalledTimes(1);
   });
 
@@ -121,8 +121,8 @@ describe("RemoteWorkspaceRecovery", () => {
         onRemove={vi.fn()}
       />,
     );
-    expect(screen.getByRole("status").textContent).toContain("正在連線");
-    expect(screen.queryByRole("button", { name: "重新連線" })).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("正在连接");
+    expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
     expect(screen.queryByText("previous-workspace-change")).toBeNull();
   });
 

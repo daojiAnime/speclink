@@ -23,16 +23,16 @@ function render(ui: ReactElement) {
 afterEach(() => cleanup());
 
 const base = { status: "proposed", totalTasks: 3, completedTasks: 0 };
-/** add-c 與 add-b 同動 desktop-app 的「看板與任務」（雙方 MODIFIED，不衝突）。 */
+/** add-c 與 add-b 同動 desktop-app 的「看板與任务」（雙方 MODIFIED，不衝突）。 */
 const boardRow = {
   change: "add-b",
   capability: "desktop-app",
-  requirement: "看板與任務",
+  requirement: "看板與任务",
   ownOperation: "MODIFIED",
   otherOperation: "MODIFIED",
   conflict: false,
 } as const;
-/** Scenario「可開工徽章與同名衝突標籤」的資料：add-c 與 add-x 都 ADDED auth 的「登入」。 */
+/** Scenario「可开工徽章與同名冲突標籤」的資料：add-c 與 add-x 都 ADDED auth 的「登入」。 */
 const clash: ChangeItem = {
   name: "add-c",
   ...base,
@@ -86,8 +86,8 @@ function makeProps(over: Partial<ChangeDetailPageProps> = {}): ChangeDetailPageP
 
 async function openPlanTab(props: ChangeDetailPageProps) {
   render(<ChangeDetailPage {...props} />);
-  await waitFor(() => screen.getByRole("tab", { name: /排程/ }));
-  fireEvent.mouseDown(screen.getByRole("tab", { name: /排程/ }));
+  await waitFor(() => screen.getByRole("tab", { name: /排期/ }));
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /排期/ }));
   await waitFor(() => screen.getByRole("tabpanel"));
 }
 
@@ -102,12 +102,12 @@ describe("排程分頁", () => {
     const props = makeProps();
     await openPlanTab(props);
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent ?? "");
-    expect(tabs.findIndex((t) => t.includes("排程"))).toBe(tabs.findIndex((t) => t.includes("規格")) + 1);
+    expect(tabs.findIndex((t) => t.includes("排期"))).toBe(tabs.findIndex((t) => t.includes("规范")) + 1);
 
     const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-plan-section]"));
     expect(cards.map((c) => c.dataset.planSection)).toEqual(["wave", "depends", "overlaps", "archive"]);
     // 與審查／驗證分頁同一種邊框卡片：標題列帶卡片標題、內容區以分隔線分格。
-    const titles = ["波次", "前置", "重疊", "封存順序"];
+    const titles = ["波次", "前置依赖", "重叠", "归档顺序"];
     cards.forEach((card, i) => {
       expect(card.className).toContain("rounded-md border border-border/60 bg-muted/20");
       expect(within(header(card.dataset.planSection!)).getByText(titles[i])).toBeTruthy();
@@ -122,21 +122,21 @@ describe("排程分頁", () => {
     const depends = section("depends");
     expect(within(depends).getByText("add-a")).toBeTruthy();
     expect(within(depends).getByRole("button", { name: "移除前置 add-a" })).toBeTruthy();
-    expect(within(depends).getByRole("combobox", { name: "新增前置" })).toBeTruthy();
+    expect(within(depends).getByRole("combobox", { name: "添加前置" })).toBeTruthy();
     expect(within(section("overlaps")).queryByRole("button")).toBeNull(); // 唯讀
   });
 
   it("depends_card_badge_ready_and_waiting：前置卡標題列的狀態徽章，blockedBy 空為「可以開工」、非空為「等 N 項」且 title 列出前置名", async () => {
     const waitingOn: ChangeItem = { ...changes[2], dependsOn: ["add-a", "add-c"], blockedBy: ["add-a", "add-c"] };
     await openPlanTab(makeProps({ change: waitingOn }));
-    const waiting = within(header("depends")).getByText("等 2 項");
+    const waiting = within(header("depends")).getByText("等 2 项");
     expect(waiting.getAttribute("title")).toBe("等待：add-a、add-c");
     expect(waiting.className).not.toContain("bg-secondary"); // outline
-    expect(within(section("depends")).queryByText("可以開工")).toBeNull();
+    expect(within(section("depends")).queryByText("可以开工")).toBeNull();
     cleanup();
 
     await openPlanTab(makeProps({ change: changes[0] }));
-    const ready = within(header("depends")).getByText("可以開工");
+    const ready = within(header("depends")).getByText("可以开工");
     expect(ready.className).toContain("bg-muted"); // secondary
     expect(within(section("depends")).queryByText(/等 \d+ 項/)).toBeNull();
   });
@@ -152,7 +152,7 @@ describe("排程分頁", () => {
     const rows = within(overlaps).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
     expect(within(rows[0]).getByText("add-b")).toBeTruthy();
-    expect(within(rows[0]).getByText("desktop-app › 看板與任務")).toBeTruthy();
+    expect(within(rows[0]).getByText("desktop-app › 看板與任务")).toBeTruthy();
     // 操作標籤與規格分頁的 delta 區段同一套用詞與配色（MODIFIED → 「修改」）。
     const ops = within(rows[0]).getAllByText("修改");
     expect(ops.map((op) => op.getAttribute("title"))).toEqual(["add-c", "add-b"]); // 本變更在前、對方在後
@@ -160,25 +160,25 @@ describe("排程分頁", () => {
       expect(op.className).toContain("rounded border border-border/60 px-1 py-0.5 text-[10px]");
       expect(op.className).toContain(DELTA_COLORS.modified);
     }
-    expect(within(rows[0]).queryByText("同名衝突")).toBeNull();
+    expect(within(rows[0]).queryByText("同名冲突")).toBeNull();
     expect(within(overlaps).queryByText("add-d")).toBeNull();
     expect(within(overlaps).queryByText("tray-status-menu")).toBeNull();
     expect(within(overlaps).queryByRole("button")).toBeNull(); // 唯讀
     cleanup();
 
     await openPlanTab(makeProps({ change: changes[0] }));
-    expect(within(section("overlaps")).getByText("無重疊")).toBeTruthy();
+    expect(within(section("overlaps")).getByText("无重叠")).toBeTruthy();
   });
 
   it("conflict_row_shows_name_conflict_tag：conflict 為 true 的重疊列多一枚 destructive 色「同名衝突」標籤", async () => {
     // Scenario「可開工徽章與同名衝突標籤」：兩者都 ADDED auth 的「登入」。
     await openPlanTab(makeProps({ change: clash, changes: [clash] }));
-    expect(within(header("depends")).getByText("可以開工")).toBeTruthy();
+    expect(within(header("depends")).getByText("可以开工")).toBeTruthy();
     const row = within(section("overlaps")).getByRole("listitem");
     expect(within(row).getByText("add-x")).toBeTruthy();
     expect(within(row).getByText("auth › 登入")).toBeTruthy();
     expect(within(row).getAllByText("新增")).toHaveLength(2);
-    expect(within(row).getByText("同名衝突").className).toContain("text-destructive");
+    expect(within(row).getByText("同名冲突").className).toContain("text-destructive");
   });
 
   it("archive_card_lists_names_and_hint：封存順序卡列 archiveAfter 的變更名，下方一句提示", async () => {
@@ -186,8 +186,8 @@ describe("排程分頁", () => {
     await openPlanTab(makeProps());
     const archive = section("archive");
     expect(within(archive).getByText("add-b")).toBeTruthy();
-    expect(within(archive).getByText("先封存它們，再對照正式規格重寫同名 requirement 後封存本變更")).toBeTruthy();
-    expect(within(archive).queryByText("可直接封存")).toBeNull();
+    expect(within(archive).getByText("先归档它们，再对照正式规范重写同名需求后归档本变更")).toBeTruthy();
+    expect(within(archive).queryByText("可直接归档")).toBeNull();
   });
 
   it("archive_card_empty_state：archiveAfter 為空時顯示「可直接封存」、不出提示句", async () => {
@@ -195,8 +195,8 @@ describe("排程分頁", () => {
     // archive_card_warns_name_conflict）。
     await openPlanTab(makeProps({ change: changes[0] }));
     const archive = section("archive");
-    expect(within(archive).getByText("可直接封存")).toBeTruthy();
-    expect(within(archive).queryByText(/先封存它們/)).toBeNull();
+    expect(within(archive).getByText("可直接归档")).toBeTruthy();
+    expect(within(archive).queryByText(/先归档它們/)).toBeNull();
   });
 
   it("archive_card_warns_name_conflict：有同名衝突列時封存卡顯示衝突警示，不顯示「可直接封存」", async () => {
@@ -204,9 +204,9 @@ describe("排程分頁", () => {
     // 列進 archiveAfter，但較晚封存的一方一定被拒。
     await openPlanTab(makeProps({ change: clash, changes: [clash] }));
     const archive = section("archive");
-    const warning = within(archive).getByText("與 add-x 同名衝突：先改掉其中一邊，較晚封存的一方才不會被拒");
+    const warning = within(archive).getByText("与 add-x 同名冲突：先修改其中一方，后归档的一方才不会被拒绝");
     expect(warning.className).toContain("text-destructive");
-    expect(within(archive).queryByText("可直接封存")).toBeNull();
+    expect(within(archive).queryByText("可直接归档")).toBeNull();
   });
 
   it("archive_card_warns_mutual_wait：與對方互相列入 archiveAfter 時封存卡顯示互相等待警示", async () => {
@@ -240,7 +240,7 @@ describe("排程分頁", () => {
     await openPlanTab(makeProps({ change: a, changes: [a, b] }));
     const archive = section("archive");
     expect(within(archive).getByText("add-b")).toBeTruthy();
-    const warning = within(archive).getByText("與 add-b 互相等待：兩邊都要先等對方封存，須調整拆分");
+    const warning = within(archive).getByText("与 add-b 互相等待：双方都需等对方先归档，请调整拆分方式");
     expect(warning.className).toContain("text-destructive");
     cleanup();
 
@@ -253,10 +253,10 @@ describe("排程分頁", () => {
     // Scenario「舊 server 缺新欄位的空態」：其餘兩卡照常。
     const old: ChangeItem = { name: "add-c", ...base, wave: 2, blockedBy: ["add-a"], dependsOn: ["add-a"], overlaps: [] };
     await openPlanTab(makeProps({ change: old, changes: [changes[0], old] }));
-    expect(within(section("overlaps")).getByText("無重疊")).toBeTruthy();
-    expect(within(section("archive")).getByText("可直接封存")).toBeTruthy();
+    expect(within(section("overlaps")).getByText("无重叠")).toBeTruthy();
+    expect(within(section("archive")).getByText("可直接归档")).toBeTruthy();
     expect(within(section("wave")).getByText("第 2 波")).toBeTruthy();
-    expect(within(section("depends")).getByText("等 1 項")).toBeTruthy();
+    expect(within(section("depends")).getByText("等 1 项")).toBeTruthy();
   });
 
   it("old_server_overlap_waits_listed_in_depends_card：blockedBy 含 dependsOn 以外的名稱（舊 server 依重疊判定阻擋）時，前置卡以唯讀列列出，徽章數字與內容一致", async () => {
@@ -272,10 +272,10 @@ describe("排程分頁", () => {
     };
     await openPlanTab(makeProps({ change: old, changes: [changes[0], old] }));
     const depends = section("depends");
-    expect(within(header("depends")).getByText("等 1 項")).toBeTruthy();
-    expect(within(depends).getByText("尚無前置")).toBeTruthy();
+    expect(within(header("depends")).getByText("等 1 项")).toBeTruthy();
+    expect(within(depends).getByText("暂无前置依赖")).toBeTruthy();
     const waits = depends.querySelector("[data-plan-undeclared-waits]") as HTMLElement;
-    expect(within(waits).getByText("另需等待（server 依重疊判定）：")).toBeTruthy();
+    expect(within(waits).getByText("额外等待（server 依重叠判定）：")).toBeTruthy();
     expect(within(waits).getByText("add-a")).toBeTruthy();
     expect(within(depends).queryByRole("button", { name: "移除前置 add-a" })).toBeNull(); // 沒宣告，無從移除
     cleanup();
@@ -289,7 +289,7 @@ describe("排程分頁", () => {
     await openPlanTab(makeProps());
     expect(section("blocked")).toBeNull();
     expect(screen.queryByText("阻擋")).toBeNull();
-    expect(within(section("depends")).getByText("等 1 項")).toBeTruthy();
+    expect(within(section("depends")).getByText("等 1 项")).toBeTruthy();
   });
 
   it("下拉只列其他作用中變更（排除自己與既有前置），選擇即 onSetDepends(change, [name], false)", async () => {
@@ -297,7 +297,7 @@ describe("排程分頁", () => {
     const props = makeProps();
     await openPlanTab(props);
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.click(screen.getByRole("combobox", { name: "新增前置" }));
+    await user.click(screen.getByRole("combobox", { name: "添加前置" }));
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toEqual(["add-b", "add-d"]);
     await user.click(screen.getByRole("option", { name: "add-d" }));
@@ -312,7 +312,7 @@ describe("排程分頁", () => {
     await openPlanTab(props);
     expect(loadDependsCandidates).toHaveBeenCalledWith("add-c");
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.click(await screen.findByRole("combobox", { name: "新增前置" }));
+    await user.click(await screen.findByRole("combobox", { name: "添加前置" }));
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toEqual(["add-b"]);
   });
@@ -321,13 +321,13 @@ describe("排程分頁", () => {
     const pending = makeProps({ loadDependsCandidates: vi.fn(() => new Promise<string[]>(() => {})) });
     await openPlanTab(pending);
     expect(within(section("depends")).getByText("add-a")).toBeTruthy();
-    expect(screen.queryByRole("combobox", { name: "新增前置" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "添加前置" })).toBeNull();
     cleanup();
 
     const failing = makeProps({ loadDependsCandidates: vi.fn(async () => Promise.reject(new Error("boom"))) });
     await openPlanTab(failing);
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.click(await screen.findByRole("combobox", { name: "新增前置" }));
+    await user.click(await screen.findByRole("combobox", { name: "添加前置" }));
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toEqual(["add-b", "add-d"]);
   });
@@ -340,15 +340,15 @@ describe("排程分頁", () => {
       .mockRejectedValue(new Error("boom"));
     const props = makeProps({ loadDependsCandidates, refreshGen: 0 });
     const { rerender } = render(<ChangeDetailPage {...props} />);
-    fireEvent.mouseDown(await screen.findByRole("tab", { name: /排程/ }));
-    await screen.findByRole("combobox", { name: "新增前置" });
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: /排期/ }));
+    await screen.findByRole("combobox", { name: "添加前置" });
     rerender(<ChangeDetailPage {...props} refreshGen={1} />);
     await waitFor(() => expect(loadDependsCandidates).toHaveBeenCalledTimes(2));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    await user.click(await screen.findByRole("combobox", { name: "新增前置" }));
+    await user.click(await screen.findByRole("combobox", { name: "添加前置" }));
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toEqual(["add-b"]);
   });
@@ -366,7 +366,7 @@ describe("排程分頁", () => {
     await openPlanTab(props);
     expect(within(section("depends")).getByText("add-a")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /移除前置/ })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "新增前置" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "添加前置" })).toBeNull();
     for (const name of ["wave", "depends", "overlaps", "archive"]) {
       expect(section(name)).toBeTruthy();
     }
@@ -376,7 +376,7 @@ describe("排程分頁", () => {
     const solo: ChangeItem = { name: "add-a", ...base, wave: 1, blockedBy: [], dependsOn: [], overlaps: [] };
     const props = makeProps({ change: solo, changes: [solo, changes[3]] });
     await openPlanTab(props);
-    expect(within(section("wave")).getByText("本波只有這個變更")).toBeTruthy();
+    expect(within(section("wave")).getByText("本波次只有这个变更")).toBeTruthy();
   });
 
   it("cycle_renders_only_depends_card_without_badge：plan 成環（缺 wave 但帶 dependsOn）時一句成環說明＋只有前置卡，無徽章、無下拉", async () => {
@@ -385,14 +385,14 @@ describe("排程分頁", () => {
     const cyc: ChangeItem = { name: "add-c", ...base, dependsOn: ["add-a"] };
     const props = makeProps({ change: cyc, changes: [cyc, { name: "add-a", ...base, dependsOn: ["add-c"] }] });
     await openPlanTab(props);
-    expect(within(screen.getByRole("tabpanel")).getByText("依賴成環，先移除一條前置才有排程資訊")).toBeTruthy();
-    expect(within(screen.getByRole("tabpanel")).queryByText("此模式尚未提供排程資訊")).toBeNull();
+    expect(within(screen.getByRole("tabpanel")).getByText("依赖成环，先移除一条前置依赖后才能查看排期")).toBeTruthy();
+    expect(within(screen.getByRole("tabpanel")).queryByText("当前模式暂不提供排期信息")).toBeNull();
     const depends = section("depends");
     expect(within(depends).getByText("add-a")).toBeTruthy();
     fireEvent.click(within(depends).getByRole("button", { name: "移除前置 add-a" }));
     expect(props.onSetDepends).toHaveBeenCalledWith("add-c", ["add-a"], true);
-    expect(screen.queryByRole("combobox", { name: "新增前置" })).toBeNull();
-    expect(within(depends).queryByText(/可以開工|等 \d+ 項/)).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "添加前置" })).toBeNull();
+    expect(within(depends).queryByText(/可以开工|等 \d+ 項/)).toBeNull();
     expect(Array.from(document.querySelectorAll<HTMLElement>("[data-plan-section]")).map((c) => c.dataset.planSection)).toEqual([
       "depends",
     ]);
@@ -402,8 +402,8 @@ describe("排程分頁", () => {
     // local 任一處成環，環外每個有效項都帶 dependsOn: []（query.rs 以 meta 宣告原文填）。
     const outside: ChangeItem = { name: "add-e", ...base, dependsOn: [] };
     await openPlanTab(makeProps({ change: outside, changes: [outside] }));
-    expect(within(screen.getByRole("tabpanel")).getByText("依賴成環，先移除一條前置才有排程資訊")).toBeTruthy();
-    expect(within(section("depends")).getByText("尚無前置")).toBeTruthy();
+    expect(within(screen.getByRole("tabpanel")).getByText("依赖成环，先移除一条前置依赖后才能查看排期")).toBeTruthy();
+    expect(within(section("depends")).getByText("暂无前置依赖")).toBeTruthy();
     expect(within(section("depends")).queryByRole("button", { name: /移除前置/ })).toBeNull();
   });
 
@@ -419,9 +419,9 @@ describe("排程分頁", () => {
     const bare: ChangeItem = { name: "add-c", ...base };
     const props = makeProps({ change: bare, changes: [bare] });
     await openPlanTab(props);
-    expect(within(screen.getByRole("tabpanel")).getByText("此模式尚未提供排程資訊")).toBeTruthy();
+    expect(within(screen.getByRole("tabpanel")).getByText("当前模式暂不提供排期信息")).toBeTruthy();
     expect(document.querySelector("[data-plan-section]")).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "新增前置" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "添加前置" })).toBeNull();
   });
 });
 
@@ -442,39 +442,39 @@ describe("排程文件的籤、數字磚與提示框", () => {
 
   it("排程分頁四段的資料：籤「等 1 項」、磚 2／1／1／1、warning 標題「等 1 項前置，封存前要等 1 個變更」並列出名稱", () => {
     const summary = planSummary(changes[2], i18n);
-    expect(show(summary.badges).textContent).toBe("等 1 項");
+    expect(show(summary.badges).textContent).toBe("等 1 项");
     expect(summary.tiles.map((x) => [x.label, x.value])).toEqual([
       ["波次", 2],
-      ["宣告的前置", 1],
-      ["同名需求重疊", 1],
-      ["封存前要等", 1],
+      ["声明的前置", 1],
+      ["同名需求重叠", 1],
+      ["归档前需等待", 1],
     ]);
     cleanup();
     const callout = show(summary.callout);
-    expect(callout.querySelector(".markdown-alert-title")!.textContent).toBe("等 1 項前置，封存前要等 1 個變更");
+    expect(callout.querySelector(".markdown-alert-title")!.textContent).toBe("等待 1 项前置，归档前需等待 1 个变更");
     expect(callout.firstElementChild!.className).toContain("bg-status-warning/10");
     expect(callout.textContent).toContain("add-a");
     expect(callout.textContent).toContain("add-b");
-    expect(callout.textContent).toContain("排程會在看板刷新時重算。");
+    expect(callout.textContent).toContain("排期会在看板刷新时重算。");
   });
 
   it("全空資料：籤「可以開工」、tip 標題「可以開工，也可直接封存」", () => {
     const summary = planSummary(empty, i18n);
-    expect(show(summary.badges).textContent).toBe("可以開工");
+    expect(show(summary.badges).textContent).toBe("可以开工");
     expect(summary.tiles.map((x) => x.value)).toEqual([1, 0, 0, 0]);
     cleanup();
     const callout = show(summary.callout);
-    expect(callout.querySelector(".markdown-alert-title")!.textContent).toBe("可以開工，也可直接封存");
+    expect(callout.querySelector(".markdown-alert-title")!.textContent).toBe("可以开工，也可直接归档");
     expect(callout.firstElementChild!.className).toContain("bg-status-success/10");
   });
 
   // Example「提示框標題的兩個子句」。
   it.each([
-    [[], [], false, "可以開工，也可直接封存", "success"],
-    [["add-a"], [], false, "等 1 項前置，可直接封存", "warning"],
-    [[], ["add-b"], false, "可以開工，封存前要等 1 個變更", "warning"],
-    [["add-a"], ["add-b"], false, "等 1 項前置，封存前要等 1 個變更", "warning"],
-    [[], [], true, "可以開工，有同名衝突要先改", "warning"],
+    [[], [], false, "可以开工，也可直接归档", "success"],
+    [["add-a"], [], false, "等待 1 项前置，可直接归档", "warning"],
+    [[], ["add-b"], false, "可以开工，归档前需等待 1 个变更", "warning"],
+    [["add-a"], ["add-b"], false, "等待 1 项前置，归档前需等待 1 个变更", "warning"],
+    [[], [], true, "可以开工，存在同名冲突需先修改", "warning"],
   ])("blockedBy %j、archiveAfter %j、衝突 %s → %s", (blockedBy, archiveAfter, conflict, title, tone) => {
     const item: ChangeItem = {
       ...empty,

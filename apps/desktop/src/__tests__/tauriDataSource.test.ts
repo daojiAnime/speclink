@@ -226,7 +226,7 @@ describe("createTauriDataSource", () => {
       pages: [
         {
           slug: "index",
-          title: "手冊",
+          title: "手册",
           section: "開始使用",
           order: 10,
           keywords: [],
@@ -246,8 +246,8 @@ describe("createTauriDataSource", () => {
     expect(index.uncoveredNew).toEqual(["github-oauth"]);
     expect(index.malformed).toEqual(["broken"]);
 
-    invoke.mockResolvedValueOnce("# 手冊\n\n內文。");
-    expect(await ds.getManualPage("index")).toBe("# 手冊\n\n內文。");
+    invoke.mockResolvedValueOnce("# 手册\n\n內文。");
+    expect(await ds.getManualPage("index")).toBe("# 手册\n\n內文。");
     expect(invoke).toHaveBeenCalledWith("get_manual_page", { root: "/r", slug: "index" });
     invoke.mockResolvedValueOnce(null);
     expect(await ds.getManualPage("missing")).toBeNull();

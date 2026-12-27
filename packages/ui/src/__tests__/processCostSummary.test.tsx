@@ -42,11 +42,11 @@ const WITH_ROUNDS = [
 describe("ProcessCostSummary", () => {
   it("shows medians as the tile values with P90 and sample counts under a 流程成本（中位數） heading", () => {
     const container = renderIn("zh-TW", THREE);
-    expect(container.querySelector("[data-process-cost] h3")!.textContent).toBe("流程成本（中位數）");
+    expect(container.querySelector("[data-process-cost] h3")!.textContent).toBe("流程耗时与成本（中位数）");
     expect(tiles(container)).toEqual([
-      ["200", "文件行數（3 筆） · P90 400"],
-      ["6", "任務數（3 筆）"],
-      ["0 天", "建立到封存（3 筆）"],
+      ["200", "文档行数（3 条） · P90 400"],
+      ["6", "任务数（3 条）"],
+      ["0 天", "创建到归档（3 条）"],
     ]);
   });
 
@@ -54,8 +54,8 @@ describe("ProcessCostSummary", () => {
     // Scenario「偶數筆取中間兩值平均」＋輪數各自計樣本。
     const container = renderIn("zh-TW", WITH_ROUNDS);
     expect(tiles(container).slice(2)).toEqual([
-      ["0.5 天 · 18.3 小時", "建立到封存（2／2 筆）"],
-      ["審查 2 · 驗證 2", "品質關卡輪數（2／1 筆）"],
+      ["0.5 天 · 18.3 小时", "创建到归档（2／2 条）"],
+      ["审查 2 · 验证 2", "质量关卡轮次（2／1 条）"],
     ]);
   });
 
@@ -91,7 +91,7 @@ describe("ProcessCostSummary", () => {
   it("leaves out the quality gate tile when no change carries rounds", () => {
     // Scenario「舊記錄沒有輪數時不顯示該項」。
     const container = renderIn("zh-TW", THREE);
-    expect(tiles(container).map(([, label]) => label).some((l) => l.startsWith("品質關卡輪數"))).toBe(false);
+    expect(tiles(container).map(([, label]) => label).some((l) => l.startsWith("质量关卡轮次"))).toBe(false);
   });
 
   it("renders nothing without process cost fields", () => {

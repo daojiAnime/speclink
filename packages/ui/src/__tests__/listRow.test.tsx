@@ -23,7 +23,7 @@ const row = () => document.querySelector("[data-row]") as HTMLElement;
 describe("ListRow（共用列）", () => {
   it("disabled：aria-disabled、不可聚焦、無 ›，點擊與 Enter 都不觸發", () => {
     const onClick = vi.fn();
-    render(<ListRow data-row="a" title="gone-change" description="無封存記錄" disabled onClick={onClick} />);
+    render(<ListRow data-row="a" title="gone-change" description="无归档记录" disabled onClick={onClick} />);
     const el = row();
     expect(el.getAttribute("aria-disabled")).toBe("true");
     expect(el.getAttribute("tabindex")).toBe("-1");
@@ -91,9 +91,9 @@ describe("ListRow（共用列）", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const onClick = vi.fn();
     render(
-      <ListRow data-row="d" title="old-topic" copy={{ value: "old-topic", label: "複製 slug" }} onClick={onClick} />,
+      <ListRow data-row="d" title="old-topic" copy={{ value: "old-topic", label: "复制 slug" }} onClick={onClick} />,
     );
-    const copyBtn = within(row()).getByLabelText("複製 slug");
+    const copyBtn = within(row()).getByLabelText("复制 slug");
     expect(copyBtn.className).toContain("opacity-0");
     expect(copyBtn.className).toContain("group-hover:opacity-100");
     fireEvent.click(copyBtn);
@@ -108,19 +108,19 @@ describe("ListRow（共用列）", () => {
         <span data-stamp>章</span>
       </ListRow>,
     );
-    expect(within(row()).queryByRole("button", { name: /複製/ })).toBeNull();
+    expect(within(row()).queryByRole("button", { name: /复制/ })).toBeNull();
     expect(row().querySelector("[data-title-group] [data-stamp]")).toBeTruthy();
   });
 
   it("複製鈕緊跟標題、children（章）排在複製鈕之後（spec「規格與封存卡片收合資訊」；與看板討論卡同序）", () => {
     render(
-      <ListRow data-row="f" title="old-topic" copy={{ value: "old-topic", label: "複製 slug" }} onClick={() => {}}>
+      <ListRow data-row="f" title="old-topic" copy={{ value: "old-topic", label: "复制 slug" }} onClick={() => {}}>
         <span data-stamp>章</span>
       </ListRow>,
     );
     const group = row().querySelector("[data-title-group]") as HTMLElement;
     const title = within(group).getByText("old-topic");
-    const copyBtn = within(group).getByLabelText("複製 slug");
+    const copyBtn = within(group).getByLabelText("复制 slug");
     const stamp = group.querySelector("[data-stamp]") as HTMLElement;
     // 文件順序：標題 → 複製鈕 → 章。
     expect(title.compareDocumentPosition(copyBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -129,7 +129,7 @@ describe("ListRow（共用列）", () => {
 
   // server-web-list-pages design D1：不給 onClick 是靜態列（憑證列、邀請列、窄螢幕稽核列）。
   it("不給 onClick：沒有 role=button 與 tabindex、沒有 ›、沒有 hover 底色與手指游標，點擊與按 Enter 無作用", () => {
-    render(<ListRow data-row="s" title="CI 金鑰" description="slk_ab12 · 使用者 u1" meta={<span data-meta>有效</span>} />);
+    render(<ListRow data-row="s" title="CI 金鑰" description="slk_ab12 · 用户 u1" meta={<span data-meta>有效</span>} />);
     const el = row();
     expect(el.getAttribute("role")).toBeNull();
     expect(el.getAttribute("tabindex")).toBeNull();
@@ -137,7 +137,7 @@ describe("ListRow（共用列）", () => {
     expect(el.className).not.toContain("hover:bg-foreground/5");
     expect(el.className).not.toContain("cursor-(--cursor-interaction)");
     // 版面不變：描述與 meta 照舊。
-    expect((el.querySelector("[data-desc]") as HTMLElement).textContent).toBe("slk_ab12 · 使用者 u1");
+    expect((el.querySelector("[data-desc]") as HTMLElement).textContent).toBe("slk_ab12 · 用户 u1");
     expect(el.querySelector("[data-meta]")).toBeTruthy();
     fireEvent.click(el);
     fireEvent.keyDown(el, { key: "Enter" });
@@ -237,10 +237,17 @@ describe("ListCard（列表卡）", () => {
 });
 
 describe("SearchField（全圓搜尋框）", () => {
+  it("autoFocus：一出現就取得焦點；沒有給時不搶", () => {
+    render(<SearchField label="一般" value="" onChange={() => {}} />);
+    expect(document.activeElement).toBe(document.body);
+    render(<SearchField label="搜索" value="" onChange={() => {}} autoFocus />);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "搜索" }));
+  });
+
   it("輸入框 class 含 rounded-full 與 280px 寬，帶搜尋圖示；輸入以字串回呼 onChange", () => {
     const onChange = vi.fn();
-    render(<SearchField value="" onChange={onChange} placeholder="搜尋規格…" />);
-    const input = screen.getByPlaceholderText("搜尋規格…") as HTMLInputElement;
+    render(<SearchField value="" onChange={onChange} placeholder="搜索规范…" />);
+    const input = screen.getByPlaceholderText("搜索规范…") as HTMLInputElement;
     expect(input.className).toContain("rounded-full");
     expect(input.className).toContain("w-[280px]");
     expect(input.parentElement!.querySelector(".lucide-search")).toBeTruthy();
@@ -250,11 +257,11 @@ describe("SearchField（全圓搜尋框）", () => {
 
   it("label 為輸入框的無障礙名稱；未給時沒有 aria-label", () => {
     const { unmount } = render(
-      <SearchField value="" onChange={() => {}} label="搜尋" placeholder="搜尋名稱或 email" />,
+      <SearchField value="" onChange={() => {}} label="搜索" placeholder="搜索名稱或 email" />,
     );
-    expect(screen.getByRole("textbox", { name: "搜尋" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "搜索" })).toBeTruthy();
     unmount();
-    render(<SearchField value="" onChange={() => {}} placeholder="搜尋規格…" />);
-    expect(screen.getByPlaceholderText("搜尋規格…").getAttribute("aria-label")).toBeNull();
+    render(<SearchField value="" onChange={() => {}} placeholder="搜索规范…" />);
+    expect(screen.getByPlaceholderText("搜索规范…").getAttribute("aria-label")).toBeNull();
   });
 });

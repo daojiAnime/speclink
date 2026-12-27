@@ -75,7 +75,7 @@ Thus a version that you pin with `SPECLINK_INSTALL_VERSION` does not stay: if it
 
 ### <a id="from-deb"></a>Move from the .deb package to the AppImage
 
-Releases do not include a `.deb` package after 0.5.0. If you installed the `.deb`, run `sudo apt remove speclink`, then use the AppImage.
+Since 0.5.0, releases do not include a `.deb` package. If you installed the `.deb`, run `sudo apt remove speclink`, then use the AppImage.
 
 ## <a id="init"></a>2. Initialize
 
@@ -178,6 +178,8 @@ Schema: spec-driven
 
 When the proposal is complete, the agent runs `analyze` and `validate` to check the documents.
 
+The last summary gives the documents and the check result. It also tells which behaviors the change will alter, what it does not do, how many questions are still open, and which work you must do by hand. Then the agent asks once if you want to commit these documents.
+
 If the requirement comes from a concluded discussion, use `/speclink-propose --from-discussion <slug>`. For the other outcomes of a discussion, see [Discussion outcomes](workflow.md#discussion-outcomes).
 
 <details>
@@ -233,7 +235,7 @@ First, the agent runs `speclink plan` to make sure that no other change blocks t
 
 Check a task only when its behavior and its tests pass. To clear a wrong check, run `speclink task undone --change add-csv-export <number>`. Do not edit the checkboxes in `tasks.md` directly.
 
-A task with `[M]` is a manual task. You check it yourself. The agent does not check it for you.
+A task with `[M]` is a manual task. You do it by hand. When it is done, check it yourself, or tell the agent to check it for you. The agent does not check it until you say so.
 
 When all tasks are done, `speclink list` shows full progress:
 
@@ -313,6 +315,8 @@ Snapshot created for unarchive support.
 ```
 
 The archive step merges the delta specs into the specs and moves the change to `speclink/changes/archive/`. After that, `speclink list` shows `No active changes.` again, and `speclink/specs/csv-export/` exists. This folder is the result of the round.
+
+When the agent archives the change, its summary also lists the behaviors that are in the specs from now on, one requirement on each line. When the agent asks you to choose before the archive, each option tells what happens when you choose it, and one option is marked as recommended.
 
 In the desktop app, the Specs page lists the merged specs, one row for each capability. Click a row to open the detail page of that spec, with its requirements and scenarios.
 

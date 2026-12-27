@@ -56,7 +56,7 @@ export const USERS = {
   ],
 };
 
-/** n 位一般成員（User 1…User n，user1@example.com…），測換頁用。 */
+/** n 位一般成员（User 1…User n，user1@example.com…），測換頁用。 */
 export function makeUsers(n: number) {
   return Array.from({ length: n }, (_, i) => ({
     id: `u${i + 1}`,
@@ -195,7 +195,7 @@ export function renderAt(route: string, client: ReturnType<typeof makeAdminClien
   return render(<App client={client as never} initialEntries={[route]} />);
 }
 
-/** 目前網址與一顆「瀏覽器上一頁」：詳情頁的網址與瀏覽紀錄要從路由外讀。 */
+/** 目前網址與一顆「浏览器上一页」：詳情頁的網址與瀏覽紀錄要從路由外讀。 */
 function LocationProbe() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -203,7 +203,7 @@ function LocationProbe() {
     <>
       <output data-testid="location">{location.pathname + location.search}</output>
       <button type="button" onClick={() => navigate(-1)}>
-        瀏覽器上一頁（測試）
+        浏览器上一页（测试）
       </button>
     </>
   );
@@ -227,7 +227,7 @@ export function renderWithLocation(entries: string[], client: ReturnType<typeof 
 }
 
 export const currentLocation = () => screen.getByTestId("location").textContent;
-export const browserBack = () => screen.getByRole("button", { name: "瀏覽器上一頁（測試）" });
+export const browserBack = () => screen.getByRole("button", { name: "浏览器上一页（测试）" });
 
 /** jsdom 無 matchMedia：寬螢幕（固定側欄）為預設，窄螢幕讓 max-width query 命中。 */
 export function setViewport(narrow: boolean) {

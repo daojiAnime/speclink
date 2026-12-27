@@ -39,7 +39,7 @@ const INDEX: ManualIndex = {
   present: true,
   reason: null,
   pages: [
-    page({ slug: "index", title: "手冊", section: "開始使用", order: 10, generated: "2026-09-01" }),
+    page({ slug: "index", title: "手册", section: "開始使用", order: 10, generated: "2026-09-01" }),
     page({
       slug: "first-login",
       title: "第一次登入",
@@ -58,7 +58,7 @@ const INDEX: ManualIndex = {
       sources: ["editor"],
       generated: "2026-09-01",
     }),
-    page({ slug: "about", title: "本手冊的來源", section: "附錄", order: 40 }),
+    page({ slug: "about", title: "本手册的來源", section: "附錄", order: 40 }),
     page({ slug: "orphan" }),
     page({ slug: "broken" }),
   ],
@@ -67,10 +67,10 @@ const INDEX: ManualIndex = {
 };
 
 const BODIES: Record<string, string> = {
-  index: "# 手冊\n\n歡迎。",
+  index: "# 手册\n\n歡迎。",
   "first-login": "# 第一次登入\n\n用 GitHub 登入。\n\n**出處**：`github-oauth`、`user-pending-blocked-pages`\n",
   editor: "# 認識畫面\n\n> [!NOTE]\n> 提示內容\n\n**出處**：`editor`",
-  about: "# 本手冊的來源\n\n取材範圍。",
+  about: "# 本手册的來源\n\n取材范围。",
   orphan: "沒有欄位的頁",
   broken: "---\ntitle: [unclosed\n---\n壞頁全文",
 };
@@ -111,9 +111,9 @@ const docHeader = () => content().querySelector("[data-doc-header]") as HTMLElem
 const docProvenance = () => content().querySelector("[data-doc-provenance]") as HTMLElement | null;
 const tiles = () => Array.from(content().querySelectorAll<HTMLElement>("[data-doc-tile]")).map((el) => el.textContent);
 const staleCallout = () => content().querySelector('[data-callout="stale"]') as HTMLElement | null;
-const prevButton = () => screen.queryByRole("button", { name: "上一頁" });
-const nextButton = () => screen.queryByRole("button", { name: "下一頁" });
-/** 上一頁／下一頁按鈕標的 slug（data hook）；缺席＝無該方向的頁。 */
+const prevButton = () => screen.queryByRole("button", { name: "上一页" });
+const nextButton = () => screen.queryByRole("button", { name: "下一页" });
+/** 上一页／下一页按鈕標的 slug（data hook）；缺席＝無該方向的頁。 */
 const prevTarget = () => document.querySelector("[data-manual-prev]")?.getAttribute("data-manual-prev") ?? null;
 const nextTarget = () => document.querySelector("[data-manual-next]")?.getAttribute("data-manual-next") ?? null;
 
@@ -168,10 +168,10 @@ describe("ManualPage 側欄樹與閱讀序", () => {
     const example: ManualIndex = {
       ...INDEX,
       pages: [
-        page({ slug: "index", title: "手冊", section: "開始使用", order: 10 }),
+        page({ slug: "index", title: "手册", section: "開始使用", order: 10 }),
         page({ slug: "first-login", title: "第一次登入", section: "開始使用", order: 20 }),
-        page({ slug: "editor", title: "編輯器", section: "文件協作", order: 30 }),
-        page({ slug: "about", title: "本手冊的來源", section: "附錄", order: 40 }),
+        page({ slug: "editor", title: "编辑器", section: "文件協作", order: 30 }),
+        page({ slug: "about", title: "本手册的來源", section: "附錄", order: 40 }),
       ],
       malformed: [],
     };
@@ -245,8 +245,8 @@ describe("ManualPage 側欄樹與閱讀序", () => {
     const other: ManualIndex = {
       ...INDEX,
       pages: [
-        page({ slug: "index", title: "另一份手冊", section: "開始使用", order: 10 }),
-        page({ slug: "editor", title: "另一個編輯器", section: "文件協作", order: 20 }),
+        page({ slug: "index", title: "另一份手册", section: "開始使用", order: 10 }),
+        page({ slug: "editor", title: "另一個编辑器", section: "文件協作", order: 20 }),
       ],
       malformed: [],
     };
@@ -257,7 +257,7 @@ describe("ManualPage 側欄樹與閱讀序", () => {
     expect(screen.queryByText("提示內容")).toBeNull();
     expect(screen.queryByText("歡迎。")).toBeNull();
     expect(content().querySelector('[aria-busy="true"]')).toBeTruthy();
-    gate.resolve("# 另一份手冊\n\n新 workspace 內文。");
+    gate.resolve("# 另一份手册\n\n新 workspace 內文。");
     await screen.findByText("新 workspace 內文。");
   });
 
@@ -275,14 +275,14 @@ describe("ManualPage 側欄樹與閱讀序", () => {
     await new Promise((r) => setTimeout(r, 0));
     const other: ManualIndex = {
       ...INDEX,
-      pages: [page({ slug: "index", title: "另一份手冊", section: "開始使用", order: 10 })],
+      pages: [page({ slug: "index", title: "另一份手册", section: "開始使用", order: 10 })],
       malformed: [],
     };
     rerender(<ManualPage index={other} loadPage={loadPage} onOpenSpec={vi.fn()} capabilities={[]} />);
     expect(loadPage).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("舊 workspace 內文。")).toBeNull();
     expect(content().querySelector('[aria-busy="true"]')).toBeTruthy();
-    fresh.resolve("# 另一份手冊\n\n新 workspace 內文。");
+    fresh.resolve("# 另一份手册\n\n新 workspace 內文。");
     await screen.findByText("新 workspace 內文。");
   });
 
@@ -293,7 +293,7 @@ describe("ManualPage 側欄樹與閱讀序", () => {
     await screen.findByText("沒有欄位的頁");
     fireEvent.click(row("broken"));
     await screen.findByText("壞頁全文");
-    expect(screen.queryByText("內文載入失敗")).toBeNull();
+    expect(screen.queryByText("正文加载失败")).toBeNull();
   });
 
   it("索引重載後目前頁仍在則維持；消失則回首頁", async () => {
@@ -321,7 +321,7 @@ describe("ManualPage 搜尋列", () => {
     // spec Scenario「以標題或關鍵字過濾」。
     renderManual();
     await screen.findByText("歡迎。");
-    const input = screen.getByPlaceholderText("搜尋手冊…") as HTMLInputElement;
+    const input = screen.getByPlaceholderText("搜索手册…") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "GitHub" } });
     expect(rows()).toEqual(["first-login"]);
     expect(sections()).toEqual(["開始使用"]);
@@ -336,11 +336,11 @@ describe("ManualPage 搜尋列", () => {
     // spec Scenario「無命中顯示無結果」。
     renderManual();
     await screen.findByText("歡迎。");
-    const input = screen.getByPlaceholderText("搜尋手冊…") as HTMLInputElement;
+    const input = screen.getByPlaceholderText("搜索手册…") as HTMLInputElement;
     // 「歡迎」只出現在內文，不在任何 title／keywords。
     fireEvent.change(input, { target: { value: "歡迎" } });
     expect(rows()).toEqual([]);
-    expect(document.querySelector("[data-manual-no-results]")?.textContent).toContain("沒有符合的頁面");
+    expect(document.querySelector("[data-manual-no-results]")?.textContent).toContain("没有匹配的页面");
     expect(screen.getByText("歡迎。")).toBeTruthy();
   });
 });
@@ -351,7 +351,7 @@ describe("ManualPage 過期與未入冊標示", () => {
     renderManual();
     await screen.findByText("歡迎。");
     const marker = row("first-login").querySelector("[data-manual-stale]") as HTMLElement;
-    expect(marker.textContent).toBe("過期");
+    expect(marker.textContent).toBe("过期");
     expect(marker.className).toContain("rounded-full");
     expect(marker.className).toContain(SEMANTIC_SURFACE.warning);
     expect(marker.className).toContain(SEMANTIC_TONE.warning);
@@ -373,7 +373,7 @@ describe("ManualPage 過期與未入冊標示", () => {
     );
     const hint = document.querySelector("[data-manual-uncovered]") as HTMLElement;
     expect(hint.textContent).toContain("2");
-    expect(hint.textContent).toContain("未入冊");
+    expect(hint.textContent).toContain("未入册");
   });
 });
 
@@ -422,18 +422,18 @@ describe("ManualPage 內頁渲染與出處", () => {
         ...INDEX.pages,
         page({
           slug: "board",
-          title: "看板與任務",
+          title: "看板與任务",
           section: "桌面 app",
           order: 35,
           // 第三項刻意帶空白：Rust 讀取端接受並回原字串，前端切完 `#` 也要 trim 才不會多一顆 chip。
-          sources: ["desktop-app#看板與任務", "desktop-app#系統匣選單", " desktop-app # 專案分頁 ", "policy-config"],
+          sources: ["desktop-app#看板與任务", "desktop-app#系統匣選單", " desktop-app # 项目分頁 ", "policy-config"],
           generated: "2026-09-05",
         }),
       ],
     };
     const { onOpenSpec } = renderManual(
       { index, capabilities: ["github-oauth", "editor", "desktop-app"] },
-      loader({ board: async () => "# 看板與任務\n\n看板。" }),
+      loader({ board: async () => "# 看板與任务\n\n看板。" }),
     );
     await screen.findByText("歡迎。");
     fireEvent.click(row("board"));
@@ -451,7 +451,7 @@ describe("ManualPage 內頁渲染與出處", () => {
     expect(within(provenance).getByRole("button", { name: "desktop-app" })).toBeTruthy();
     expect(within(provenance).queryByRole("button", { name: "policy-config" })).toBeNull();
     expect(provenance.textContent).toContain("policy-config");
-    expect(tiles()[3]).toBe("2出處規格");
+    expect(tiles()[3]).toBe("2出处规范");
   });
 
   it("出處列以索引 sources 為準：內文沒有出處行時照樣列出", async () => {
@@ -485,7 +485,7 @@ describe("ManualPage 內頁渲染與出處", () => {
     const card = body.querySelector("[data-manual-card]") as HTMLElement;
     const footer = content().querySelector("[data-manual-footer]") as HTMLElement;
     expect(card.contains(docHeader())).toBe(true);
-    expect(within(docHeader()).getByRole("heading", { level: 2 }).textContent).toBe("手冊");
+    expect(within(docHeader()).getByRole("heading", { level: 2 }).textContent).toBe("手册");
     expect(content().querySelector("h1")).toBeNull();
     // 捲動區外只剩固定底列：沒有頁首。
     expect(Array.from(body.parentElement!.children)).toEqual([body, footer]);
@@ -528,7 +528,7 @@ describe("ManualPage 內頁渲染與出處", () => {
       expect((scrollSpy.mock.contexts[0] as HTMLElement).textContent).toBe("抽屜");
       // 切到無 h2／h3 的頁：錨點列消失。
       fireEvent.click(row("about"));
-      await screen.findByText("取材範圍。");
+      await screen.findByText("取材范围。");
       await waitFor(() => expect(document.querySelector("[data-manual-toc]")).toBeNull());
     } finally {
       scrollSpy.mockRestore();
@@ -537,7 +537,7 @@ describe("ManualPage 內頁渲染與出處", () => {
 
   it("內文的相對檔名連結在手冊內切頁；連到不存在的頁只擋下導航", async () => {
     // manual-pages 契約「內文慣例」跨頁連結為相對檔名；WebView 直接導航會整頁離開 app。
-    renderManual({}, loader({ index: async () => "# 手冊\n\n看[認識畫面](editor.md)與[失聯](nope.md)。" }));
+    renderManual({}, loader({ index: async () => "# 手册\n\n看[認識畫面](editor.md)與[失聯](nope.md)。" }));
     const good = await screen.findByRole("link", { name: "認識畫面" });
     // fireEvent 回傳 false＝preventDefault 已呼叫（導航被擋下）。
     expect(fireEvent.click(good)).toBe(false);
@@ -555,19 +555,19 @@ describe("ManualPage 內頁渲染與出處", () => {
     renderManual({}, loader({ editor: () => Promise.reject(new Error("io")) }));
     await screen.findByText("歡迎。");
     fireEvent.click(row("editor"));
-    await screen.findByText("內文載入失敗");
+    await screen.findByText("正文加载失败");
     expect(content().querySelector("[data-manual-load-failed]")).toBeTruthy();
     expect(rows().length).toBe(6);
     fireEvent.click(row("about"));
-    await screen.findByText("取材範圍。");
-    expect(screen.queryByText("內文載入失敗")).toBeNull();
+    await screen.findByText("取材范围。");
+    expect(screen.queryByText("正文加载失败")).toBeNull();
   });
 
   it("載入中以 skeleton 佔位", async () => {
     const gate = deferred<string | null>();
     renderManual({}, loader({ index: () => gate.promise }));
     expect(content().querySelector('[aria-busy="true"]')).toBeTruthy();
-    gate.resolve("# 手冊\n\n歡迎。");
+    gate.resolve("# 手册\n\n歡迎。");
     await screen.findByText("歡迎。");
     expect(content().querySelector('[aria-busy="true"]')).toBeNull();
   });
@@ -601,7 +601,7 @@ describe("ManualPage React key", () => {
       ...INDEX,
       pages: [
         page({ slug: "misc", title: "雜項", section: "其他", order: 10, sources: ["github-oauth", "github-oauth"] }),
-        page({ slug: "index", title: "手冊", section: "開始使用", order: 20 }),
+        page({ slug: "index", title: "手册", section: "開始使用", order: 20 }),
         page({ slug: "orphan" }),
       ],
       malformed: [],
@@ -631,8 +631,8 @@ describe("ManualPage 空狀態", () => {
     const { loadPage } = renderManual({
       index: { present: false, reason: null, pages: [], uncoveredNew: [], malformed: [] },
     });
-    expect(screen.getByText("尚無手冊")).toBeTruthy();
-    expect(screen.getByText(/手冊技能/)).toBeTruthy();
+    expect(screen.getByText("暂无手册")).toBeTruthy();
+    expect(screen.getByText(/手册技能/)).toBeTruthy();
     expect(document.querySelector("[data-manual-empty]")?.getAttribute("data-manual-empty")).toBe("none");
     expect(document.querySelector("[data-manual-tree]")).toBeNull();
     expect(loadPage).not.toHaveBeenCalled();
@@ -643,7 +643,7 @@ describe("ManualPage 空狀態", () => {
     const { loadPage } = renderManual({
       index: { present: false, reason: "remote", pages: [], uncoveredNew: [], malformed: [] },
     });
-    expect(screen.getByText("remote 模式尚不支援手冊")).toBeTruthy();
+    expect(screen.getByText("remote 模式暂不支持手册")).toBeTruthy();
     expect(document.querySelector("[data-manual-empty]")?.getAttribute("data-manual-empty")).toBe("remote");
     expect(loadPage).not.toHaveBeenCalled();
   });
@@ -668,7 +668,7 @@ describe("ManualPage 三欄版面與固定底列", () => {
     expect(row("index").getAttribute("aria-current")).toBe("page");
     expect(row("first-login").getAttribute("data-state")).toBe("inactive");
     // 樹的搜尋框為全圓。
-    expect(screen.getByPlaceholderText("搜尋手冊…").className).toContain("rounded-full");
+    expect(screen.getByPlaceholderText("搜索手册…").className).toContain("rounded-full");
   });
 
   it("閱讀卡標題為 24px 一般字重；出處行為灰字路徑與「產生於 {generated}」；generated 缺席時該段缺席", async () => {
@@ -678,10 +678,10 @@ describe("ManualPage 三欄版面與固定底列", () => {
     expect(title.className).toContain("text-2xl");
     expect(title.className).toContain("font-normal");
     expect(docProvenance()!.className).toContain("text-muted-foreground");
-    expect(docProvenance()!.textContent).toBe("openspec/manual/index.md·產生於 2026-09-01");
+    expect(docProvenance()!.textContent).toBe("openspec/manual/index.md·生成于 2026-09-01");
     expect(docProvenance()!.querySelector("[data-manual-generated]")).toBeTruthy();
     fireEvent.click(row("about"));
-    await screen.findByText("取材範圍。");
+    await screen.findByText("取材范围。");
     expect(docProvenance()!.textContent).toBe("openspec/manual/about.md");
     expect(content().querySelector("[data-manual-generated]")).toBeNull();
   });
@@ -707,9 +707,9 @@ describe("ManualPage 三欄版面與固定底列", () => {
     const next = nextButton()!;
     expect(footer.contains(prev)).toBe(true);
     expect(prev.className).toContain("border");
-    expect(prev.textContent).toContain("上一頁");
-    expect(prev.textContent).toContain("手冊");
-    expect(next.textContent).toContain("下一頁");
+    expect(prev.textContent).toContain("上一页");
+    expect(prev.textContent).toContain("手册");
+    expect(next.textContent).toContain("下一页");
     expect(next.textContent).toContain("認識畫面");
     expect(prevTarget()).toBe("index");
     expect(nextTarget()).toBe("editor");
@@ -763,13 +763,13 @@ describe("stripSourcesLine", () => {
   });
 });
 
-/** 〈系統匣選單〉（Scenario「閱讀卡標題區、出處行與數字磚」）：3 個 h2、11 個 h3、7 個關鍵字、1 個出處。 */
+/** 〈系統匣選單〉（Scenario「閱讀卡標題區、出處行與數字磚」）：3 个 h2、11 个 h3、7 个关键词、1 个出處。 */
 const TRAY_PAGE = page({
   slug: "tray",
   title: "系統匣選單",
   section: "桌面 app",
   order: 360,
-  keywords: ["系統匣", "選單列", "面板", "進度", "複製名稱", "複製 slug", "保留在途"],
+  keywords: ["系統匣", "選單列", "面板", "進度", "复制名称", "复制 slug", "保留在途"],
   sources: ["tray-status-menu"],
   generated: "2026-09-17T16:05:41+08:00",
 });
@@ -777,9 +777,9 @@ const TRAY_BODY = [
   "# 系統匣選單",
   "開頭。",
   "## 原生選單（Windows、Linux）",
-  ...["變更列", "討論列", "專案切換", "動作區"].map((h) => `### ${h}`),
+  ...["變更列", "討論列", "项目切換", "動作區"].map((h) => `### ${h}`),
   "## 面板（macOS）",
-  ...["專案分頁條", "內容區", "品質關卡章", "remote 專案", "載入中", "滑鼠操作", "建立失敗"].map((h) => `### ${h}`),
+  ...["项目分頁條", "內容區", "质量关卡章", "remote 项目", "載入中", "滑鼠操作", "建立失敗"].map((h) => `### ${h}`),
   "```md",
   "## 圍欄內不算",
   "```",
@@ -787,7 +787,7 @@ const TRAY_BODY = [
   "**出處**：`tray-status-menu`",
 ].join("\n\n");
 
-/** 規格 x：最近的 @trace 為 2026-09-05（change-x），另一條較舊。 */
+/** 规范 x：最近的 @trace 為 2026-09-05（change-x），另一條較舊。 */
 const X_SPEC = [
   "# x Specification",
   "## Purpose",
@@ -805,13 +805,13 @@ const STALE_INDEX: ManualIndex = {
   present: true,
   reason: null,
   pages: [
-    page({ slug: "stale-page", title: "過期頁", section: "開始使用", order: 10, sources: ["x"], generated: "2026-09-01", stale: true }),
+    page({ slug: "stale-page", title: "过期頁", section: "開始使用", order: 10, sources: ["x"], generated: "2026-09-01", stale: true }),
     page({ slug: "fresh", title: "新鮮頁", section: "開始使用", order: 20, sources: ["y"], generated: "2026-09-01" }),
   ],
   uncoveredNew: [],
   malformed: [],
 };
-const STALE_BODIES = { "stale-page": async () => "# 過期頁\n\n過期內文。", fresh: async () => "# 新鮮頁\n\n新鮮內文。" };
+const STALE_BODIES = { "stale-page": async () => "# 过期頁\n\n过期內文。", fresh: async () => "# 新鮮頁\n\n新鮮內文。" };
 
 describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", () => {
   it("〈系統匣選單〉資料：分區籤、出處行三段、四格磚 3／11／7／1", async () => {
@@ -823,10 +823,10 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
     expect(within(docHeader()).getByRole("heading", { level: 2 }).textContent).toBe("系統匣選單");
     expect(docHeader().querySelector("[data-doc-badges]")!.textContent).toBe("桌面 app");
     expect(content().querySelector("[data-manual-stale-pill]")).toBeNull();
-    expect(docProvenance()!.textContent).toBe("openspec/manual/tray.md·產生於 2026-09-17T16:05:41+08:00·出處tray-status-menu");
+    expect(docProvenance()!.textContent).toBe("openspec/manual/tray.md·生成于 2026-09-17T16:05:41+08:00·出处tray-status-menu");
     fireEvent.click(within(docProvenance()!).getByRole("button", { name: "tray-status-menu" }));
     expect(onOpenSpec).toHaveBeenCalledWith("tray-status-menu");
-    expect(tiles()).toEqual(["3章節", "11小節", "7關鍵字", "1出處規格"]);
+    expect(tiles()).toEqual(["3章节", "11小节", "7关键词", "1出处规范"]);
     expect(staleCallout()).toBeNull();
   });
 
@@ -838,7 +838,7 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
     );
     await screen.findByText("開頭。");
     await waitFor(() =>
-      expect(docProvenance()!.textContent).toBe("docs/specs/manual/tray.md·產生於 2026-09-17T16:05:41+08:00·出處tray-status-menu"),
+      expect(docProvenance()!.textContent).toBe("docs/specs/manual/tray.md·生成于 2026-09-17T16:05:41+08:00·出处tray-status-menu"),
     );
     expect(locateDocument).toHaveBeenCalledWith({ manual: "tray" });
     view.unmount();
@@ -847,7 +847,7 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
       loader({ tray: async () => TRAY_BODY }),
     );
     await screen.findByText("開頭。");
-    expect(docProvenance()!.textContent).toBe("產生於 2026-09-17T16:05:41+08:00·出處tray-status-menu");
+    expect(docProvenance()!.textContent).toBe("生成于 2026-09-17T16:05:41+08:00·出处tray-status-menu");
   });
 
   it("切換專案後同名頁的出處行不沿用前一個專案的路徑：新位置查到前該段缺席", async () => {
@@ -878,11 +878,11 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
   it("stale 頁：籤槽「可能過期」籤、提示框列出出處的最近 @trace 與「本頁產生於」；非 stale 頁無籤無提示框", async () => {
     const loadSpec = vi.fn(async (cap: string) => (cap === "x" ? X_SPEC : null));
     renderManual({ index: STALE_INDEX, capabilities: ["x", "y"], loadSpec }, loader(STALE_BODIES));
-    await screen.findByText("過期內文。");
-    expect(docHeader().querySelector("[data-manual-stale-pill]")!.textContent).toBe("可能過期");
-    await waitFor(() => expect(staleCallout()!.textContent).toContain("出處 x 於 2026-09-05 由變更 change-x 更新"));
+    await screen.findByText("过期內文。");
+    expect(docHeader().querySelector("[data-manual-stale-pill]")!.textContent).toBe("可能过期");
+    await waitFor(() => expect(staleCallout()!.textContent).toContain("出处 x 于 2026-09-05 由变更 change-x 更新"));
     expect(loadSpec).toHaveBeenCalledWith("x");
-    expect(staleCallout()!.textContent).toContain("本頁產生於 2026-09-01");
+    expect(staleCallout()!.textContent).toContain("本页生成于 2026-09-01");
     expect(staleCallout()!.textContent).toContain("/speclink-manual");
     // 提示框在數字磚與內文之間。
     const slot = content().querySelector("[data-doc-callout]") as HTMLElement;
@@ -906,9 +906,9 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
     ];
     for (const [, read] of cases) {
       const view = renderManual({ index: STALE_INDEX, capabilities: ["x"], loadSpec: vi.fn(read) }, loader(STALE_BODIES));
-      await screen.findByText("過期內文。");
-      await waitFor(() => expect(staleCallout()!.textContent).toContain("出處 x 在本頁產生後更新過"));
-      expect(staleCallout()!.textContent).not.toContain("由變更");
+      await screen.findByText("过期內文。");
+      await waitFor(() => expect(staleCallout()!.textContent).toContain("出处 x 在本页生成后更新过"));
+      expect(staleCallout()!.textContent).not.toContain("由变更");
       expect(docHeader().querySelector("[data-manual-stale-pill]")).toBeTruthy();
       view.unmount();
     }
@@ -920,14 +920,14 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
     const loadSpec = vi.fn(() => (call++ === 0 ? Promise.resolve(X_SPEC) : gate.promise));
     const props = { onOpenSpec: vi.fn(), capabilities: ["x"], loadSpec, loadPage: loader(STALE_BODIES) };
     const { rerender } = render(<ManualPage index={STALE_INDEX} {...props} />);
-    await waitFor(() => expect(staleCallout()!.textContent).toContain("由變更 change-x 更新"));
+    await waitFor(() => expect(staleCallout()!.textContent).toContain("由变更 change-x 更新"));
     rerender(<ManualPage index={null} {...props} />);
     rerender(<ManualPage index={STALE_INDEX} {...props} />);
-    await screen.findByText("過期內文。");
+    await screen.findByText("过期內文。");
     await waitFor(() => expect(loadSpec).toHaveBeenCalledTimes(2));
     expect(staleCallout()).toBeNull();
     gate.resolve(X_SPEC.replace("source: change-x", "source: change-b"));
-    await waitFor(() => expect(staleCallout()!.textContent).toContain("由變更 change-b 更新"));
+    await waitFor(() => expect(staleCallout()!.textContent).toContain("由变更 change-b 更新"));
     expect(staleCallout()!.textContent).not.toContain("change-x");
   });
 
@@ -936,18 +936,18 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
     let call = 0;
     const loadSpec = vi.fn(() => reads[call++].promise);
     renderManual({ index: STALE_INDEX, capabilities: ["x", "y"], loadSpec }, loader(STALE_BODIES));
-    await screen.findByText("過期內文。");
+    await screen.findByText("过期內文。");
     // 過期頁 → 新鮮頁 → 過期頁：第一次讀取在途時就換頁。
     fireEvent.click(row("fresh"));
     await screen.findByText("新鮮內文。");
     fireEvent.click(row("stale-page"));
-    await screen.findByText("過期內文。");
+    await screen.findByText("过期內文。");
     await waitFor(() => expect(loadSpec).toHaveBeenCalledTimes(2));
     reads[1].resolve(X_SPEC);
-    await waitFor(() => expect(staleCallout()!.textContent).toContain("由變更 change-x 更新"));
+    await waitFor(() => expect(staleCallout()!.textContent).toContain("由变更 change-x 更新"));
     reads[0].resolve(X_SPEC.replace("source: change-x", "source: change-late").replace("2026-09-05T10:00:00+08:00", "2026-12-01"));
     await new Promise((r) => setTimeout(r, 0));
-    expect(staleCallout()!.textContent).toContain("由變更 change-x 更新");
+    expect(staleCallout()!.textContent).toContain("由变更 change-x 更新");
     expect(staleCallout()!.textContent).not.toContain("change-late");
   });
 
@@ -969,7 +969,7 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
       { index: STALE_INDEX, capabilities: ["x"], loadSpec },
       loader({ "stale-page": () => Promise.reject(new Error("io")) }),
     );
-    await screen.findByText("內文載入失敗");
+    await screen.findByText("正文加载失败");
     expect(content().querySelector("[data-doc-tiles]")).toBeNull();
     expect(staleCallout()).toBeNull();
     expect(docHeader().querySelector("[data-manual-stale-pill]")).toBeTruthy();
@@ -987,5 +987,74 @@ describe("ManualPage 閱讀卡標題區、出處行、數字磚與提示框", ()
     expect(wrapper.className).toContain("[&_.markdown_h3]:text-sm");
     expect(wrapper.className).toContain("[&_.markdown_h3]:font-semibold");
     expect(body.textContent).toContain("歡迎。");
+  });
+});
+
+// Speclink Herd 的新位置（add-herd-document-pages design D3、D4）：Desktop 都不給，畫面不變。
+describe("ManualPage 給宿主放動作的位置", () => {
+  const again = (page: ManualPageItem) => <button type="button">重生 {page.slug}</button>;
+
+  it("過期提示框的最下面是 renderStaleAction，收到正在看的那一頁；沒有過期的頁沒有", async () => {
+    renderManual({ index: STALE_INDEX, capabilities: ["x"], renderStaleAction: again }, loader(STALE_BODIES));
+    await screen.findByText("过期內文。");
+    const action = within(staleCallout()!).getByRole("button", { name: "重生 stale-page" });
+    const hint = within(staleCallout()!).getByText(/重新生成这一页/);
+    expect(hint.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(row("fresh"));
+    await screen.findByText("新鮮內文。");
+    expect(screen.queryByRole("button", { name: /^重生/ })).toBeNull();
+  });
+
+  it("沒有給時，過期提示框裡沒有任何按鈕", async () => {
+    renderManual({ index: STALE_INDEX, capabilities: ["x"] }, loader(STALE_BODIES));
+    await screen.findByText("过期內文。");
+    expect(within(staleCallout()!).queryAllByRole("button")).toEqual([]);
+  });
+
+  it("內文讀不到時寫出 failureText 給的原因；換到讀得到的頁就沒有了", async () => {
+    const failureText = (reason: unknown) => `讀不到：${(reason as Error).message}`;
+    renderManual({ failureText }, loader({ editor: () => Promise.reject(new Error("io")) }));
+    await screen.findByText("歡迎。");
+    fireEvent.click(row("editor"));
+    await screen.findByText("讀不到：io");
+    expect(screen.queryByText("正文加载失败")).toBeNull();
+    fireEvent.click(row("about"));
+    await screen.findByText("取材范围。");
+    expect(screen.queryByText("讀不到：io")).toBeNull();
+  });
+});
+
+// 終端機旁邊的一欄（add-herd-document-pages design D5）：看哪一頁由外面指定。
+describe("ManualPage 的一欄版面", () => {
+  const reading = () => document.querySelector("[data-detail-reading]") as HTMLElement;
+
+  it("只有指定的那一頁：沒有頁面清單、本頁目錄、數字磚與底列；出處仍然可以打開", async () => {
+    const { onOpenSpec } = renderManual({ layout: "column", page: "first-login" });
+    await screen.findByText("用 GitHub 登入。");
+    expect(within(reading()).getByRole("heading", { level: 2, name: "第一次登入" })).toBeTruthy();
+    for (const mark of ["manual-tree", "manual-toc", "manual-footer", "manual-card", "doc-tile"]) {
+      expect(document.querySelector(`[data-${mark}]`), mark).toBeNull();
+    }
+    fireEvent.click(within(reading()).getByRole("button", { name: "github-oauth" }));
+    expect(onOpenSpec).toHaveBeenCalledWith("github-oauth");
+  });
+
+  it("內文連到別頁時通知外面，外面沒有換就不動；連到不存在的頁不通知", async () => {
+    const onPageChange = vi.fn();
+    const linked = loader({ index: async () => "# 手册\n\n看[登入](first-login.md)或[沒有這頁](nowhere.md)。" });
+    renderManual({ layout: "column", page: "index", onPageChange }, linked);
+    fireEvent.click(await screen.findByText("沒有這頁"));
+    fireEvent.click(screen.getByText("登入"));
+    expect(onPageChange.mock.calls).toEqual([["first-login"]]);
+    expect(within(reading()).getByRole("heading", { level: 2, name: "手册" })).toBeTruthy();
+  });
+
+  it("過期提示框和整頁相同，也有宿主的動作", async () => {
+    renderManual(
+      { layout: "column", page: "stale-page", index: STALE_INDEX, capabilities: ["x"], renderStaleAction: () => <button type="button">重生</button> },
+      loader(STALE_BODIES),
+    );
+    await waitFor(() => expect(within(reading()).getByRole("button", { name: "重生" })).toBeTruthy());
+    expect(reading().querySelector('[data-callout="stale"]')!.textContent).toContain("本页生成于 2026-09-01");
   });
 });

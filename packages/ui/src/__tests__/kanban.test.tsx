@@ -32,6 +32,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 
 import { act } from "@testing-library/react";
 
+import { ChangeCard } from "../components/ChangeCard";
 import { KanbanBoard, DRAG_ACTIVATION_DISTANCE } from "../components/KanbanBoard";
 import { archiveZoneVisible, cardDndId, invalidDropTargets, resolveCardDrop, type ColumnCards } from "../boardDnd";
 import { parseTasks } from "../tasks";
@@ -53,6 +54,15 @@ function column(id: string): HTMLElement {
 }
 
 describe("KanbanBoard 生命週期四欄色相（spec「生命週期四欄各一色相」「看板欄與卡片的容器外觀」；design D1）", () => {
+  it.each([
+    ["proposed", "lucide-lightbulb"],
+    ["in-progress", "lucide-hammer"],
+    ["ready", "lucide-circle-check-big"],
+  ])("%s 欄的圖示是 %s", (stage, glyph) => {
+    render(<KanbanBoard changes={changes} />);
+    expect(column(stage).querySelector("h2")!.parentElement!.querySelector("svg")!.classList).toContain(glyph);
+  });
+
   it("三欄為白底細框圓角容器：首子節點為 bg-stage-* 色相條、標頭白底、欄名不全大寫；圖示與計數徽章取各自 stage token", () => {
     render(<KanbanBoard changes={changes} />);
     for (const stage of ["proposed", "in-progress", "ready"] as const) {
@@ -86,43 +96,43 @@ describe("KanbanBoard 生命週期四欄色相（spec「生命週期四欄各一
 
   it("零卡且非載入中的欄於卡片區置中顯示空文案", () => {
     render(<KanbanBoard changes={[]} />);
-    const empty = within(column("proposed")).getByText("沒有提案中的變更");
+    const empty = within(column("proposed")).getByText("没有提案中的变更");
     expect(empty.className).toContain("text-center");
     expect(empty.className).toContain("text-muted-foreground");
-    expect(within(column("in-progress")).getByText("沒有進行中的變更")).toBeTruthy();
-    expect(within(column("ready")).getByText("沒有已就緒的變更")).toBeTruthy();
+    expect(within(column("in-progress")).getByText("没有进行中的变更")).toBeTruthy();
+    expect(within(column("ready")).getByText("没有已就绪的变更")).toBeTruthy();
   });
 
   it("搜尋無命中時三欄各顯示空文案（spec「空欄顯示置中灰字」）", () => {
     render(<KanbanBoard changes={changes} query="zzz-no-match" onQuery={vi.fn()} />);
-    expect(within(column("proposed")).getByText("沒有提案中的變更")).toBeTruthy();
-    expect(within(column("in-progress")).getByText("沒有進行中的變更")).toBeTruthy();
-    expect(within(column("ready")).getByText("沒有已就緒的變更")).toBeTruthy();
+    expect(within(column("proposed")).getByText("没有提案中的变更")).toBeTruthy();
+    expect(within(column("in-progress")).getByText("没有进行中的变更")).toBeTruthy();
+    expect(within(column("ready")).getByText("没有已就绪的变更")).toBeTruthy();
   });
 
   it("已就緒零卡且搜尋使進行中無命中：兩欄各顯示空文案、計數為 0（spec「空欄顯示置中灰字」）", () => {
     const noReady = changes.filter((c) => c.name !== "ready-z");
     render(<KanbanBoard changes={noReady} query="proposing" onQuery={vi.fn()} />);
     const count = (id: string) => within(column(id)).getByTestId("column-count").textContent;
-    expect(within(column("ready")).getByText("沒有已就緒的變更")).toBeTruthy();
-    expect(within(column("in-progress")).getByText("沒有進行中的變更")).toBeTruthy();
+    expect(within(column("ready")).getByText("没有已就绪的变更")).toBeTruthy();
+    expect(within(column("in-progress")).getByText("没有进行中的变更")).toBeTruthy();
     expect(count("ready")).toBe("0");
     expect(count("in-progress")).toBe("0");
     // 有命中的欄照常顯示卡片、不出空文案。
     expect(column("proposed").querySelector('[data-change="proposing-x"]')).toBeTruthy();
-    expect(within(column("proposed")).queryByText("沒有提案中的變更")).toBeNull();
+    expect(within(column("proposed")).queryByText("没有提案中的变更")).toBeNull();
   });
 
   it("有卡片的欄、載入中與載入失敗的欄都不顯示空文案", () => {
     const { unmount } = render(<KanbanBoard changes={changes} />);
-    expect(screen.queryByText("沒有提案中的變更")).toBeNull();
-    expect(screen.queryByText("沒有已就緒的變更")).toBeNull();
+    expect(screen.queryByText("没有提案中的变更")).toBeNull();
+    expect(screen.queryByText("没有已就绪的变更")).toBeNull();
     unmount();
     const r2 = render(<KanbanBoard changes={[]} loading />);
-    expect(screen.queryByText("沒有提案中的變更")).toBeNull();
+    expect(screen.queryByText("没有提案中的变更")).toBeNull();
     r2.unmount();
     render(<KanbanBoard changes={[]} loadFailed />);
-    expect(screen.queryByText("沒有提案中的變更")).toBeNull();
+    expect(screen.queryByText("没有提案中的变更")).toBeNull();
   });
 
   it("en 空文案", () => {
@@ -175,8 +185,8 @@ describe("KanbanBoard", () => {
   it("places each change in its lifecycle column (Chinese labels, no archived column)", () => {
     render(<KanbanBoard changes={changes} />);
     expect(screen.getByText("提案中")).toBeTruthy();
-    expect(screen.getByText("進行中")).toBeTruthy();
-    expect(screen.getByText("已就緒")).toBeTruthy();
+    expect(screen.getByText("进行中")).toBeTruthy();
+    expect(screen.getByText("已就绪")).toBeTruthy();
     expect(within(column("proposed")).getByText("proposing-x")).toBeTruthy();
     expect(within(column("in-progress")).getByText("working-y")).toBeTruthy();
     // 無 started_at 而有任務進度的卡片列於進行中欄（spec Scenario「無章而有任務進度列於進行中」）。
@@ -204,16 +214,16 @@ describe("KanbanBoard", () => {
   it("shows the archive button only on ready cards", () => {
     render(<KanbanBoard changes={changes} onArchive={vi.fn()} />);
     const readyCard = screen.getByText("ready-z").closest("[data-change]") as HTMLElement;
-    expect(within(readyCard).getByRole("button", { name: /封存/ })).toBeTruthy();
+    expect(within(readyCard).getByRole("button", { name: /归档/ })).toBeTruthy();
     const workingCard = screen.getByText("working-y").closest("[data-change]") as HTMLElement;
-    expect(within(workingCard).queryByRole("button", { name: /封存/ })).toBeNull();
+    expect(within(workingCard).queryByRole("button", { name: /归档/ })).toBeNull();
   });
 
   it("fires onArchive from a ready card's archive button", () => {
     const onArchive = vi.fn();
     render(<KanbanBoard changes={changes} onArchive={onArchive} />);
     const readyCard = screen.getByText("ready-z").closest("[data-change]") as HTMLElement;
-    fireEvent.click(within(readyCard).getByRole("button", { name: /封存/ }));
+    fireEvent.click(within(readyCard).getByRole("button", { name: /归档/ }));
     expect(onArchive).toHaveBeenCalledWith("ready-z");
   });
 
@@ -258,7 +268,7 @@ describe("KanbanBoard", () => {
     // 已就緒卡封存鈕列同理。
     const readyCard = screen.getByText("ready-z").closest("[data-change]") as HTMLElement;
     fireEvent.click(
-      within(readyCard).getByRole("button", { name: /封存/ }).parentElement as HTMLElement,
+      within(readyCard).getByRole("button", { name: /归档/ }).parentElement as HTMLElement,
     );
     expect(onOpenChange).toHaveBeenCalledWith("ready-z");
     expect(onArchive).not.toHaveBeenCalled();
@@ -290,7 +300,7 @@ describe("KanbanBoard", () => {
     Object.assign(navigator, { clipboard: { writeText } });
     render(<KanbanBoard changes={changes} onOpenChange={onOpenChange} />);
     const card = screen.getByText("working-y").closest("[data-change]") as HTMLElement;
-    fireEvent.click(within(card).getByLabelText("複製名稱"));
+    fireEvent.click(within(card).getByLabelText("复制名称"));
     expect(writeText).toHaveBeenCalledWith("working-y");
     expect(onOpenChange).not.toHaveBeenCalled();
   });
@@ -303,12 +313,12 @@ describe("KanbanBoard", () => {
     ];
     render(<KanbanBoard changes={withFlag} />);
     const staleCard = screen.getByText("stale-a").closest("[data-change]") as HTMLElement;
-    const restale = within(staleCard).getByLabelText("待重新反映");
+    const restale = within(staleCard).getByLabelText("待重新合入");
     expect(restale).toBeTruthy();
     // 警示語意走語意色表（深色值由 theme.css 的深色 token 承擔）。
     expect(restale.className).toContain(SEMANTIC_TONE.warning);
     const freshCard = screen.getByText("fresh-b").closest("[data-change]") as HTMLElement;
-    expect(within(freshCard).queryByLabelText("待重新反映")).toBeNull();
+    expect(within(freshCard).queryByLabelText("待重新合入")).toBeNull();
     // 兩張皆在進行中欄——徽章與欄位歸屬正交。
     expect(within(column("in-progress")).getByText("stale-a")).toBeTruthy();
     expect(within(column("in-progress")).getByText("fresh-b")).toBeTruthy();
@@ -349,11 +359,11 @@ describe("KanbanBoard", () => {
     ];
     render(<KanbanBoard changes={withInvalid} />);
     const brokenCard = screen.getByText("broken-a").closest("[data-change]") as HTMLElement;
-    const marker = within(brokenCard).getByLabelText("metadata 損壞");
+    const marker = within(brokenCard).getByLabelText("metadata 损坏");
     expect(marker).toBeTruthy();
     expect(marker.getAttribute("title")).toBeNull();
     const validCard = screen.getByText("valid-b").closest("[data-change]") as HTMLElement;
-    expect(within(validCard).queryByLabelText("metadata 損壞")).toBeNull();
+    expect(within(validCard).queryByLabelText("metadata 损坏")).toBeNull();
     expect(within(column("in-progress")).getByText("broken-a")).toBeTruthy();
   });
 
@@ -380,10 +390,10 @@ describe("KanbanBoard", () => {
     ];
     render(<KanbanBoard changes={claimed} />);
     const heldCard = screen.getByText("held-a").closest("[data-change]") as HTMLElement;
-    const badge = within(heldCard).getByLabelText("已由 Alice <a@example.com> 認領");
+    const badge = within(heldCard).getByLabelText("已由 Alice <a@example.com> 认领");
     expect(badge.textContent).toContain("A");
     const freeCard = screen.getByText("free-b").closest("[data-change]") as HTMLElement;
-    expect(within(freeCard).queryByLabelText(/認領/)).toBeNull();
+    expect(within(freeCard).queryByLabelText(/认领/)).toBeNull();
   });
 
   it("關係指示（來自討論／待重新反映）改用主題化提示，不再帶原生 title（D3）", () => {
@@ -392,11 +402,50 @@ describe("KanbanBoard", () => {
     ];
     render(<KanbanBoard changes={rel} />);
     const card = screen.getByText("rel-a").closest("[data-change]") as HTMLElement;
-    const from = within(card).getByLabelText("來自討論");
-    const restale = within(card).getByLabelText("待重新反映");
+    const from = within(card).getByLabelText("来自讨论");
+    const restale = within(card).getByLabelText("待重新合入");
     // shadcn Tooltip 取代原生 title——指示元件不再帶 title 屬性。
     expect(from.getAttribute("title")).toBeNull();
     expect(restale.getAttribute("title")).toBeNull();
+  });
+});
+
+describe("KanbanBoard 欄標題的動作位置", () => {
+  const discussions: DiscussionLists = {
+    active: [{ slug: "export-format", topic: "匯出格式", status: "open", rounds: 1, created: "2026-07-01", promotedTo: [] }],
+    archived: [],
+  };
+  const header = (id: string) => within(column(id)).getByRole("heading").parentElement!;
+
+  it("階段欄的動作在計數左邊，討論欄的在右邊；沒給的欄和以前相同", () => {
+    const plain = render(<KanbanBoard changes={changes} discussions={discussions} />);
+    const before = ["discussions", "proposed", "in-progress", "ready"].map((id) => header(id).innerHTML);
+    plain.unmount();
+
+    render(
+      <KanbanBoard
+        changes={changes}
+        discussions={discussions}
+        columnActions={{ proposed: <button>全部開工</button>, discussions: <button>開始討論</button> }}
+      />,
+    );
+    const order = (id: string, name: string) => {
+      const action = within(header(id)).getByRole("button", { name });
+      return action.compareDocumentPosition(within(header(id)).getByTestId("column-count"));
+    };
+    expect(order("proposed", "全部開工") & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(order("discussions", "開始討論") & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect([header("in-progress").innerHTML, header("ready").innerHTML]).toEqual(before.slice(2));
+    // 欄位多寬由標題列自己量，只在有動作時：量寬度的外層在舊的 WebKit 會讓拖曳中的卡片偏移，不能放在整個看板外面。
+    const measured = ["discussions", "proposed", "in-progress", "ready"].filter((id) => header(id).className.includes("@container/column"));
+    expect(measured).toEqual(["proposed"]);
+  });
+
+  it("載入中沒有計數時，動作仍在", () => {
+    const columnActions = { discussions: <button>開始討論</button> };
+    render(<KanbanBoard changes={[]} discussions={{ active: [], archived: [] }} loading columnActions={columnActions} />);
+    expect(within(header("discussions")).queryByRole("button", { name: "開始討論" })).not.toBeNull();
+    expect(within(header("discussions")).queryByTestId("column-count")).toBeNull();
   });
 });
 
@@ -408,7 +457,7 @@ describe("KanbanBoard search（看板搜尋過濾卡片）", () => {
   ];
   const searchDiscussions: DiscussionLists = {
     active: [
-      { slug: "gui-auto-stamp", topic: "GUI 勾任務自動蓋開工章", status: "open", rounds: 2, created: "2026-07-06", promotedTo: [] },
+      { slug: "gui-auto-stamp", topic: "GUI 勾任务自動蓋开工章", status: "open", rounds: 2, created: "2026-07-06", promotedTo: [] },
     ],
     archived: [],
   };
@@ -431,7 +480,7 @@ describe("KanbanBoard search（看板搜尋過濾卡片）", () => {
 
   it("renders a search input above the columns when query/onQuery are provided", () => {
     const onQuery = renderBoard("");
-    const input = screen.getByPlaceholderText("搜尋看板卡片…");
+    const input = screen.getByPlaceholderText("搜索看板卡片…");
     fireEvent.change(input, { target: { value: "desk" } });
     expect(onQuery).toHaveBeenCalledWith("desk");
   });
@@ -448,7 +497,7 @@ describe("KanbanBoard search（看板搜尋過濾卡片）", () => {
 
   it("does not render a search input when query is not provided", () => {
     render(<KanbanBoard changes={searchChanges} discussions={searchDiscussions} />);
-    expect(screen.queryByPlaceholderText("搜尋看板卡片…")).toBeNull();
+    expect(screen.queryByPlaceholderText("搜索看板卡片…")).toBeNull();
   });
 
   // spec Example 表逐行參數化：輸入 → 提案中欄顯示（計數）／討論欄顯示（計數）。
@@ -485,7 +534,7 @@ describe("KanbanBoard search（看板搜尋過濾卡片）", () => {
 
   it("matches against the discussion slug", () => {
     renderBoard("auto-stamp");
-    expect(within(column("discussions")).getByText("GUI 勾任務自動蓋開工章")).toBeTruthy();
+    expect(within(column("discussions")).getByText("GUI 勾任务自動蓋开工章")).toBeTruthy();
     expect(count("discussions")).toBe("1");
     expect(count("proposed")).toBe("0");
   });
@@ -526,9 +575,9 @@ describe("KanbanBoard 建立者篩選以識別認人", () => {
         onQuery={vi.fn()}
       />,
     );
-    const toggle = screen.getByRole("button", { name: "篩選" });
+    const toggle = screen.getByRole("button", { name: "筛选" });
     fireEvent.click(toggle);
-    await user.click(screen.getByLabelText("建立者"));
+    await user.click(screen.getByLabelText("创建者"));
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toEqual(["全部", "Ann", "Bob"]);
     await user.click(screen.getByRole("option", { name: "Ann" }));
@@ -548,21 +597,21 @@ describe("KanbanBoard 建立者篩選以識別認人", () => {
     });
     const board = (changes: ChangeItem[]) => <KanbanBoard changes={changes} query="" onQuery={vi.fn()} />;
     const { rerender } = render(board([card("old-c", "Ann"), card("bob-x", "Bob")]));
-    const toggle = screen.getByRole("button", { name: "篩選" });
+    const toggle = screen.getByRole("button", { name: "筛选" });
     fireEvent.click(toggle);
-    await user.click(screen.getByLabelText("建立者"));
+    await user.click(screen.getByLabelText("创建者"));
     await user.click(screen.getByRole("option", { name: "Ann" }));
     expect(document.querySelector('[data-change="bob-x"]')).toBeNull();
 
     rerender(board([card("old-c", "Ann"), card("new-a", "Ann", "u_1"), card("bob-x", "Bob")]));
     for (const name of ["old-c", "new-a"]) expect(document.querySelector(`[data-change="${name}"]`)).toBeTruthy();
     expect(document.querySelector('[data-change="bob-x"]')).toBeNull();
-    expect(screen.getByLabelText("建立者").textContent).toBe("Ann");
+    expect(screen.getByLabelText("创建者").textContent).toBe("Ann");
     expect(toggle.textContent).toContain("1");
 
     rerender(board([card("bob-x", "Bob")]));
     expect(document.querySelector('[data-change="bob-x"]')).toBeTruthy();
-    expect(screen.getByLabelText("建立者").textContent).toBe("全部");
+    expect(screen.getByLabelText("创建者").textContent).toBe("全部");
     expect(toggle.textContent).not.toContain("1");
   });
 });
@@ -575,21 +624,21 @@ describe("KanbanBoard 頁標題區", () => {
         changes={changes}
         query=""
         onQuery={vi.fn()}
-        title="變更"
+        title="变更"
         description="依生命週期分欄。"
       />,
     );
-    const heading = screen.getByRole("heading", { level: 2, name: "變更" });
+    const heading = screen.getByRole("heading", { level: 2, name: "变更" });
     const header = heading.closest("[data-page-header]") as HTMLElement;
     expect(within(header).getByText("依生命週期分欄。")).toBeTruthy();
-    expect(within(header).getByPlaceholderText("搜尋看板卡片…")).toBeTruthy();
+    expect(within(header).getByPlaceholderText("搜索看板卡片…")).toBeTruthy();
   });
 
   it("不傳 title 時無頁標題區，搜尋列照舊", () => {
     render(<KanbanBoard changes={changes} query="" onQuery={vi.fn()} />);
-    expect(screen.queryByRole("heading", { name: "變更" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "变更" })).toBeNull();
     expect(document.querySelector("[data-page-header]")).toBeNull();
-    expect(screen.getByPlaceholderText("搜尋看板卡片…")).toBeTruthy();
+    expect(screen.getByPlaceholderText("搜索看板卡片…")).toBeTruthy();
   });
 });
 
@@ -787,7 +836,7 @@ describe("封存落點浮層（design D8 + archive-readiness-gating D3）", () =
         { slug: "aa-open", topic: "開放", status: "open", rounds: 1, created: "2026-07-01", promotedTo: [] },
         {
           slug: "mid-flight",
-          topic: "未結論轉出",
+          topic: "未结论轉出",
           status: "promoted",
           rounds: 2,
           created: "2026-07-02",
@@ -958,7 +1007,7 @@ describe("依賴成環時看板提示", () => {
     render(
       <KanbanBoard changes={changes} onReorder={vi.fn()} planError="dependency cycle: a -> b -> a" />,
     );
-    const note = screen.getByText("依賴成環：dependency cycle: a -> b -> a");
+    const note = screen.getByText("依赖成环：dependency cycle: a -> b -> a");
     expect(note.getAttribute("role")).toBe("note");
     expect(document.querySelector('[aria-roledescription="sortable"]')).toBeTruthy();
   });
@@ -981,7 +1030,7 @@ describe("依賴成環時看板提示", () => {
 
   it("planError 為 null／缺席 → 不出現提示列", () => {
     render(<KanbanBoard changes={changes} planError={null} />);
-    expect(screen.queryByText(/依賴成環/)).toBeNull();
+    expect(screen.queryByText(/依赖成环/)).toBeNull();
   });
 
   it("en 前綴為 Dependency cycle:", () => {
@@ -1019,7 +1068,7 @@ describe("看板卡片統一解剖學（變更卡）", () => {
     expect(title.className).toContain("truncate");
     // 行內尾隨：複製鈕與標題同在名稱列容器內，不是被推到卡片右緣的兄弟元素。
     const nameRow = title.parentElement as HTMLElement;
-    expect(within(nameRow).getByLabelText("複製名稱")).toBeTruthy();
+    expect(within(nameRow).getByLabelText("复制名称")).toBeTruthy();
   });
 
   it("whyExcerpt 渲染為一行截斷描述列，null 時整列缺席", () => {
@@ -1034,7 +1083,7 @@ describe("看板卡片統一解剖學（變更卡）", () => {
   it("變更卡無狀態 chip（所在欄即階段）", () => {
     render(<KanbanBoard changes={anatomyChanges} />);
     const card = screen.getByText("with-desc").closest("[data-change]") as HTMLElement;
-    expect(within(card).queryByText(/提案中|進行中|已就緒/)).toBeNull();
+    expect(within(card).queryByText(/提案中|进行中|已就绪/)).toBeNull();
   });
 });
 
@@ -1050,7 +1099,7 @@ describe("看板卡片顯示最後更新（變更卡）", () => {
     [[26, 0, 10], "今天"],
     [[25, 23, 0], "昨天"], // 只過了 10 小時，但已是前一個日曆日
     [[23, 12, 0], "3 天前"],
-  ] as const)("modifiedAt 本地 11/%j → meta 列在完成數之後顯示「%s」，提示含最後更新", ([d, h, m], text) => {
+  ] as const)("modifiedAt 本地 11/%j → meta 列在完成數之後顯示「%s」，提示含最近更新", ([d, h, m], text) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 26, 9, 0));
     const modifiedAt = new Date(2026, 10, d, h, m).toISOString();
@@ -1061,7 +1110,7 @@ describe("看板卡片顯示最後更新（變更卡）", () => {
     }
     const segment = card("demo").querySelector("[data-last-updated]") as HTMLElement;
     expect(segment.textContent).toBe(text);
-    expect(segment.getAttribute("aria-label")).toMatch(/^最後更新 /);
+    expect(segment.getAttribute("aria-label")).toMatch(/^最近更新 /);
     // 位置：meta 列的尾端，緊接在「完成數/總數」之後。
     expect(segment.previousElementSibling?.textContent).toBe("1/4");
     expect(segment.nextElementSibling).toBeNull();
@@ -1161,8 +1210,8 @@ describe("看板首訪 skeleton", () => {
   it("載入中 → 四欄欄名照常，卡片區為佔位卡", () => {
     render(<KanbanBoard changes={[]} discussions={emptyDiscussions} loading />);
     expect(screen.getByText("提案中")).toBeTruthy();
-    expect(screen.getByText("進行中")).toBeTruthy();
-    expect(screen.getByText("已就緒")).toBeTruthy();
+    expect(screen.getByText("进行中")).toBeTruthy();
+    expect(screen.getByText("已就绪")).toBeTruthy();
     for (const id of ["discussions", "proposed", "in-progress", "ready"]) {
       expect(column(id).querySelectorAll('[aria-busy="true"]').length).toBeGreaterThan(0);
     }
@@ -1170,7 +1219,7 @@ describe("看板首訪 skeleton", () => {
 
   it("載入中 → 不顯示討論欄空態文案（載入中不冒充空）", () => {
     render(<KanbanBoard changes={[]} discussions={emptyDiscussions} loading />);
-    expect(screen.queryByText("尚無討論")).toBeNull();
+    expect(screen.queryByText("暂无讨论")).toBeNull();
   });
 
   it("載入中 → 不顯示計數徽章（不謊報 0 筆）", () => {
@@ -1180,7 +1229,7 @@ describe("看板首訪 skeleton", () => {
 
   it("載入完成且真的沒東西 → 既有空態照舊，無佔位卡", () => {
     render(<KanbanBoard changes={[]} discussions={emptyDiscussions} />);
-    expect(screen.getByText("尚無討論")).toBeTruthy();
+    expect(screen.getByText("暂无讨论")).toBeTruthy();
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     expect(document.querySelectorAll('[data-testid="column-count"]').length).toBeGreaterThan(0);
   });
@@ -1212,7 +1261,7 @@ describe("看板首訪載入失敗終態", () => {
 
   it("載入失敗 → 不顯示空態文案、不留佔位卡", () => {
     render(<KanbanBoard changes={[]} discussions={emptyDiscussions} loadFailed />);
-    expect(screen.queryByText("尚無討論")).toBeNull();
+    expect(screen.queryByText("暂无讨论")).toBeNull();
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
@@ -1240,7 +1289,7 @@ describe("看板首訪載入失敗終態", () => {
 describe("KanbanBoard 呈現順序回報", () => {
   const orderDiscussions: DiscussionLists = {
     active: [
-      { slug: "promoted-done", topic: "已轉出", status: "promoted", rounds: 3, created: "2026-07-01", promotedTo: ["x"], concluded: true },
+      { slug: "promoted-done", topic: "已转出", status: "promoted", rounds: 3, created: "2026-07-01", promotedTo: ["x"], concluded: true },
       { slug: "talk-a", topic: "A", status: "open", rounds: 1, created: "2026-07-02", promotedTo: [] },
       { slug: "talk-b", topic: "B", status: "concluded", rounds: 2, created: "2026-07-03", promotedTo: [] },
     ],
@@ -1312,7 +1361,7 @@ describe("KanbanBoard 頁首的檢視切換", () => {
     render(
       <KanbanBoard
         changes={changes}
-        title="變更"
+        title="变更"
         query=""
         onQuery={vi.fn()}
         viewSwitch={<span data-testid="view-switch" />}
@@ -1321,8 +1370,8 @@ describe("KanbanBoard 頁首的檢視切換", () => {
     const header = document.querySelector("[data-page-header]") as HTMLElement;
     const viewSwitch = within(header).getByTestId("view-switch");
     expect(viewSwitch.parentElement!.lastElementChild).toBe(viewSwitch);
-    const search = within(header).getByPlaceholderText("搜尋看板卡片…");
-    const filters = within(header).getByRole("button", { name: "篩選" });
+    const search = within(header).getByPlaceholderText("搜索看板卡片…");
+    const filters = within(header).getByRole("button", { name: "筛选" });
     for (const before of [search, filters]) {
       expect(before.compareDocumentPosition(viewSwitch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -1331,6 +1380,245 @@ describe("KanbanBoard 頁首的檢視切換", () => {
   it("沒有頁標題時切換與搜尋列照樣出現", () => {
     render(<KanbanBoard changes={changes} query="" onQuery={vi.fn()} viewSwitch={<span data-testid="view-switch" />} />);
     expect(screen.getByTestId("view-switch")).toBeTruthy();
-    expect(screen.getByPlaceholderText("搜尋看板卡片…")).toBeTruthy();
+    expect(screen.getByPlaceholderText("搜索看板卡片…")).toBeTruthy();
+  });
+});
+
+// spec herd-lead-agent「從「變更」頁開始統籌」（add-herd-lead-button design D1）；沒有給時的結構由下面 titleExtra 的測試守著。
+describe("KanbanBoard 頁首的宿主動作", () => {
+  const board = (headerAction?: ReactNode) => (
+    <KanbanBoard changes={changes} title="变更" query="" onQuery={vi.fn()} viewSwitch={<span data-testid="view-switch" />} headerAction={headerAction} />
+  );
+
+  it("headerAction 在搜尋框左邊", () => {
+    render(board(<button>全部做到封存</button>));
+    const header = document.querySelector("[data-page-header]") as HTMLElement;
+    const action = within(header).getByRole("button", { name: "全部做到封存" });
+    const search = within(header).getByPlaceholderText("搜索看板卡片…");
+    expect(action.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("沒有搜尋列也沒有切換時，只有 headerAction 也會出現", () => {
+    render(<KanbanBoard changes={changes} title="变更" headerAction={<button>全部做到封存</button>} />);
+    expect(screen.getByRole("button", { name: "全部做到封存" })).toBeTruthy();
+  });
+
+  it("headerAction 出現或消失：搜尋框是同一個，焦點與打到一半的字不會掉", () => {
+    const { rerender } = render(board(false));
+    const search = screen.getByPlaceholderText("搜索看板卡片…");
+    const plain = document.querySelector("[data-page-header]")!.outerHTML;
+    act(() => search.focus());
+    rerender(board(<button>全部做到封存</button>));
+    expect(document.activeElement).toBe(search);
+    rerender(board());
+    expect(document.activeElement).toBe(search);
+    expect(document.querySelector("[data-page-header]")!.outerHTML).toBe(plain);
+  });
+});
+
+// spec herd-roadmap「在看板與路線圖之間切換」（restyle-herd-project-view design D2）。
+describe("KanbanBoard 標題後面的內容", () => {
+  it("titleExtra 緊接在標題後面，不在右邊的動作區", () => {
+    render(
+      <KanbanBoard changes={changes} title="变更" query="" onQuery={vi.fn()} titleExtra={<span data-testid="extra" />} />,
+    );
+    const heading = screen.getByRole("heading", { name: "变更" });
+    expect(heading.nextElementSibling).toBe(screen.getByTestId("extra"));
+    expect(heading.parentElement!.contains(screen.getByPlaceholderText("搜索看板卡片…"))).toBe(false);
+    // 放不下時動作區換到下一列，不擠壞標題。
+    expect(document.querySelector("[data-page-header]")!.firstElementChild!.className).toContain("basis-auto");
+  });
+
+  it("有 titleExtra 時，成環的說明在標題列下面，標題不會移動；沒有時照舊在上面", () => {
+    const board = (titleExtra?: ReactNode) => <KanbanBoard changes={changes} title="变更" planError="a -> a" titleExtra={titleExtra} />;
+    const isAbove = () =>
+      Boolean(screen.getByRole("note").compareDocumentPosition(document.querySelector("[data-page-header]")!) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const { rerender } = render(board());
+    expect(isAbove()).toBe(true);
+    rerender(board(<span />));
+    expect(isAbove()).toBe(false);
+  });
+
+  it("沒有給時標題列的結構和以前相同", () => {
+    render(<KanbanBoard changes={changes} title="变更" description="说明" viewSwitch={<span data-testid="view-switch" />} />);
+    const header = document.querySelector("[data-page-header]")!;
+    expect(header.outerHTML).toBe(
+      '<div data-page-header="true" class="flex shrink-0 flex-wrap items-end justify-between gap-3">' +
+        '<div class="min-w-0 grow basis-64"><h2 class="text-2xl font-normal">变更</h2>' +
+        '<p class="mt-0.5 text-[13px] text-muted-foreground">说明</p></div>' +
+        '<div class="flex max-w-full shrink-0 flex-wrap items-center gap-1.5"><span data-testid="view-switch"></span></div></div>',
+    );
+  });
+});
+
+// 規格 herd-board「看板不提供直接封存」、design D3：封存由宿主給回呼才有；卡片最下面的內容由宿主提供。
+describe("宿主沒有提供的動作不出現，底部內容由宿主提供", () => {
+  const discussions: DiscussionLists = {
+    active: [
+      { slug: "talk-done", topic: "談完了", status: "concluded", rounds: 2, created: "2026-07-01", promotedTo: [] },
+    ],
+    archived: [],
+  };
+  const card = (name: string) => document.querySelector(`[data-change="${name}"]`) as HTMLElement;
+  const talk = () => document.querySelector('[data-discussion="talk-done"]') as HTMLElement;
+  const startDrag = (id: string) => act(() => captured.dnd.onDragStart({ active: { id } }));
+
+  it("沒有給 onArchive 時已就緒的卡片沒有封存鈕，拖曳時也沒有封存落點", () => {
+    render(<KanbanBoard changes={changes} discussions={discussions} onReorder={vi.fn()} />);
+    expect(within(card("ready-z")).queryByRole("button", { name: /归档/ })).toBeNull();
+    startDrag(cardDndId("change", "ready-z"));
+    expect(column("archived")).toBeNull();
+  });
+
+  it("沒有給 onArchiveDiscussion 時已有結論的討論卡沒有封存鈕；給了就有", () => {
+    const { rerender } = render(<KanbanBoard changes={changes} discussions={discussions} />);
+    expect(within(talk()).queryByRole("button", { name: /归档/ })).toBeNull();
+    const onArchiveDiscussion = vi.fn();
+    rerender(<KanbanBoard changes={changes} discussions={discussions} onArchiveDiscussion={onArchiveDiscussion} />);
+    fireEvent.click(within(talk()).getByRole("button", { name: /归档/ }));
+    expect(onArchiveDiscussion).toHaveBeenCalledWith("talk-done");
+  });
+
+  it("拿起有封存鈕的卡片時，浮起的複本也有；沒有給時都沒有", () => {
+    captured.overlayChildren = true;
+    try {
+      const { rerender } = render(
+        <KanbanBoard changes={changes} discussions={discussions} onReorder={vi.fn()} onArchive={vi.fn()} onArchiveDiscussion={vi.fn()} />,
+      );
+      const overlay = () => within(document.querySelector("[data-drag-overlay]") as HTMLElement);
+      for (const id of [cardDndId("change", "ready-z"), cardDndId("discussion", "talk-done")]) {
+        startDrag(id);
+        expect(overlay().getByRole("button", { name: /归档/ })).toBeTruthy();
+      }
+      rerender(<KanbanBoard changes={changes} discussions={discussions} onReorder={vi.fn()} />);
+      expect(overlay().queryByRole("button", { name: /归档/ })).toBeNull();
+    } finally {
+      captured.overlayChildren = false;
+    }
+  });
+
+  it.each([
+    ["可以拖曳", vi.fn()],
+    ["不能拖曳", undefined],
+  ])("底部內容畫在卡片裡，沒有內容時不留空白（%s）", (_, onReorder) => {
+    render(
+      <KanbanBoard
+        changes={changes}
+        discussions={discussions}
+        onReorder={onReorder}
+        renderChangeFooter={(c) => (c.name === "working-y" ? <p>做 {c.name} 的人</p> : null)}
+        renderDiscussionFooter={(d) => <p>談 {d.slug} 的人</p>}
+      />,
+    );
+    expect(within(card("working-y")).getByText("做 working-y 的人")).toBeTruthy();
+    expect(within(talk()).getByText("談 talk-done 的人")).toBeTruthy();
+    expect(card("ready-z").querySelector("[data-card-footer]")).toBeNull();
+  });
+
+  it("底部內容貼齊卡片的左右與底部，上方一條分隔線", () => {
+    render(<KanbanBoard changes={changes} discussions={discussions} renderChangeFooter={() => <p>人</p>} renderDiscussionFooter={() => <p>人</p>} />);
+    for (const one of [card("working-y"), talk()]) {
+      const footer = one.querySelector("[data-card-footer]")!;
+      expect(footer.className.split(/\s+/)).toEqual(expect.arrayContaining(["-mx-3", "-mb-3", "border-t", "bg-sidebar"]));
+      // 抵銷的是卡片內距，所以它要是內距那一層的最後一個。
+      expect(footer.parentElement!.lastElementChild).toBe(footer);
+      expect(footer.parentElement!.className.split(/\s+/)).toContain("p-3");
+    }
+  });
+
+  it("在底部內容裡按下與點擊，不會開始拖曳，也不會打開卡片", () => {
+    const onOpenChange = vi.fn();
+    const onOpenDiscussion = vi.fn();
+    const pressed = vi.fn();
+    render(
+      <div onPointerDown={pressed}>
+        <KanbanBoard
+          changes={changes}
+          discussions={discussions}
+          onReorder={vi.fn()}
+          onOpenChange={onOpenChange}
+          onOpenDiscussion={onOpenDiscussion}
+          renderChangeFooter={() => <input aria-label="傳話" />}
+          renderDiscussionFooter={() => <input aria-label="傳話" />}
+        />
+      </div>,
+    );
+    for (const one of [card("working-y"), talk()]) {
+      const input = within(one).getByLabelText("傳話");
+      fireEvent.pointerDown(input);
+      fireEvent.click(input);
+    }
+    // 拖曳的監聽掛在卡片外層：事件沒有往外傳，就不會開始拖曳。
+    expect(pressed).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(onOpenDiscussion).not.toHaveBeenCalled();
+    fireEvent.click(card("working-y"));
+    expect(onOpenChange).toHaveBeenCalledWith("working-y");
+  });
+
+  it("只有圖示的小章都有角色，螢幕閱讀器才念得出名稱", () => {
+    const badges: Partial<ChangeItem> = {
+      createdBy: "Mei <mei@example.com>",
+      claimedBy: "Ken <ken@example.com>",
+      reviewStatus: "reviewed",
+      verifyStatus: "verified",
+      codeTotal: 2,
+      codeRemaining: 0,
+      completedTasks: 2,
+      totalTasks: 3,
+      wave: 1,
+      worktree: { branch: "speclink/x", path: "/x" },
+      fromDiscussions: ["talk"],
+      restaleFrom: ["talk"],
+      metaError: "壞了",
+    };
+    const talks = { active: [{ ...discussions.active[0], kind: "improve", createdBy: "Mei <mei@example.com>" }], archived: [] };
+    render(<KanbanBoard changes={[{ ...changes[0], ...badges }]} discussions={talks} />);
+    const labelled = [...document.querySelectorAll("[data-change] span[aria-label], [data-discussion] span[aria-label]")];
+    expect(labelled).toHaveLength(12);
+    expect(labelled.filter((one) => one.getAttribute("role") !== "img")).toEqual([]);
+  });
+
+  it("可拖曳的外層不是按鈕：裡面還有按鈕與輸入框", () => {
+    render(<KanbanBoard changes={changes} discussions={discussions} onReorder={vi.fn()} />);
+    for (const wrapper of document.querySelectorAll('[aria-roledescription="sortable"]')) {
+      expect(wrapper.getAttribute("role")).toBe("group");
+    }
+  });
+});
+
+// 規格 herd-side-detail「看板清單的卡片寫出做到哪裡與誰在做」與「把名稱放進旁邊 agent 的輸入區」。
+describe("看板以外的清單用同一張變更卡", () => {
+  const one = changes[1];
+  const buttons = () => screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent);
+
+  it("名稱旁的動作排在複製按鈕後面，按它不會打開卡片", async () => {
+    const onOpen = vi.fn();
+    const onGive = vi.fn();
+    render(<ChangeCard change={one} onOpen={onOpen} nameActions={<button onClick={onGive}>放進輸入區</button>} />);
+    expect(buttons()).toEqual(["复制名称", "放進輸入區"]);
+    await userEvent.click(screen.getByRole("button", { name: "放進輸入區" }));
+    expect(onGive).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("名稱是按鈕：按 Enter 或點它都只打開一次", async () => {
+    const onOpen = vi.fn();
+    render(<ChangeCard change={one} onOpen={onOpen} opensFromName />);
+    expect(buttons()).toEqual(["working-y", "复制名称"]);
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "working-y" }));
+    await userEvent.keyboard("{Enter}");
+    expect(onOpen.mock.calls).toEqual([["working-y"]]);
+    await userEvent.click(screen.getByRole("button", { name: "working-y" }));
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("都沒有給時，名稱列的結構和以前相同", () => {
+    render(<ChangeCard change={one} onOpen={vi.fn()} />);
+    const name = document.querySelector("[data-name]")!;
+    expect(name.tagName).toBe("SPAN");
+    expect([...name.parentElement!.children].map((child) => child.tagName)).toEqual(["SPAN", "BUTTON", "SPAN"]);
+    expect(name.className).toBe("font-mono font-semibold text-sm leading-tight min-w-0 truncate");
   });
 });

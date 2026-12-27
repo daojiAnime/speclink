@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { commandNames, createEngine, createHost, eventNames, eventResource, StoreConflictError } from '../index.js'
+import { agentTool, commandNames, createEngine, createHost, eventNames, eventResource, StoreConflictError } from '../index.js'
 import { cliJson, rejection, repoRoot } from './helpers'
 import { memoryPort, type PortCommit } from './memory-port'
 
@@ -91,6 +91,23 @@ describe('createHost and host.dispatch', () => {
     const viaHost = await createHost({ store: portWithDemo().store }).dispatch({ identity: ALICE, scope: 's1', argv })
 
     expect(viaHost).toEqual(viaEngine)
+  })
+
+  // spec verb-contract「status 標示必要的文件」：宿主套件的 status 帶布林值的 required。
+  it('marks each artifact of status --json as required or not', async () => {
+    const host = createHost({ store: portWithDemo().store })
+    const report = (await host.dispatch({
+      identity: ALICE,
+      scope: 's1',
+      argv: ['status', '--change', 'demo', '--json'],
+    })) as { artifacts: { id: string; required: unknown }[] }
+
+    expect(report.artifacts.map((a) => [a.id, a.required])).toEqual([
+      ['proposal', true],
+      ['design', false],
+      ['specs', true],
+      ['tasks', true],
+    ])
   })
 
   // command-runtime「evidence show 經命令層且各入口一致」、verify-evidence「經 SDK 讀取」
@@ -421,6 +438,20 @@ describe('createHost and host.dispatch', () => {
     const err = await rejection(host.dispatch({ identity: ALICE, scope: 's1', argv: ['drift', 'demo'] }))
     expect(err.code).toBe('invalid_argv')
     expect(totalCalls(port)).toBe(before)
+  })
+
+  it('refuses review carry and leaves it out of the tool text', async () => {
+    // node-sdk「dispatch 的輸入輸出契約」: carry reads git, and a host has no checkout.
+    const port = portWithDemo()
+    const host = createHost({ store: port.store })
+    const before = totalCalls(port)
+    const argv = ['review', 'carry', 'demo', '--base', 'main', '--stamped', 'work', '--json']
+    const err = await rejection(host.dispatch({ identity: ALICE, scope: 's1', argv }))
+    expect(err.code).toBe('invalid_argv')
+    expect(err.message).toBe("'review carry' only runs where a checkout exists — dispatch has none")
+    expect(totalCalls(port)).toBe(before)
+    expect(agentTool.description).toContain('- review stamp ')
+    expect(agentTool.description).not.toContain('review carry')
   })
 
   it('refuses an empty identity or scope', async () => {
@@ -801,6 +832,46 @@ describe('the read function of beforeCommand', () => {
     expect(viaRead).toMatchObject({ name: 'demo' })
   })
 
+  // show-task-counts-and-archived: after the archive, `show` reads the change
+  // back by its archived name, with the free field written before and the task counts.
+  it('reads an archived change back by its archived name, the same through host.dispatch and read', async () => {
+    let argv: string[] = []
+    let viaRead: unknown
+    const host = createHost({
+      store: portWithDemo(DONE_TASKS).store,
+      hooks: {
+        beforeCommand: async (info, { read }) => {
+          if (info.command === 'list' && argv.length > 0) viaRead = await read(argv)
+        },
+      },
+    })
+    const run = (args: string[]) => host.dispatch({ identity: ALICE, scope: 's1', argv: args })
+    await run(['change', 'field', 'set', 'demo', 'archive-reason=elsewhere'])
+    await run(['archive', 'demo'])
+    const { archived } = (await run(['list', '--archived', '--json'])) as { archived: { datedName: string }[] }
+    const datedName = archived[0].datedName
+    expect(datedName).toMatch(/^\d{4}-\d{2}-\d{2}-demo$/)
+
+    argv = ['show', datedName, '--json']
+    const shown = (await run(argv)) as {
+      name: string
+      archivedAs: string
+      fields?: Record<string, string>
+      completedTasks: unknown
+      totalTasks: unknown
+      stage?: string
+    }
+    expect(shown.name).toBe('demo')
+    expect(shown.archivedAs).toBe(datedName)
+    expect(shown.fields).toEqual({ 'archive-reason': 'elsewhere' })
+    expect([typeof shown.completedTasks, typeof shown.totalTasks]).toEqual(['number', 'number'])
+    expect([shown.completedTasks, shown.totalTasks]).toEqual([1, 1])
+    expect(shown).not.toHaveProperty('stage')
+
+    await run(['list', '--json'])
+    expect(viaRead).toEqual(shown)
+  })
+
   it('refuses a verb that writes, before the store gets a call', async () => {
     const port = portWithDemo(DONE_TASKS)
     const refused: { verb: string; code?: string; message: string; storeCalls: number }[] = []
@@ -982,10 +1053,14 @@ describe('the read function of beforeCommand', () => {
       .filter((kind) => kind !== 'planstrict')
       .sort()
 
-    expect(typings).toHaveLength(17)
+    // `workflow-config conversation` runs the command of `workflow-config show`
+    // (workflow-config design D3): two verbs, one read kind.
+    const kindOf = (verb: string) => (verb === 'workflow-config conversation' ? 'workflowconfigshow' : verb.replace(/[ -]/g, ''))
+
+    expect(typings).toHaveLength(18)
     expect(english).toEqual(typings)
     expect(chinese).toEqual(typings)
-    expect(typings.map((verb) => verb.replace(/[ -]/g, '')).sort()).toEqual(kinds)
+    expect([...new Set(typings.map(kindOf))].sort()).toEqual(kinds)
   })
 
   it('is not on the host object', () => {
@@ -1032,6 +1107,92 @@ describe('the read function of beforeCommand', () => {
     expect(shown.name).toBe('demo')
     expect(asked).toBe(1)
     expect(port.calls.commit).toBe(0)
+  })
+})
+
+// node-sdk「dispatch 的說明文字請求」, on the host's side.
+describe('a help request through host.dispatch and read', () => {
+  const SHOW_HELP = ['show', '--help']
+
+  it('resolves to { output } and calls no hook and no store function', async () => {
+    const port = portWithDemo()
+    const hooked = { before: 0, after: 0 }
+    const host = createHost({
+      store: port.store,
+      hooks: {
+        beforeCommand: () => {
+          hooked.before += 1
+        },
+        afterCommit: () => {
+          hooked.after += 1
+        },
+      },
+    })
+
+    const result = (await host.dispatch({ identity: ALICE, scope: 's1', argv: SHOW_HELP })) as Record<string, unknown>
+
+    expect(Object.keys(result)).toEqual(['output'])
+    const output = result.output as string
+    expect(output.startsWith('Show change or spec content')).toBe(true)
+    expect(output).toContain('Usage: speclink show [OPTIONS] [ITEM]')
+    expect(hooked).toEqual({ before: 0, after: 0 })
+    expect(port.calls).toEqual({ list: 0, read: 0, commit: 0 })
+  })
+
+  it('gives read the same value as host.dispatch, without another beforeCommand or store call', async () => {
+    const port = portWithDemo()
+    let asked = 0
+    let fromRead: unknown
+    let storeCallsOfRead = -1
+    const host = createHost({
+      store: port.store,
+      hooks: {
+        beforeCommand: async (info, { read }) => {
+          asked += 1
+          if (info.command !== 'list') return
+          const before = totalCalls(port)
+          fromRead = await read(SHOW_HELP)
+          storeCallsOfRead = totalCalls(port) - before
+        },
+      },
+    })
+
+    await host.dispatch({ identity: ALICE, scope: 's1', argv: ['list', '--json'] })
+    const fromDispatch = await host.dispatch({ identity: ALICE, scope: 's1', argv: SHOW_HELP })
+
+    expect(fromRead).toEqual(fromDispatch)
+    expect(asked).toBe(1)
+    expect(storeCallsOfRead).toBe(0)
+  })
+
+  it('still refuses an empty identity or fields of a wrong shape first', async () => {
+    const port = memoryPort()
+    const host = createHost({ store: port.store })
+    const empty = await rejection(
+      host.dispatch({ identity: { id: '', displayName: 'Alice' }, scope: 's1', argv: SHOW_HELP }),
+    )
+    expect(empty.code).toBe('invalid_argv')
+    const fields = await rejection(
+      host.dispatch({ identity: ALICE, scope: 's1', argv: SHOW_HELP, fields: { n: 1 } as never }),
+    )
+    expect(fields.code).toBe('invalid_argv')
+    expect(totalCalls(port)).toBe(0)
+  })
+
+  it('still refuses a help request through a read kept past the hook', async () => {
+    let kept: ((argv: string[]) => Promise<unknown>) | undefined
+    const host = createHost({
+      store: portWithDemo().store,
+      hooks: {
+        beforeCommand: (_info, { read }) => {
+          kept = read
+        },
+      },
+    })
+
+    await host.dispatch({ identity: ALICE, scope: 's1', argv: ['list', '--json'] })
+
+    expect((await rejection(kept!(SHOW_HELP))).code).toBe('invalid_argv')
   })
 })
 
@@ -1160,6 +1321,30 @@ describe('the landing report and the stamp commit through host.dispatch', () => 
     )
   })
 
+  // A store has no folder that these names could reach.
+  it.each(['archive', '.', ''])('a ticket verb on the name %j says that there is no such change', async (name) => {
+    const host = createHost({ store: portWithDemo().store })
+    for (const verb of ['show', 'add-round']) {
+      const argv = verb === 'show' ? ['review', verb, name] : ['review', verb, name, '--stdin']
+      const err = await rejection(host.dispatch({ identity: ALICE, scope: 's1', argv, stdin: '**Scope**: src/lib.rs\n' }))
+      expect([err.code, err.message], verb).toEqual(['not_found', `change not found: ${name}`])
+    }
+  })
+
+  // Spec「宿主的蓋章不帶 --stdin」: a host has no folder to take the files' hashes from.
+  it('refuses a stamp with no --stdin on a scope that has files, and writes nothing', async () => {
+    const port = portWithDemo(DONE_TASKS)
+    const host = createHost({ store: port.store })
+    const call = (argv: string[], stdin?: string) => host.dispatch({ identity: ALICE, scope: 's1', argv, stdin })
+    await call(['review', 'add-round', 'demo', '--stdin'], '**Scope**: src/lib.rs\n')
+    const meta = port.doc('s1', 'changes/demo/.meta.yaml')
+    const err = await rejection(call(['review', 'stamp', 'demo']))
+    expect(err.code).toBe('refused')
+    expect(err.message).toContain("provided scope does not match the ticket's scope union (missing: [src/lib.rs]")
+    expect(port.doc('s1', 'changes/demo/.meta.yaml')).toEqual(meta)
+    expect(port.doc('s1', 'changes/demo/review.md')).toBeDefined()
+  })
+
   it('stamps without a commit when the stdin JSON names none, and refuses a malformed one', async () => {
     const port = portWithDemo(DONE_TASKS)
     const host = createHost({ store: port.store })
@@ -1174,6 +1359,32 @@ describe('the landing report and the stamp commit through host.dispatch', () => 
     const meta = port.doc('s1', 'changes/demo/.meta.yaml')?.content ?? ''
     expect(meta).toContain('verified_at: ')
     expect(meta).not.toContain('verified_commit')
+  })
+
+  // stamp-recorded-facts: a stamp with --accept and a declared `missing` records the
+  // must-fix findings left and the paths gone; without headCommit it has no commit.
+  it('records the outstanding count and the declared missing paths, and show --json --detail reports them', async () => {
+    const port = portWithDemo(DONE_TASKS)
+    const host = createHost({ store: port.store })
+    const call = (argv: string[], stdin?: string) => host.dispatch({ identity: ALICE, scope: 's1', argv, stdin })
+    const round = '**Scope**: src/lib.rs, src/old.rs\n\n- [WARNING] src/lib.rs — fragile\n'
+    const stamp = JSON.stringify({ scope: [{ path: 'src/lib.rs', hash: '0f9c' }], missing: ['src/old.rs'] })
+    for (const station of ['review', 'verify']) {
+      await call([station, 'add-round', 'demo', '--stdin'], round)
+      await call([station, 'stamp', 'demo', '--accept', '--stdin'], stamp)
+    }
+    const detailed = (await call(['show', 'demo', '--json', '--detail'])) as Record<string, any>
+    const plain = (await call(['show', 'demo', '--json'])) as Record<string, any>
+    for (const station of ['review', 'verify']) {
+      const recorded = detailed[station]
+      expect(recorded.outstanding).toBe(1)
+      expect(recorded.missing).toEqual(['src/old.rs'])
+      expect(typeof recorded.stampedAtTime).toBe('string')
+      expect(recorded.stampedAt).toBe(recorded.stampedAtTime.slice(0, 10))
+      expect(recorded.commit).toBeUndefined()
+      expect(plain[station].outstanding).toBe(1)
+      expect(plain[station].missing).toBeUndefined()
+    }
   })
 })
 
@@ -1514,7 +1725,29 @@ describe('host output for a store with no local folder', () => {
     expect(changes(viaHost)[0]).toMatchObject({ branch: 'speclink/demo', landed: { commit: COMMIT } })
   })
 
-  it('refuses --detail without --json or with --specs as invalid_argv, with no store call', async () => {
+  // verb-contract「show 與清單的詳細輸出帶待決問題數」(design-open-questions-count).
+  it('counts the open questions of a written design in the detailed list and in show', async () => {
+    const port = memoryPort()
+    port.seed('s1', {
+      'changes/demo/.meta.yaml': PLAIN_META,
+      'changes/demo/proposal.md': PROPOSAL,
+      'changes/plain/.meta.yaml': PLAIN_META,
+      'config.yaml': CONFIG,
+    })
+    const run = dispatcher(createHost({ store: port.store }))
+    const design = '## Context\n\nx\n\n## Open Questions\n\n- 匯出要不要分頁？\n- 權限跟誰走？\n'
+    await run(['new', 'artifact', 'design', '--change', 'demo', '--stdin'], design)
+
+    const detailed = (await run(['list', '--json', '--detail', '--sort', 'name'])) as { changes: Record<string, unknown>[] }
+    const [demo, plain] = detailed.changes
+    expect(demo.openQuestions).toBe(2)
+    expect(plain).not.toHaveProperty('openQuestions')
+    const shown = (await run(['show', 'demo', '--json'])) as Record<string, unknown>
+    expect(shown.openQuestions).toBe(2)
+    expect((await run(['show', 'plain', '--json'])) as Record<string, unknown>).not.toHaveProperty('openQuestions')
+  })
+
+  it('refuses --detail without --json as invalid_argv, with no store call', async () => {
     const port = portWithDemo()
     const run = dispatcher(createHost({ store: port.store }))
     const before = totalCalls(port)
@@ -1522,11 +1755,74 @@ describe('host output for a store with no local folder', () => {
     const alone = await rejection(run(['list', '--detail']))
     expect(alone.code).toBe('invalid_argv')
     expect(alone.message).toContain('--json')
-    const withSpecs = await rejection(run(['list', '--specs', '--json', '--detail']))
-    expect(withSpecs.code).toBe('invalid_argv')
-    expect(withSpecs.message).toContain('--specs')
-    expect(withSpecs.message).toContain('--detail')
     expect(totalCalls(port)).toBe(before)
+  })
+
+  // verb-contract「正式規格清單的詳細輸出」(spec-list-detail-fields): --detail goes
+  // with --specs, and the keys are the ones the CLI prints for the same documents.
+  it('lists the summary of every spec with --specs --json --detail, as the CLI does', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'speclink-host-spec-detail-')))
+    cleanup.push(() => rmSync(root, { recursive: true, force: true }))
+    const docs: Record<string, string> = {
+      'specs/auth/spec.md': [
+        '# auth',
+        '',
+        '## Purpose',
+        '',
+        '登入與工作階段的行為契約。',
+        '',
+        '## Requirements',
+        '',
+        '### Requirement: 登入',
+        '',
+        '<!-- @trace',
+        'source: add-login',
+        'updated: 2026-08-22',
+        '-->',
+        '',
+        '### Requirement: 單一登入',
+        '',
+        '<!-- @trace',
+        'source: add-sso',
+        'updated: 2026-11-20T10:00:00+08:00',
+        '-->',
+        '',
+      ].join('\n'),
+      'specs/search/spec.md': '# search\n\n### Requirement: a\n\n### Requirement: b\n\n### Requirement: c\n',
+    }
+    for (const [key, content] of Object.entries(docs)) {
+      mkdirSync(join(root, 'speclink', key, '..'), { recursive: true })
+      writeFileSync(join(root, 'speclink', key), content)
+    }
+    writeFileSync(join(root, 'speclink', 'config.yaml'), CONFIG)
+    const port = memoryPort()
+    port.seed('s1', { ...docs, 'config.yaml': CONFIG })
+    type Listed = { specs: Record<string, unknown>[] }
+    // The path is the store's own: a folder on one side, a key on the other.
+    const specs = (listed: unknown) => (listed as Listed).specs.map(({ path: _, ...rest }) => rest)
+    const argv = ['list', '--specs', '--json', '--detail']
+
+    const reads = port.calls.read
+    const viaHost = await dispatcher(createHost({ store: port.store }))(argv)
+
+    expect(viaHost).not.toHaveProperty('changes')
+    expect(specs(viaHost)).toEqual([
+      {
+        id: 'auth',
+        lastChange: 'add-sso',
+        lastChangeDate: '2026-11-20',
+        purposeExcerpt: '登入與工作階段的行為契約。',
+        requirementCount: 2,
+      },
+      { id: 'search', requirementCount: 3 },
+    ])
+    for (const spec of (viaHost as Listed).specs) expect(Number.isInteger(spec.requirementCount)).toBe(true)
+    expect(specs(viaHost)).toEqual(specs(cliJson(root, argv)))
+    // Every spec document comes in one read of the store.
+    expect(port.calls.read - reads).toBe(1)
+
+    const plain = (await dispatcher(createHost({ store: port.store }))(['list', '--specs', '--json'])) as Listed
+    for (const spec of plain.specs) expect(Object.keys(spec).sort()).toEqual(['id', 'path'])
   })
 })
 
@@ -1868,6 +2164,8 @@ describe('the reads a host screen needs, through host.dispatch', () => {
     'reviewed_at: 2026-11-20\nreviewed_tasks_total: 3\nreviewed_scope:\n  - path: src/a.rs\n    hash: 0f9c\n' +
     'verified_at: 2026-11-21\nverified_tasks_total: 3\nverified_scope:\n  - path: src/a.rs\n    hash: 0f9c\n'
   const TWO_ROUNDS = '# Review — demo\n\n## Round 1\n\n**Scope**: src/a.rs\n\n## Round 2\n\n**Scope**: src/a.rs\n'
+  // archived-list-why-excerpt：已封存變更的提案 Why 第一行。
+  const ARCHIVED_WHY = '看板搜尋列缺席，跨卡找東西只能逐欄翻。'
 
   function portWithRecords() {
     const port = memoryPort()
@@ -1878,6 +2176,7 @@ describe('the reads a host screen needs, through host.dispatch', () => {
       'changes/demo/review.md': TWO_ROUNDS,
       'archive/changes/2026-11-22-add-two/.meta.yaml': `schema: spec-driven\ncreated_by: Ann <ann@example.com>\nfrom_discussion: two\n${STAMPS}`,
       'archive/changes/2026-11-22-add-two/tasks.md': '- [x] 1.1 a\n- [x] 1.2 b\n- [x] 1.3 c\n',
+      'archive/changes/2026-11-22-add-two/proposal.md': `## Why\n\n${ARCHIVED_WHY}\n\n## What Changes\n\n- 加搜尋列。\n`,
       'archive/changes/2026-11-22-add-two/specs/auth/spec.md': '## ADDED Requirements\n',
       'archive/changes/2026-11-10-old-one/.meta.yaml': META,
       'discussions/two.md': '---\ntopic: Two\nslug: two\nstatus: promoted\npromoted_to: demo, add-two\ncreated: 2026-11-01\n---\n',
@@ -1899,9 +2198,17 @@ describe('the reads a host screen needs, through host.dispatch', () => {
         },
       },
     })
-    const listed = await host.dispatch({ identity: ALICE, scope: 's1', argv: ['list', '--archived', '--json'] })
+    const before = { ...port.calls }
+    const listed = (await host.dispatch({ identity: ALICE, scope: 's1', argv: ['list', '--archived', '--json'] })) as {
+      archived: Record<string, unknown>[]
+    }
     // The hook sees the `list` command with `archived` set.
     expect(asked).toEqual([{ command: 'list', archived: true }])
+    // The proposal comes in the one read the list had.
+    expect([port.calls.list - before.list, port.calls.read - before.read]).toEqual([1, 1])
+    // The item with a proposal has the why line as a string; the item with no proposal has no key.
+    expect(typeof listed.archived[0].whyExcerpt).toBe('string')
+    expect(listed.archived[1]).not.toHaveProperty('whyExcerpt')
     expect(listed).toEqual({
       archived: [
         {
@@ -1915,11 +2222,44 @@ describe('the reads a host screen needs, through host.dispatch', () => {
           createdBy: 'Ann <ann@example.com>',
           fromDiscussions: ['two'],
           deltaCapabilities: ['auth'],
+          whyExcerpt: ARCHIVED_WHY,
         },
         { datedName: '2026-11-10-old-one', date: '2026-11-10', name: 'old-one', reviewOutcome: 'none', verifyOutcome: 'none' },
       ],
     })
     expect(port.calls.commit).toBe(0)
+  })
+
+  it('reads the proposals of three archived changes in the one read of the list', async () => {
+    // verb-contract「已封存變更清單的說明那一行」Scenario「宿主套件對儲存的呼叫數不變」。
+    const port = memoryPort()
+    const names = ['2026-11-03-c', '2026-11-02-b', '2026-11-01-a']
+    port.seed(
+      's1',
+      Object.fromEntries(
+        names.flatMap((name) => [
+          [`archive/changes/${name}/.meta.yaml`, META],
+          [`archive/changes/${name}/proposal.md`, `## Why\n\n${name} 的理由。\n`],
+        ]),
+      ),
+    )
+    const asked: { command: string; archived: unknown }[] = []
+    const host = createHost({
+      store: port.store,
+      hooks: {
+        beforeCommand: (info) => {
+          asked.push({ command: info.command, archived: info.params.archived })
+          return { allow: true }
+        },
+      },
+    })
+    const before = { ...port.calls }
+    const listed = (await host.dispatch({ identity: ALICE, scope: 's1', argv: ['list', '--archived', '--json'] })) as {
+      archived: Record<string, unknown>[]
+    }
+    expect(listed.archived.map((item) => item.whyExcerpt)).toEqual(names.map((name) => `${name} 的理由。`))
+    expect([port.calls.list - before.list, port.calls.read - before.read, port.calls.commit - before.commit]).toEqual([1, 1, 0])
+    expect(asked).toEqual([{ command: 'list', archived: true }])
   })
 
   it('gives the creator, the source discussions and the rounds of an open station with --detail', async () => {
@@ -1958,5 +2298,200 @@ describe('the reads a host screen needs, through host.dispatch', () => {
       expect(err.code, argv.join(' ')).toBe('invalid_argv')
     }
     expect(totalCalls(port)).toBe(before)
+  })
+})
+
+// discussion-docs「以 set-cut 動詞改寫結論一刀的變更名稱」: the verb runs in a host
+// with no local spec files, and asks beforeCommand first.
+describe('discuss set-cut through host.dispatch', () => {
+  const RECORD =
+    '---\nslug: talk-a\nstatus: promoted\npromoted_to: b\ncreated: 2026-11-10\n---\n\n# Discussion: talk\n\n' +
+    '## Context\n\nx\n\n## Rounds\n\n## Conclusion\n\n**Decision**: 分刀。\n\n- **cut 1 `a`**: 第一刀\n- **cut 3 `name-a`**: 第三刀\n'
+
+  it('rewrites the cut line, returns the six keys, and asks beforeCommand under discuss-set-cut', async () => {
+    const port = memoryPort()
+    port.seed('s1', { 'discussions/talk-a.md': RECORD })
+    const asked: { command: string; params: unknown }[] = []
+    const events: { command: string; names: string[] }[] = []
+    const host = createHost({
+      store: port.store,
+      hooks: {
+        beforeCommand: ({ command, params }) => {
+          asked.push({ command, params })
+          return undefined
+        },
+        afterCommit: (info) => {
+          events.push({ command: info.command, names: info.events.map((e) => e.name) })
+        },
+      },
+    })
+    const commits = port.calls.commit
+
+    const set = await host.dispatch({
+      identity: ALICE,
+      scope: 's1',
+      argv: ['discuss', 'set-cut', 'talk-a', 'cut 3', 'b', 'c', '--json'],
+    })
+
+    expect(set).toEqual({
+      slug: 'talk-a',
+      cut: 'cut 3',
+      changes: ['b', 'c'],
+      previousChanges: ['name-a'],
+      unpromoted: ['c'],
+      changed: true,
+    })
+    expect(port.doc('s1', 'discussions/talk-a.md')?.content).toBe(
+      RECORD.replace('**cut 3 `name-a`**', '**cut 3 `b` `c`**'),
+    )
+    expect(port.calls.commit).toBe(commits + 1)
+    expect(asked).toEqual([
+      { command: 'discuss-set-cut', params: { slug: 'talk-a', cut: 'cut 3', changes: ['b', 'c'] } },
+    ])
+    await vi.waitFor(() => expect(events).toEqual([{ command: 'discuss-set-cut', names: ['discussion-cut-set'] }]))
+  })
+
+  // Scenario「remote 模式與宿主套件同語意」的宿主這一邊，用情境的名單 b、c、d。這個動詞有
+  // `--json` 形式，所以 dispatch 帶不帶 `--json` 都回同一個物件（宿主沒有人眼輸出）。
+  it('returns the same object without --json, for the scenario\u2019s list', async () => {
+    const port = memoryPort()
+    port.seed('s1', { 'discussions/talk-a.md': RECORD })
+    const host = createHost({ store: port.store })
+
+    const set = await host.dispatch({
+      identity: ALICE,
+      scope: 's1',
+      argv: ['discuss', 'set-cut', 'talk-a', 'cut 3', 'b', 'c', 'd'],
+    })
+
+    expect(set).toEqual({
+      slug: 'talk-a',
+      cut: 'cut 3',
+      changes: ['b', 'c', 'd'],
+      previousChanges: ['name-a'],
+      unpromoted: ['c', 'd'],
+      changed: true,
+    })
+    expect(port.doc('s1', 'discussions/talk-a.md')?.content).toBe(
+      RECORD.replace('**cut 3 `name-a`**', '**cut 3 `b` `c` `d`**'),
+    )
+  })
+
+  it('refuses a cut that is not there and writes nothing', async () => {
+    const port = memoryPort()
+    port.seed('s1', { 'discussions/talk-a.md': RECORD })
+    const host = createHost({ store: port.store })
+    const commits = port.calls.commit
+
+    const err = await rejection(
+      host.dispatch({ identity: ALICE, scope: 's1', argv: ['discuss', 'set-cut', 'talk-a', 'cut 9', 'b'] }),
+    )
+
+    expect(err.code).toBe('not_found')
+    expect(err.message).toContain('cut 1, cut 3')
+    expect(port.doc('s1', 'discussions/talk-a.md')?.content).toBe(RECORD)
+    expect(port.calls.commit).toBe(commits)
+  })
+})
+
+// node-sdk「beforeCommand 放行時回傳 fields」.
+describe('the fields of a beforeCommand allow', () => {
+  type Archived = { name: string; datedName: string; fields?: Record<string, string> }
+
+  async function archivedDemo(host: ReturnType<typeof createHost>) {
+    const { archived } = (await host.dispatch({ identity: ALICE, scope: 's1', argv: ['list', '--archived', '--json'] })) as {
+      archived: Archived[]
+    }
+    return archived.find((entry) => entry.name === 'demo')
+  }
+
+  it('writes the fields an archive allow gives, and list --archived --json reads them back', async () => {
+    const host = createHost({
+      store: portWithDemo(DONE_TASKS).store,
+      reservedFieldPrefixes: ['host.'],
+      hooks: {
+        beforeCommand: (info) =>
+          info.command === 'archive' ? { allow: true, fields: { 'host.archive-basis': 'fingerprint' } } : undefined,
+      },
+    })
+    await host.dispatch({ identity: ALICE, scope: 's1', argv: ['archive', 'demo'] })
+    expect((await archivedDemo(host))?.fields).toEqual({ 'host.archive-basis': 'fingerprint' })
+  })
+
+  it('ends the call as internal and archives nothing when the fields are not strings or break the rules', async () => {
+    for (const fields of [{ n: 1 }, null, ['x'], { 'Bad Key': 'x' }]) {
+      const port = portWithDemo(DONE_TASKS)
+      const host = createHost({
+        store: port.store,
+        hooks: { beforeCommand: (info) => (info.command === 'archive' ? ({ allow: true, fields } as never) : undefined) },
+      })
+      const commits = port.calls.commit
+      const err = await rejection(host.dispatch({ identity: ALICE, scope: 's1', argv: ['archive', 'demo'] }))
+      expect(err.code, JSON.stringify(fields)).toBe('internal')
+      expect(err.message, JSON.stringify(fields)).toMatch(/^beforeCommand: fields/)
+      expect(port.calls.commit, JSON.stringify(fields)).toBe(commits)
+      expect(port.doc('s1', 'changes/demo/.meta.yaml')?.content, JSON.stringify(fields)).toBe(META)
+    }
+  })
+
+  it('refuses the archive of a change that cannot take the fields, and archives nothing', async () => {
+    // Scenario「變更容不下欄位」：欄位合規則，變更已經有 32 個鍵。
+    const full = `${META}fields:\n${Array.from({ length: 32 }, (_, i) => `  k${String(i).padStart(2, '0')}: "v"\n`).join('')}`
+    const port = portWithDemo(DONE_TASKS)
+    port.seed('s1', { 'changes/demo/.meta.yaml': full })
+    const host = createHost({
+      store: port.store,
+      hooks: {
+        beforeCommand: (info) =>
+          info.command === 'archive' ? { allow: true, fields: { 'host.archive-basis': 'commit' } } : undefined,
+      },
+    })
+    const commits = port.calls.commit
+    const err = await rejection(host.dispatch({ identity: ALICE, scope: 's1', argv: ['archive', 'demo'] }))
+    expect(err.code).toBe('refused')
+    expect(err.message).toContain("'demo'")
+    expect(err.message).toContain('at most 32')
+    expect(port.calls.commit).toBe(commits)
+    expect(port.doc('s1', 'changes/demo/.meta.yaml')?.content).toBe(full)
+  })
+
+  it('keeps the three answers it had', async () => {
+    for (const answer of [undefined, { allow: true as const }, { allow: true as const, fields: {} }]) {
+      const port = portWithDemo(DONE_TASKS)
+      const host = createHost({ store: port.store, hooks: { beforeCommand: () => answer } })
+      await host.dispatch({ identity: ALICE, scope: 's1', argv: ['archive', 'demo'] })
+      const datedName = (await archivedDemo(host))!.datedName
+      expect(port.doc('s1', `archive/changes/${datedName}/.meta.yaml`)?.content).toMatch(
+        /^schema: spec-driven\narchived_at: [^\n]+\narchived_by: Alice\n$/,
+      )
+    }
+    const host = createHost({
+      store: portWithDemo(DONE_TASKS).store,
+      hooks: { beforeCommand: () => ({ allow: false, reason: '還沒合併' }) },
+    })
+    const err = await rejection(host.dispatch({ identity: ALICE, scope: 's1', argv: ['archive', 'demo'] }))
+    expect([err.code, err.message]).toEqual(['refused', '還沒合併'])
+  })
+
+  it('ignores the fields of an allow for every other command', async () => {
+    const port = memoryPort()
+    const host = createHost({
+      store: port.store,
+      hooks: { beforeCommand: () => ({ allow: true, fields: { 'host.seen': '1' } }) },
+    })
+    await host.dispatch({ identity: ALICE, scope: 's1', argv: ['new', 'change', 'add-x'] })
+    const shown = (await host.dispatch({ identity: ALICE, scope: 's1', argv: ['show', 'add-x', '--json'] })) as {
+      fields?: Record<string, string>
+    }
+    expect(shown.fields).toBeUndefined()
+    expect(port.doc('s1', 'changes/add-x/.meta.yaml')?.content).not.toContain('host.seen')
+  })
+
+  it('checks the shape of the fields for every command, null included', async () => {
+    const port = portWithDemo()
+    const host = createHost({ store: port.store, hooks: { beforeCommand: () => ({ allow: true, fields: null }) as never } })
+    const err = await rejection(host.dispatch({ identity: ALICE, scope: 's1', argv: ['list', '--json'] }))
+    expect(err.code).toBe('internal')
+    expect(err.message).toMatch(/^beforeCommand: fields/)
   })
 })

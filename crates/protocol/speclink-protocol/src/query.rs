@@ -302,6 +302,76 @@ pub struct ArchivedItem {
     /// server that does not report them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delta_capabilities: Vec<String>,
+    /// The first non-empty line of the archived proposal's Why section, not
+    /// cut. Absent when there is none, and from a server that does not report it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why_excerpt: Option<String>,
+}
+
+/// `GET /archived/{name}` response: one archived change's metadata, found by
+/// the name resolution `artifact cat --change` uses — the archived name, or
+/// the change's own name for its newest archive. The documents are not in it:
+/// a client reads them from `GET /archived/{datedName}/artifacts/{artifact}`.
+/// The stations are as the change was archived, `stamped` or `notPassed`; one
+/// with neither record is left out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchivedChangeResponse {
+    /// The change's own name, without the date.
+    pub name: String,
+    pub archived_as: String,
+    /// The archive time as the metadata recorded it; an older archive without
+    /// the record has the date of its archived name (empty when it has none).
+    pub archived_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_by: Option<String>,
+    /// The schema and the created time, as `show` pairs them: both or neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_discussions: Vec<String>,
+    /// As in [`ChangeSummary`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restale_from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delta_capabilities: Vec<String>,
+    /// A stamped one carries its scope, as in [`ChangeStatus`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<StationState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify: Option<StationState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed_commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed_by: Option<String>,
+    #[serde(default, skip_serializing_if = "FreeFields::is_empty")]
+    pub fields: FreeFields,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_by_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    /// As in [`ChangeStatus`]: there only while every task is checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_at: Option<String>,
+    /// The archived metadata does not parse: the stations and `readyAt` are
+    /// then left out, and a client leaves out what `show` derives from the
+    /// metadata. Left out when it parses.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub meta_unreadable: bool,
 }
 
 /// `GET /search` response.
@@ -329,9 +399,10 @@ pub struct ListChangesResponse {
 }
 
 /// One quality station (review or verify) of a change. `state` is always
-/// there; the stamp fields come with `stamped`. `scope` — the path and content
-/// fingerprint of every file the stamp covers — is in the single-change
-/// response only: a list item never carries it.
+/// there; the stamp fields come with `stamped`, each only when the stamp
+/// recorded it. `scope` — the path and content fingerprint of every file the
+/// stamp covers — and `missing` are in the single-change response only: a
+/// list item never carries them.
 ///
 /// The server reports facts only. Whether the content changed after the
 /// stamp is for a client with a work tree to judge, from `tasksTotal` and
@@ -355,11 +426,61 @@ pub struct StationState {
     pub commit: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scope: Vec<crate::command::ReviewScopeEntryDto>,
+    /// The must-fix findings the last round still had when the stamp landed;
+    /// above 0 means the stamp was made with `--accept`. A stamp from before
+    /// this record has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outstanding: Option<u64>,
+    /// The stamp time as the metadata recorded it (RFC 3339). Absent when the
+    /// metadata has a date only; `stampedAt` stays the date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamped_at_time: Option<String>,
+    /// The scope paths that were gone when the stamp landed. Single change only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+    /// When a merge carried the stamp over (RFC 3339): its fingerprints and
+    /// its commit are from then, every other field is from the check itself.
+    /// Absent for a stamp that was never carried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_at: Option<String>,
+}
+
+/// `GET /changes/{name}/stamps` response: the stations with a stamp, and what
+/// a checkout needs to carry them over a merge. A station whose ticket is open
+/// is `inProgress` in every other response, and its stamp is not in there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StampsResponse {
+    pub change: String,
+    pub stations: Vec<StampedStation>,
+}
+
+/// One station inside [`StampsResponse`]: `review` or `verify`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StampedStation {
+    pub station: String,
+    /// Every file the stamp covers, with the fingerprint it recorded.
+    pub scope: Vec<crate::command::ReviewScopeEntryDto>,
+    /// The station's open ticket; absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<StampedTicket>,
+}
+
+/// The open ticket of a stamped station: how many rounds it has, and the files
+/// they covered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StampedTicket {
+    pub rounds: u64,
+    pub paths: Vec<String>,
 }
 
 /// Where a quality station is: no ticket and no stamp, an open ticket, or a
-/// stamp. A value this client does not know deserializes as
-/// [`StationPhase::Unknown`], so a newer server never breaks an older client.
+/// stamp; for an archived change ([`ArchivedChangeResponse`]) also archived
+/// with its ticket still open (`notPassed`). A value this client does not
+/// know deserializes as [`StationPhase::Unknown`], so a newer server never
+/// breaks an older client.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum StationPhase {
@@ -367,6 +488,7 @@ pub enum StationPhase {
     None,
     InProgress,
     Stamped,
+    NotPassed,
     #[serde(untagged)]
     Unknown(String),
 }
@@ -457,6 +579,13 @@ pub struct ChangeSummary {
     /// report them: a client leaves the keys out and makes up no value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_at: Option<String>,
+    /// How many questions the change's design leaves open, by the Engine's
+    /// rule (the `openQuestions` of `list --json --detail`). Absent when the
+    /// change has no design, its design has no Open Questions section, or
+    /// its data file does not parse; absent from a server that does not
+    /// report it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_questions: Option<usize>,
 }
 
 /// `GET /changes/{name}` response — the fs `StatusReport` shape plus the
@@ -534,6 +663,11 @@ pub struct ArtifactStatus {
     pub id: String,
     pub output_path: String,
     pub status: String,
+    /// Whether the schema needs this artifact before apply (the engine's
+    /// `StatusReport`). Absent from a server that does not report it: a
+    /// client reads that as no data, never as `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing_deps: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -645,12 +779,50 @@ pub struct ListSpecsResponse {
     pub specs: Vec<SpecSummary>,
 }
 
-/// One canonical capability in the spec listing.
+/// One canonical capability in the spec listing. What comes after `path` is
+/// the detail of `list --specs --json --detail`, with the same keys and rules;
+/// a key with no value is absent. An older server sends none of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SpecSummary {
     pub id: String,
     pub path: String,
+    /// The first non-empty line of the spec's Purpose section, not cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose_excerpt: Option<String>,
+    /// The number of requirement headings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requirement_count: Option<u64>,
+    /// The keys `lastChange` and `lastChangeDate`: both, or neither. A
+    /// response with one of the two reads as none.
+    #[serde(flatten)]
+    pub last_change: Option<SpecLastChange>,
+}
+
+impl SpecSummary {
+    /// The item with its detail taken out: what `list --specs --json` prints
+    /// without `--detail`. Every field is named, so a new one must be placed
+    /// on one side or the other here.
+    pub fn without_detail(self) -> SpecSummary {
+        SpecSummary {
+            id: self.id,
+            path: self.path,
+            purpose_excerpt: None,
+            requirement_count: None,
+            last_change: None,
+        }
+    }
+}
+
+/// The change of a spec's latest `@trace`, and its day.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SpecLastChange {
+    /// The name of the change.
+    #[serde(rename = "lastChange")]
+    pub change: String,
+    /// The day of that `@trace`: `YYYY-MM-DD`.
+    #[serde(rename = "lastChangeDate")]
+    pub date: String,
 }
 
 /// `GET /language` response.
@@ -1173,6 +1345,7 @@ mod tests {
             serde_json::to_string(&schemars::schema_for!(ScopesResponse)).unwrap(),
             serde_json::to_string(&schemars::schema_for!(SpecDocumentResponse)).unwrap(),
             serde_json::to_string(&schemars::schema_for!(ArchivedListResponse)).unwrap(),
+            serde_json::to_string(&schemars::schema_for!(ArchivedChangeResponse)).unwrap(),
             serde_json::to_string(&schemars::schema_for!(SearchResponse)).unwrap(),
         ] {
             assert!(
@@ -1278,6 +1451,21 @@ mod tests {
     }
 
     #[test]
+    fn an_archived_item_carries_an_optional_camel_case_why_excerpt() {
+        // client-protocol「已封存清單回應的說明欄位」：有值上鍵、沒有值不序列化、舊回應解讀成功。
+        let old = r#"{"datedName":"2026-11-10-old-one","name":"old-one","date":"2026-11-10","specCount":0}"#;
+        let legacy: ArchivedItem = serde_json::from_str(old).expect("a response with no whyExcerpt parses");
+        assert_eq!(legacy.why_excerpt, None);
+        assert!(serde_json::to_value(&legacy).unwrap().get("whyExcerpt").is_none(), "no value is not serialized");
+        let why = "看板搜尋列缺席，跨卡找東西只能逐欄翻。";
+        let item = ArchivedItem { why_excerpt: Some(why.to_string()), ..legacy };
+        let json = serde_json::to_value(&item).unwrap();
+        assert_eq!(json["whyExcerpt"], why);
+        assert!(json.get("why_excerpt").is_none(), "the key is camelCase: {json}");
+        assert_eq!(serde_json::from_value::<ArchivedItem>(json).unwrap(), item);
+    }
+
+    #[test]
     fn change_summary_creator_fields_are_optional_and_camel_case() {
         // remote-read-parity：清單項的建立者與來源討論欄位，有值上鍵、缺席省略。
         let full: ChangeSummary = serde_json::from_str(
@@ -1327,6 +1515,20 @@ mod tests {
     }
 
     #[test]
+    fn change_summary_open_questions_are_optional_and_camel_case() {
+        // spec client-protocol Scenario「新欄位序列化與舊回應相容」。
+        let legacy: ChangeSummary = serde_json::from_str(r#"{"name":"demo"}"#).unwrap();
+        assert_eq!(legacy.open_questions, None, "an old response without the key parses as absent");
+        let two = ChangeSummary { open_questions: Some(2), ..legacy.clone() };
+        let json = serde_json::to_value(&two).unwrap();
+        assert_eq!(json["openQuestions"], 2, "{json}");
+        assert!(json.get("open_questions").is_none(), "no snake_case key: {json}");
+        assert_eq!(serde_json::from_value::<ChangeSummary>(json).unwrap(), two);
+        let none = serde_json::to_value(&legacy).unwrap();
+        assert!(none.get("openQuestions").is_none(), "absent is not serialized: {none}");
+    }
+
+    #[test]
     fn change_status_mirrors_the_fs_status_report_shape() {
         let status: ChangeStatus = serde_json::from_str(
             r#"{"changeName":"demo","schemaName":"spec-driven","isComplete":true,"applyRequires":["tasks"],"artifacts":[{"id":"proposal","outputPath":"proposal.md","status":"done","version":3}],"repo":"backend","lifecycle":"applying","statusVersion":4,"claimedBy":"me"}"#,
@@ -1344,6 +1546,49 @@ mod tests {
         assert_eq!(json["artifacts"][0]["outputPath"], "proposal.md");
         let back: ChangeStatus = serde_json::from_value(json).unwrap();
         assert_eq!(back, status);
+    }
+
+    #[test]
+    fn artifact_required_is_an_optional_boolean_that_an_old_payload_leaves_out() {
+        // client-protocol「單筆變更回應的文件項目帶必要標示」：有值上鍵、缺席不序列化、
+        // 舊回應照常解析且讀作沒有資料（不是 false）。
+        let full: ChangeStatus = serde_json::from_str(
+            r#"{"changeName":"add-demo","schemaName":"spec-driven","isComplete":false,"applyRequires":["tasks"],"artifacts":[{"id":"proposal","outputPath":"proposal.md","status":"done","required":true},{"id":"design","outputPath":"design.md","status":"ready","required":false}]}"#,
+        )
+        .unwrap();
+        assert_eq!(full.artifacts[0].required, Some(true));
+        assert_eq!(full.artifacts[1].required, Some(false));
+        let json = serde_json::to_value(&full).unwrap();
+        assert_eq!(json["artifacts"][0]["required"], true);
+        assert_eq!(json["artifacts"][1]["required"], false);
+        let back: ChangeStatus = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(back, full);
+
+        // 不認得 required 的舊版用戶端照常解析新回應，既有欄位的值不變。
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct OldArtifact {
+            id: String,
+            output_path: String,
+            status: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct OldClient {
+            artifacts: Vec<OldArtifact>,
+        }
+        let read: OldClient = serde_json::from_value(json).expect("an unknown field is no error");
+        let fields: Vec<_> =
+            read.artifacts.iter().map(|a| (a.id.as_str(), a.output_path.as_str(), a.status.as_str())).collect();
+        assert_eq!(fields, [("proposal", "proposal.md", "done"), ("design", "design.md", "ready")]);
+
+        let legacy: ChangeStatus = serde_json::from_str(
+            r#"{"changeName":"add-demo","schemaName":"spec-driven","isComplete":false,"applyRequires":["tasks"],"artifacts":[{"id":"design","outputPath":"design.md","status":"ready"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.artifacts[0].required, None, "舊回應沒有 required 時讀作沒有資料");
+        assert_eq!(legacy.artifacts[0].status, "ready", "既有欄位的值不變");
+        let legacy_json = serde_json::to_value(&legacy).unwrap();
+        assert!(legacy_json["artifacts"][0].get("required").is_none(), "{legacy_json}");
     }
 
     #[test]
@@ -1455,6 +1700,59 @@ mod tests {
         assert_eq!(got.version, 8);
         let bare: ArtifactContent = serde_json::from_str(r#"{"content":""}"#).unwrap();
         assert_eq!(bare.version, 0, "absent version defaults to zero");
+    }
+
+    #[test]
+    fn spec_summary_fields_are_optional_camel_case_and_absent_without_a_value() {
+        // spec client-protocol「正式規格清單回應的摘要欄位」。
+        let wire = r#"{"specs":[{"id":"auth","lastChange":"add-sso","lastChangeDate":"2026-11-20","path":"specs/auth","purposeExcerpt":"登入與工作階段的行為契約。","requirementCount":2},{"id":"search","path":"specs/search","requirementCount":3}]}"#;
+        let got: ListSpecsResponse = serde_json::from_str(wire).unwrap();
+        let auth = &got.specs[0];
+        assert_eq!(auth.purpose_excerpt.as_deref(), Some("登入與工作階段的行為契約。"));
+        assert_eq!(auth.requirement_count, Some(2));
+        let last = auth.last_change.as_ref().expect("the last change");
+        assert_eq!((last.change.as_str(), last.date.as_str()), ("add-sso", "2026-11-20"));
+        let search = &got.specs[1];
+        assert_eq!(search.requirement_count, Some(3));
+        assert_eq!((&search.purpose_excerpt, &search.last_change), (&None, &None));
+        // A field with no value is not on the wire: no null, no empty string.
+        let value = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        assert_eq!(serde_json::to_value(&got).unwrap(), value(wire));
+
+        // The response of an older server reads, and writes back as it came.
+        let old = r#"{"specs":[{"id":"user-auth","path":"specs/user-auth/spec.md"}]}"#;
+        let got: ListSpecsResponse = serde_json::from_str(old).unwrap();
+        assert_eq!(got.specs[0].requirement_count, None);
+        assert_eq!(got.specs[0].purpose_excerpt, None);
+        assert_eq!(got.specs[0].last_change, None);
+        assert_eq!(serde_json::to_value(&got).unwrap(), value(old));
+    }
+
+    #[test]
+    fn spec_summary_last_change_is_both_keys_or_none() {
+        // The change and its date are one value: a response with one of the two
+        // keys reads as no last change, and writes neither key.
+        for lone in [r#""lastChange":"add-sso""#, r#""lastChangeDate":"2026-11-20""#] {
+            let wire = format!(r#"{{"id":"auth","path":"specs/auth","requirementCount":2,{lone}}}"#);
+            let got: SpecSummary = serde_json::from_str(&wire).unwrap();
+            assert_eq!(got.last_change, None, "{lone}");
+            assert_eq!(got.requirement_count, Some(2), "{lone}");
+            assert_eq!(
+                serde_json::to_value(&got).unwrap(),
+                serde_json::json!({ "id": "auth", "path": "specs/auth", "requirementCount": 2 }),
+                "{lone}"
+            );
+        }
+    }
+
+    #[test]
+    fn spec_summary_without_detail_keeps_the_id_and_the_path_only() {
+        let wire = r#"{"id":"auth","lastChange":"add-sso","lastChangeDate":"2026-11-20","path":"specs/auth","purposeExcerpt":"x","requirementCount":2}"#;
+        let got: SpecSummary = serde_json::from_str(wire).unwrap();
+        assert_eq!(
+            serde_json::to_value(got.without_detail()).unwrap(),
+            serde_json::json!({ "id": "auth", "path": "specs/auth" })
+        );
     }
 
     #[test]
@@ -2186,6 +2484,102 @@ mod tests {
     }
 
     #[test]
+    fn a_stamp_carries_its_outstanding_count_time_and_missing_files_only_when_it_has_them() {
+        // spec client-protocol「線上關卡欄位帶殘留發現數、蓋章時間與已不在的檔」。
+        let text = r#"{"state":"stamped","stampedAt":"2026-11-30","stampedAtTime":"2026-11-30T10:15:00+08:00",
+            "outstanding":2,"missing":["src/old.rs"],"rounds":1,"tasksTotal":1,"scope":[{"path":"src/a.rs","hash":"aa"}]}"#;
+        let stamped: StationState = serde_json::from_str(text).unwrap();
+        assert_eq!(stamped.outstanding, Some(2));
+        assert_eq!(stamped.stamped_at_time.as_deref(), Some("2026-11-30T10:15:00+08:00"));
+        assert_eq!(stamped.missing, ["src/old.rs"]);
+        let back = serde_json::to_value(&stamped).unwrap();
+        assert_eq!(back, serde_json::from_str::<serde_json::Value>(text).unwrap(), "round trip in camelCase");
+
+        // client-protocol「線上關卡欄位帶沿用時間」：同一條規則，沒有記錄就沒有鍵。
+        assert_eq!(stamped.carried_at, None);
+        let text = r#"{"state":"stamped","stampedAt":"2026-11-30","carriedAt":"2026-12-24T10:00:00+08:00"}"#;
+        let carried: StationState = serde_json::from_str(text).unwrap();
+        assert_eq!(carried.carried_at.as_deref(), Some("2026-12-24T10:00:00+08:00"));
+        assert_eq!(serde_json::to_value(&carried).unwrap(), serde_json::from_str::<serde_json::Value>(text).unwrap());
+
+        // Scenario「新版用戶端解析舊回應」：三個欄位讀作沒有記錄，也不序列化回去。
+        let old_text = r#"{"state":"stamped","stampedAt":"2026-11-02","rounds":3,"tasksTotal":12}"#;
+        let old: StationState = serde_json::from_str(old_text).unwrap();
+        assert_eq!((old.outstanding, old.stamped_at_time.as_deref()), (None, None));
+        assert!(old.missing.is_empty());
+        assert_eq!(serde_json::to_value(&old).unwrap(), serde_json::from_str::<serde_json::Value>(old_text).unwrap());
+
+        // Scenario「舊版用戶端解析新回應」：這個型別不拒絕不認得的鍵，下一個新欄位也一樣。
+        let newer: StationState =
+            serde_json::from_str(r#"{"state":"stamped","stampedAt":"2026-11-02","laterField":true}"#).unwrap();
+        assert_eq!(newer.stamped_at.as_deref(), Some("2026-11-02"));
+    }
+
+    #[test]
+    fn an_archived_change_response_is_camel_case_with_no_documents_and_no_absent_fields() {
+        // spec client-protocol「已封存變更的單筆讀取回應」與 Scenario「讀取已封存變更的回應」。
+        let text = r#"{"name":"add-demo","archivedAs":"2026-11-30-add-demo","archivedAt":"2026-11-30T10:20:00+08:00",
+            "fields":{"archive-reason":"elsewhere"},"verify":{"state":"notPassed"}}"#;
+        let archived: ArchivedChangeResponse = serde_json::from_str(text).unwrap();
+        assert_eq!((archived.name.as_str(), archived.archived_as.as_str()), ("add-demo", "2026-11-30-add-demo"));
+        assert_eq!(archived.archived_at, "2026-11-30T10:20:00+08:00");
+        assert_eq!(archived.archived_by, None);
+        assert!(!archived.meta_unreadable);
+        // Scenario「帶著工單封存的關卡」：state 是 notPassed，沒有 stampedAt。
+        let verify = archived.verify.clone().expect("a verify station");
+        assert_eq!(verify.state, StationPhase::NotPassed);
+        assert_eq!(verify.stamped_at, None);
+        let back = serde_json::to_value(&archived).unwrap();
+        assert_eq!(back, serde_json::from_str::<serde_json::Value>(text).unwrap(), "round trip, no absent keys");
+
+        // Every field there: camelCase names, and none of them a document.
+        let full = ArchivedChangeResponse {
+            archived_by: Some("Ann".into()),
+            schema_name: Some("spec-driven".into()),
+            created: Some("2026-11-01".into()),
+            from_discussions: vec!["two".into()],
+            restale_from: vec!["two".into()],
+            delta_capabilities: vec!["auth".into()],
+            review: Some(StationState { state: StationPhase::Stamped, ..Default::default() }),
+            branch: Some("feature/x".into()),
+            landed_commit: Some("89ab".into()),
+            landed_at: Some("2026-11-03".into()),
+            landed_by: Some("Ann".into()),
+            created_by: Some("Ann".into()),
+            created_by_id: Some("u_1".into()),
+            claimed_by: Some("Bob".into()),
+            claimed_by_id: Some("u_2".into()),
+            claimed_at: Some("2026-11-02".into()),
+            started_at: Some("2026-11-02".into()),
+            ready_at: Some("2026-11-03".into()),
+            meta_unreadable: true,
+            ..archived
+        };
+        let json = serde_json::to_value(&full).unwrap();
+        let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "archivedAs", "archivedAt", "archivedBy", "branch", "claimedAt", "claimedBy", "claimedById", "created",
+                "createdBy", "createdById", "deltaCapabilities", "fields", "fromDiscussions", "landedAt", "landedBy",
+                "landedCommit", "metaUnreadable", "name", "readyAt", "restaleFrom", "review", "schemaName", "startedAt",
+                "verify",
+            ]
+        );
+        assert_eq!(json["metaUnreadable"], true);
+    }
+
+    #[test]
+    fn the_not_passed_state_is_a_station_phase_of_its_own() {
+        // 關卡 state 新增的值：拼法與已封存清單的結局相同。
+        let not_passed: StationState = serde_json::from_str(r#"{"state":"notPassed","rounds":2}"#).unwrap();
+        assert_eq!((not_passed.state.clone(), not_passed.rounds), (StationPhase::NotPassed, Some(2)));
+        assert_eq!(serde_json::to_value(&not_passed).unwrap(), serde_json::json!({ "state": "notPassed", "rounds": 2 }));
+        assert_eq!(serde_json::to_value(StationPhase::NotPassed).unwrap(), serde_json::to_value(StationOutcome::NotPassed).unwrap());
+    }
+
+    #[test]
     fn a_state_or_an_outcome_this_client_does_not_know_is_read_as_unknown() {
         // Scenario「不認得的 state」：解析成功，讀作未知。
         let paused: StationState = serde_json::from_str(r#"{"state":"paused"}"#).unwrap();
@@ -2209,5 +2603,36 @@ mod tests {
         for field in ["review", "verify", "landedCommit", "landedAt", "landedBy", "stampedAt", "tasksTotal"] {
             assert!(text.contains(field), "the schema exposes {field}: {text}");
         }
+    }
+
+    // --- remote-stale-stamp-guard：讀取章的回應 ---
+
+    #[test]
+    fn a_stamps_response_reads_one_station_with_a_ticket_and_one_without() {
+        // client-protocol「沿用章的請求與回應」：Scenario「讀取章的回應可以解析」。
+        let text = r#"{"change":"demo","stations":[
+            {"station":"review","scope":[{"path":"app.txt","hash":"aa"}],"ticket":{"rounds":1,"paths":["app.txt"]}},
+            {"station":"verify","scope":[{"path":"app.txt","hash":"aa"}]}]}"#;
+        let stamps: StampsResponse = serde_json::from_str(text).unwrap();
+        let [review, verify] = &stamps.stations[..] else { panic!("two stations: {stamps:?}") };
+        assert_eq!(review.ticket, Some(StampedTicket { rounds: 1, paths: vec!["app.txt".into()] }));
+        assert_eq!((verify.station.as_str(), &verify.ticket), ("verify", &None));
+        assert_eq!((verify.scope[0].path.as_str(), verify.scope[0].hash.as_str()), ("app.txt", "aa"));
+        let back = serde_json::to_value(&stamps).unwrap();
+        assert_eq!(back, serde_json::from_str::<serde_json::Value>(text).unwrap(), "round trip, no absent keys");
+    }
+
+    #[test]
+    fn a_stamps_response_ignores_later_fields_and_needs_its_own() {
+        // Scenario「多出來的欄位不影響解析」。
+        let later: StampsResponse = serde_json::from_str(
+            r#"{"change":"demo","later":1,"stations":[{"station":"review","later":{},"scope":[],
+                "ticket":{"rounds":2,"paths":[],"later":true}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(later.stations[0].ticket.as_ref().map(|t| t.rounds), Some(2));
+        serde_json::from_str::<StampsResponse>(r#"{"change":"demo"}"#).expect_err("stations is required");
+        let schema = serde_json::to_string(&schemars::schema_for!(StampsResponse)).unwrap();
+        assert!(schema.contains("ticket"), "{schema}");
     }
 }

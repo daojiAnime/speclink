@@ -109,6 +109,7 @@ function fakeInvoke() {
         specLocale: null,
         tdd: false,
         audit: false,
+        conversation: "technical",
         context: "Remote context",
         rules: {},
         schemaArtifacts: ["proposal", "design", "specs", "tasks"],
@@ -408,7 +409,7 @@ describe("createRemoteDataSource（決策 7：薄 invoke 包裝）", () => {
   });
 
   it("listChanges 帶出頂層 next 與 unpromotedCuts（desktop-roadmap）", async () => {
-    const cut = { discussion: "panel", cut: "cut 3", title: "路線圖", changes: ["add-z"], unpromoted: ["add-z"] };
+    const cut = { discussion: "panel", cut: "cut 3", title: "路线图", changes: ["add-z"], unpromoted: ["add-z"] };
     const invoke = async <T,>(cmd: string): Promise<T> =>
       (cmd === "remote_list_changes"
         ? { changes: [], planError: null, next: "add-a", unpromotedCuts: [cut] }
@@ -625,16 +626,18 @@ describe("createRemoteSession（決策 6/7：handshake 結果建 session）", ()
 
     const snap = await session.settings.readSettings();
     expect(snap.workflow.revision).toBe(7);
-    await expect(
-      session.settings.writeWorkflowConfig({
-        locale: "tw",
-        specLocale: "auto",
-        tdd: true,
-        audit: false,
-        // remote 無 worktree 軸；欄位存在於完整目標狀態，寫入端忽略。
-        worktree: false,
-      }),
-    ).resolves.toBe(8);
+    // 遠端快照帶出 server policy 文件的 conversation（spec「產出政策的對話用語選項」遠端專案）。
+    expect(snap.workflow.conversation).toBe("technical");
+    const policy = {
+      locale: "tw",
+      specLocale: "auto",
+      tdd: true,
+      audit: false,
+      // 遠端的設定頁沒有 worktree 開關；欄位存在於完整目標狀態，desktop-core 寫入時沿用 server 文件的值。
+      worktree: false,
+      conversation: "technical",
+    };
+    await expect(session.settings.writeWorkflowConfig(policy)).resolves.toBe(8);
     await session.settings.writeWorkflowContext("updated");
     await session.settings.writeWorkflowRules([["tasks", ["test first"]]]);
 
@@ -643,14 +646,12 @@ describe("createRemoteSession（決策 6/7：handshake 結果建 session）", ()
       project: PROJECT,
       repo: REPO,
     });
-    expect(calls.find((call) => call.cmd === "remote_write_workflow_config")?.args).toMatchObject({
+    // 整組欄位以一個 fields 物件交給 command（design D4），另帶連線定位與讀得的 revision。
+    expect(calls.find((call) => call.cmd === "remote_write_workflow_config")?.args).toEqual({
       connectionId: CONN,
       project: PROJECT,
       repo: REPO,
-      locale: "tw",
-      specLocale: "auto",
-      tdd: true,
-      audit: false,
+      fields: policy,
       expectedRevision: 7,
     });
     const contentWrites = calls.filter((call) => call.cmd === "remote_write_workflow_content");
@@ -659,6 +660,25 @@ describe("createRemoteSession（決策 6/7：handshake 結果建 session）", ()
       rules: [["tasks", ["test first"]]],
       expectedRevision: 8,
     });
+  });
+
+  it("remote 政策寫入選「白話」時送出 conversation: null（移除鍵），並帶讀得的 expectedRevision", async () => {
+    const { calls, invoke } = fakeInvoke();
+    const session = createRemoteSession(CONN, openInfo(), undefined, { invoke });
+    await session.settings.readSettings(); // 取得 revision 7
+    await session.settings.writeWorkflowConfig({
+      locale: "tw",
+      specLocale: null,
+      tdd: false,
+      audit: false,
+      worktree: false,
+      conversation: null,
+    });
+    const args = calls.find((call) => call.cmd === "remote_write_workflow_config")?.args as {
+      fields: Record<string, unknown>;
+    };
+    expect(args.fields).toHaveProperty("conversation", null);
+    expect(args).toMatchObject({ expectedRevision: 7 });
   });
 
   it("remote 審查規則寫入只帶 review，context／rules 為 null 且附讀得的 expectedRevision", async () => {

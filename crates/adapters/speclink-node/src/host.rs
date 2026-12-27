@@ -10,25 +10,27 @@
 use crate::port_bridge::{events_json, person_json, settle_call, JsPort};
 use crate::js_bridge::{create_bridge, JsBridge};
 use crate::{
-    command_of, embedded_value_of, envelope, on_worker, panic_message, parse_verb, status_notice, DispatchError,
-    DispatchResult,
+    check_stdin, envelope, local_only, on_worker, panic_message, passed_stdin, verb_or_return_help, DispatchError,
+    DispatchResult, Given,
 };
 use napi::bindgen_prelude::*;
 use napi::{JsFunction, JsObject};
 use napi_derive::napi;
-use speclink_core::command::Command;
+use speclink_core::command::{Command, CommandError, CommandOutcome};
 use speclink_core::fields::Fields;
 use speclink_host::http::{HttpError, HttpRequest, Method, API_ROOT};
 use speclink_host::kit::{
-    AfterCommit, AfterCommitHook, BeforeCommand, BeforeCommandHook, Caller, Decision, Hooks, HostKit,
-    HostKitOptions, Identity, InvalidSkills, NotARead, ProjectEntry, Reader, RepoEntry, ReservedFieldPrefixes,
-    ScopesFn,
+    is_hook_fields_failure, AfterCommit, AfterCommitHook, BeforeCommand, BeforeCommandHook, Caller, Decision, Hooks,
+    HostKit, HostKitOptions, Identity, InvalidSkills, NotARead, ProjectEntry, Reader, RepoEntry,
+    ReservedFieldPrefixes, ScopesFn, HOOK_FIELDS_FAILURE,
 };
 use speclink_host::port_exec::{ExecError, PortExecution};
 use speclink_host::transfer::{self, ImportMode, ImportOptions};
 use speclink_protocol::auth::AuthMethodsResponse;
 use speclink_protocol::events::EventTransport;
 use speclink_store_port::{PortError, ScopeId, StorePort};
+use speclink_verbs::render::{no_active_changes, render_embedded, RenderOptions};
+use speclink_verbs::{CommandTarget, ParsedVerb, StdinPolicy, ToCommand, VerbInputs};
 use std::sync::{Arc, Mutex};
 
 /// What `createHost` set up: the store port, the bridge over the hooks and
@@ -323,6 +325,11 @@ fn with_kit<T>(setup: &HostSetup, call: impl FnOnce(&HostKit) -> T) -> std::resu
 /// gives one.
 fn exec_error(e: ExecError) -> DispatchError {
     match e {
+        // The fields of a beforeCommand allow broke the rules: the host's own
+        // defect, like a broken hook.
+        ExecError::Command(e) if is_hook_fields_failure(&e) => {
+            DispatchError::new("internal", e.message)
+        }
         ExecError::Command(e) => {
             let reason = transfer::reason_of(&e);
             DispatchError::new(e.code.as_str(), e.message).with_reason(reason)
@@ -483,8 +490,19 @@ fn caller_of(id: String, display_name: String, scope: String) -> std::result::Re
     Ok(Caller { identity, scope })
 }
 
+/// The engine command of a parsed verb, for a host: it has no checkout, so a
+/// verb with no engine command is refused with `invalid_argv`.
+fn command_of(parsed: &ParsedVerb, stdin: Option<&str>) -> std::result::Result<Command, DispatchError> {
+    check_stdin(parsed, stdin)?;
+    let inputs = VerbInputs { stdin: passed_stdin(stdin, parsed.stdin_policy()), ..Default::default() };
+    match parsed.to_command(inputs)? {
+        CommandTarget::Command(cmd) => Ok(cmd),
+        CommandTarget::LocalOnly { verb, reason } => Err(local_only(verb, reason)),
+    }
+}
+
 fn run(setup: &HostSetup, caller: &Caller, argv: &[String], stdin: Option<&str>, fields: &Fields) -> DispatchResult {
-    let parsed = parse_verb(argv)?;
+    let parsed = verb_or_return_help!(argv);
     let cmd = command_of(&parsed, stdin)?;
     through_kit(setup, &parsed, cmd, |kit, cmd| kit.run_with_fields(caller, cmd, fields))
 }
@@ -493,10 +511,10 @@ fn run(setup: &HostSetup, caller: &Caller, argv: &[String], stdin: Option<&str>,
 /// verb that writes nothing, through the kit's reader. The kit refuses any
 /// other verb, and the refusal names the verb as the caller wrote it.
 fn read(setup: &HostSetup, caller: &Caller, argv: &[String]) -> DispatchResult {
-    let parsed = parse_verb(argv)?;
+    let parsed = verb_or_return_help!(argv);
     // `read` has no content to give, and a verb that takes content converts
     // only with it: refused by its name here, not for the content it lacks.
-    if parsed.stdin_policy() != speclink_verbs::StdinPolicy::Never {
+    if parsed.stdin_policy() != StdinPolicy::Never {
         return Err(DispatchError::new("invalid_argv", not_a_read(parsed.name())));
     }
     let cmd = command_of(&parsed, None)?;
@@ -525,7 +543,7 @@ fn by_verb(e: ExecError, verb: &str) -> ExecError {
 /// with no local folder.
 fn through_kit(
     setup: &HostSetup,
-    parsed: &speclink_verbs::ParsedVerb,
+    parsed: &ParsedVerb,
     cmd: Command,
     call: impl FnOnce(&HostKit, Command) -> std::result::Result<PortExecution, ExecError>,
 ) -> DispatchResult {
@@ -539,6 +557,28 @@ fn through_kit(
         },
         Err(e) => Err(exec_error(e)),
     }
+}
+
+/// CLI parity: `status` with no name in a project with no change at all is a
+/// notice, not an error — the same text the CLI prints with exit code 0. The
+/// host kit reads it off the command's own failure, by its type.
+fn status_notice(status_without_name: bool, e: &CommandError) -> Option<serde_json::Value> {
+    (status_without_name && e.is_no_active_changes())
+        .then(|| serde_json::json!({ "output": no_active_changes().stdout }))
+}
+
+/// A host verb's envelope value: its structured value when it has one, else
+/// `{ output }` with its stdout text (no color), plus `stderr` when the verb
+/// also has stderr text — the output definition the CLI uses. A host's
+/// documents are in a store, so the text of `new change`, `discuss new` and
+/// `discuss promote` has no `Path:` line; a structured value keeps its `path`
+/// key.
+fn embedded_value_of(parsed: &ParsedVerb, outcome: &CommandOutcome) -> DispatchResult {
+    /// The human form with no color: a verb's structured value comes with it.
+    const TEXT: RenderOptions = RenderOptions { json: false, color: false };
+    let mut given = Given::default();
+    given.add(render_embedded(parsed, outcome, TEXT)?);
+    given.value(Ok(()))
 }
 
 /// The store layer's failures, by the wire protocol's names.
@@ -595,9 +635,10 @@ fn after_json(info: &AfterCommit) -> serde_json::Value {
 }
 
 /// The JS answer as a decision. index.js hands over one of three shapes —
-/// `{ allow: true }`, `{ allow: false, reason }`, `{ invalid }` — so a throw,
-/// a rejected Promise or any other answer does not allow: it is recorded as a
-/// broken hook.
+/// `{ allow: true, fields? }`, `{ allow: false, reason }`, `{ invalid }` — so
+/// a throw, a rejected Promise, fields that are not free fields (they cross
+/// as `null`) or any other answer does not allow: it is recorded as a broken
+/// hook.
 fn decide(bridge: &JsBridge, info: &BeforeCommand, broken_hook: &Mutex<Option<String>>) -> Decision {
     let broken = |message: String| {
         *broken_hook.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
@@ -608,7 +649,11 @@ fn decide(bridge: &JsBridge, info: &BeforeCommand, broken_hook: &Mutex<Option<St
         Err(failure) => return broken(failure.to_string()),
     };
     match (answer.get("allow"), answer.get("reason")) {
-        (Some(serde_json::Value::Bool(true)), _) => Decision::Allow,
+        (Some(serde_json::Value::Bool(true)), _) => match answer.get("fields").cloned().map(serde_json::from_value) {
+            None => Decision::Allow,
+            Some(Ok(fields)) => Decision::AllowWith { fields },
+            Some(Err(_)) => broken(format!("{HOOK_FIELDS_FAILURE}expected an object whose values are all strings")),
+        },
         (Some(serde_json::Value::Bool(false)), Some(serde_json::Value::String(reason))) => {
             Decision::Deny { reason: reason.clone() }
         }
